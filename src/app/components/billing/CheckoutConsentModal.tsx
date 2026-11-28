@@ -147,6 +147,9 @@ export function CheckoutConsentModal({ purchase, page, onClose, onChanged }: {
                 {busy ? "Opening secure checkout…" : "Continue to secure checkout"}
               </button>
               <div className="fpd-pay-secure"><Lock size={12}/> Card details are entered on Stripe's secure page, never stored by Final Pass Down.</div>
+              <div className="fpd-pay-secure">
+                <a href="/refund-policy" target="_blank" rel="noopener noreferrer" style={{ color: SOFT, textDecoration: "underline", textUnderlineOffset: 3 }}>Refund &amp; Cancellation Policy</a>
+              </div>
             </>)}
           </>)}
           {purchase.kind === "wg_setup" && consent && (
