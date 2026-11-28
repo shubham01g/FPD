@@ -194,6 +194,12 @@ export function UserSignup({ onSignedUp, onGoLogin, onBackToSite }: UserSignupPr
                   style={{ background: loading ? "rgba(91,167,214,0.2)" : "linear-gradient(135deg,#5BA7D6,#6F9E94)", color: loading ? "#6FAE8B" : "#04080F", fontSize:19, boxShadow: loading ? "none" : "0 0 30px rgba(91,167,214,0.35)", cursor: loading ? "not-allowed" : "pointer" }}>
                   {loading ? "Creating account..." : "Create Account"}
                 </button>
+                <p style={{ color:"#6B7FA8", fontSize:14, lineHeight:1.6, textAlign:"center" }}>
+                  Before your vault opens you'll be asked to read and accept our{" "}
+                  <a href="/terms" target="_blank" rel="noopener noreferrer" style={{ color:"#8FB8E0", textDecoration:"underline" }}>Terms of Service</a>,{" "}
+                  <a href="/privacy" target="_blank" rel="noopener noreferrer" style={{ color:"#8FB8E0", textDecoration:"underline" }}>Privacy Policy</a> and{" "}
+                  <a href="/refund-policy" target="_blank" rel="noopener noreferrer" style={{ color:"#8FB8E0", textDecoration:"underline" }}>Refund &amp; Cancellation Policy</a>.
+                </p>
               </form>
 
               <button onClick={onGoLogin} className="w-full mt-5 text-center text-sm" style={{ color:"#6FAE8B" }}>

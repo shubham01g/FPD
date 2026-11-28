@@ -48,6 +48,7 @@ import receiptsRoute from "./routes/receipts.ts";
 import conciergePortal from "./routes/conciergePortal.ts";
 import partnerAccount from "./routes/partnerAccount.ts";
 import vitalCloneHandoff from "./routes/vitalCloneHandoff.ts";
+import legalConsent from "./routes/legalConsent.ts";
 
 const app = new Hono();
 // Supabase hands the function the full path INCLUDING the function's own name,
@@ -223,7 +224,7 @@ account.use("*", requireUser);
 for (const path of ["/receipts", "/receipts/*", "/vault", "/vault/*", "/access", "/access/*", "/vital-clone", "/vital-clone/*"]) {
   account.use(path, requireSecondFactor);
 }
-for (const path of ["/billing", "/billing/*", "/contacts", "/contacts/*", "/partner", "/partner/*", "/affiliate", "/affiliate/*"]) {
+for (const path of ["/billing", "/billing/*", "/contacts", "/contacts/*", "/partner", "/partner/*", "/affiliate", "/affiliate/*", "/legal", "/legal/*"]) {
   account.use(path, requireSecondFactorForWrites);
 }
 account.route("/2fa", twoFactor);
@@ -232,6 +233,7 @@ account.route("/secret-vault", secretVault);
 account.route("/receipts", receiptsRoute);
 account.route("/partner", partnerAccount);
 account.route("/vital-clone", vitalCloneHandoff); // /status, /consent, /handoff
+account.route("/legal", legalConsent); // onboarding clickwrap: /status, /consent
 account.route("/billing", billing);
 account.route("/contacts", contacts);
 account.route("/affiliate", affiliateJoin);

@@ -1429,15 +1429,21 @@ function Help() {
 }
 
 /* ── FOOTER ───────────────────────────────────────────────────── */
-/* Only links that lead somewhere real. Privacy Policy and Terms of Service
-   go back in as soon as those pages exist (the text comes from FPD's legal
-   review). */
+/* Only links that lead somewhere real. The Legal column opens FPD's own
+   pages (src/app/legal, wording from FPD's legal set of October 2026). */
 const FOOTER_COLS: [string, string[]][] = [
   ["Platform", ["Dashboard", "Document Vault", "Final Wishes", "Medical Info", "Financial Records", "Personal Assets", "Family & Memories", "Contacts Hub"]],
   ["Programs", ["Affiliate Program", "Business Partnerships", "White Label Solutions", "White Glove Service"]],
   ["Resources", ["Help Center", "Security Overview", "Pricing"]],
   ["Company", ["About Us", "How It Works", "Contact"]],
+  ["Legal", ["Terms of Service", "Privacy Policy", "Refund & Cancellation", "Security & Trust"]],
 ];
+/* Footer links that are pages of their own rather than sections of this one. */
+const FOOTER_PAGES: Record<string, string> = {
+  "Terms of Service": "/terms", "Privacy Policy": "/privacy",
+  "Refund & Cancellation": "/refund-policy", "Security & Trust": "/security",
+  "Security Overview": "/security",
+};
 
 function Footer({ onStart, onNavigate, onAdminLogin, onPartnerPortal, onConciergeLogin }:
   { onStart: () => void; onNavigate: (id: string) => void; onAdminLogin?: () => void; onPartnerPortal?: () => void; onConciergeLogin?: () => void }) {
@@ -1452,7 +1458,7 @@ function Footer({ onStart, onNavigate, onAdminLogin, onPartnerPortal, onConcierg
   return (
     <footer className="relative px-6 pt-16 pb-8" style={{ background: "#050810", borderTop: "1px solid rgba(91,110,225,0.14)" }}>
       <div className="max-w-7xl mx-auto">
-        <div className="grid md:grid-cols-2 lg:grid-cols-6 gap-10 mb-12">
+        <div className="grid md:grid-cols-2 lg:grid-cols-7 gap-10 mb-12">
           <div className="lg:col-span-2">
             <div className="flex items-center mb-4">
               <img src={fpdFullLogo} alt="Final Pass Down — My Life, My Wishes, My Way" style={{ height: 52, width: 79, flexShrink: 0, borderRadius: 10, objectFit: "contain" }} />
@@ -1467,7 +1473,9 @@ function Footer({ onStart, onNavigate, onAdminLogin, onPartnerPortal, onConcierg
             <div key={title}>
               <div style={{ color: FAINT, fontSize: 14, letterSpacing: "0.1em", textTransform: "uppercase", ...MONO, marginBottom: 14 }}>{title}</div>
               <div className="flex flex-col gap-2.5">
-                {links.map((l, i) => (
+                {links.map((l, i) => FOOTER_PAGES[l] ? (
+                  <a key={`${l}-${i}`} href={FOOTER_PAGES[l]} className="text-left transition-colors hover:text-white" style={{ color: MUTED, fontSize: 17.5 }}>{l}</a>
+                ) : (
                   <button key={`${l}-${i}`} onClick={() => { const t = linkTargets[l]; if (t) onNavigate(t); else onStart(); }} className="text-left transition-colors hover:text-white" style={{ color: MUTED, fontSize: 17.5 }}>{l}</button>
                 ))}
               </div>
@@ -1475,7 +1483,7 @@ function Footer({ onStart, onNavigate, onAdminLogin, onPartnerPortal, onConcierg
           ))}
         </div>
         <div className="flex flex-col md:flex-row items-center justify-between gap-4 pt-8" style={{ borderTop: "1px solid rgba(91,110,225,0.1)" }}>
-          <span style={{ color: FAINT, fontSize: 16 }}>© {new Date().getFullYear()} Final Pass Down Inc. All rights reserved.</span>
+          <span style={{ color: FAINT, fontSize: 16 }}>© {new Date().getFullYear()} Final Pass Down, LLC. All rights reserved.</span>
           <div className="flex flex-wrap items-center justify-center gap-3">
             {["PWA · Installs on iOS, Android & Desktop"].map(p => (
               <span key={p} className="px-3 py-1 rounded-lg text-xs" style={{ background: "rgba(91,110,225,0.08)", color: "#6FAE8B", border: "1px solid rgba(91,110,225,0.2)", ...MONO }}>{p}</span>

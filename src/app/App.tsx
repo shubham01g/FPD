@@ -31,6 +31,9 @@ import { LovedOneMessagePage } from "./components/LovedOneMessagePage";
 import { TwoFactorGate } from "./components/twofa/TwoFactorGate";
 import { UserSignup } from "./components/UserSignup";
 import { signOut } from "./services/auth";
+import { LegalPage } from "./components/legal/LegalPage";
+import { OnboardingConsent, useLegalConsent } from "./components/OnboardingConsent";
+import { LEGAL_DOCS } from "./legal";
 
 /* User portal */
 import { Layout, type PageId } from "./components/Layout";
@@ -312,6 +315,10 @@ function UserRoute() {
       .then(({ data }) => setIsAdmin(Boolean((data as { is_admin?: boolean } | null)?.is_admin)), () => setIsAdmin(false));
   }, [authUser]);
 
+  // The onboarding clickwrap (Terms, Privacy, arbitration and the four other
+  // acknowledgements). Every member accepts the current version once.
+  const legal = useLegalConsent(authUser?.id);
+
   useEffect(() => {
     if (!authUser) return;
     const interval = setInterval(() => {
@@ -356,6 +363,14 @@ function UserRoute() {
         body={platform.maintenanceMsg || "We're performing scheduled maintenance. We'll be back shortly."}
         actionLabel="Sign out" onAction={leave}/>
     );
+  }
+
+  // Before anything in the vault opens, and before choosing a plan: the five
+  // legal disclosures and checkboxes. Fails closed — if the agreement can't be
+  // loaded, the member gets Retry, not the dashboard.
+  if (legal.gate.kind !== "ok") {
+    return <OnboardingConsent gate={legal.gate} email={authUser?.email} onAccepted={legal.accepted}
+      onRetry={legal.retry} onSignOut={leave}/>;
   }
 
   // Pages whose feature flag is switched off fall back to the dashboard.
@@ -770,6 +785,10 @@ function AppShell() {
       <Route path="/waiver/:token" element={<WaiverRoute/>}/>
       <Route path="/contact-accept/:token" element={<ContactAcceptRoute/>}/>
       <Route path="/access" element={<AccessRoute/>}/>
+      {/* Terms, Privacy, Refund & Cancellation, Security & Trust. Public. */}
+      {LEGAL_DOCS.map(doc => (
+        <Route key={doc.path} path={doc.path} element={<div className="size-full overflow-y-auto"><LegalPage doc={doc}/></div>}/>
+      ))}
       <Route path="*" element={<Navigate to="/" replace/>}/>
     </Routes>
   );
