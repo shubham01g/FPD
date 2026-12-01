@@ -162,6 +162,10 @@ const STORAGE_CSS = `
 /* alert history */
 .fpd-storage .alert-row{display:flex;align-items:center;gap:14px;padding:12px 16px;border-radius:16px;background:#0F1624;}
 .fpd-storage .alert-row + .alert-row{margin-top:10px;}
+/* Phones: tag, message and date wrap instead of pushing the date off the
+   screen; the 80/90/95% marks keep their ticks (the labels collided — the
+   same thresholds are listed in full just below). */
+@media (max-width:640px){.fpd-storage .alert-row{flex-wrap:wrap;gap:8px 12px;} .fpd-storage .alert-row > div:nth-child(2){flex-basis:100%;order:3;} .fpd-storage .meter-mark span{display:none;}}
 .fpd-storage .alert-tag{border-radius:16px;padding:4px 9px;font-family:var(--font-mono);font-size:14px;font-weight:700;flex-shrink:0;}
 
 /* platform add-on */

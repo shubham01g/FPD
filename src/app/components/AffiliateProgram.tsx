@@ -105,7 +105,12 @@ const AFF_CSS = `
 /* referral link */
 .fpd-aff .link-row{display:flex;gap:10px;flex-wrap:wrap;}
 .fpd-aff .link-box{display:flex;align-items:center;gap:10px;flex:1;min-width:220px;padding:13px 16px;border-radius:16px;background:#0F1624;border:1px solid rgba(255,255,255,0.08);}
-.fpd-aff .link-box span{color:${TEXT};font-size:16px;font-family:var(--font-mono);}
+.fpd-aff .link-box span{color:${TEXT};font-size:16px;font-family:var(--font-mono);min-width:0;overflow-wrap:anywhere;}
+@media (max-width:640px){.fpd-aff .link-box{min-width:0;}}
+/* Referrals table: five columns don't fit a phone, so it scrolls sideways
+   inside its card instead of being cut off at "COMMISSION/MO" / "ACT…". */
+.fpd-aff .tscroll{overflow-x:auto;}
+@media (max-width:640px){.fpd-aff .tscroll .trow{min-width:540px;}}
 .fpd-aff .copy-btn{display:flex;align-items:center;gap:8px;padding:13px 20px;border-radius:16px;font-weight:600;font-size:16px;border:none;cursor:pointer;font-family:var(--font-body);}
 .fpd-aff .share-row{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap;}
 .fpd-aff .share-btn{display:flex;align-items:center;gap:7px;padding:9px 15px;border-radius:99px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);color:${TEXT};font-size:15.5px;cursor:pointer;font-family:var(--font-body);}
@@ -359,7 +364,7 @@ export function AffiliateProgram() {
           <div className="table-hd">
             <h3 style={{ fontFamily: "var(--font-display)", fontSize: 19, color: TEXT }}>My Referrals</h3>
           </div>
-          <div>
+          <div className="tscroll">
             <div className="trow head">
               {["User", "Plan", "Joined", "Commission/Mo", "Status"].map(h => <span key={h}>{h.toUpperCase()}</span>)}
             </div>

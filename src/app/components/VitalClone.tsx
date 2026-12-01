@@ -78,6 +78,9 @@ const VITAL_CSS = `
 .fpd-vital .btn-link:hover{color:${SOFT};}
 .fpd-vital .signed-as{color:${MUTED};font-size:14.5px;display:flex;align-items:center;gap:7px;min-width:0;}
 .fpd-vital .signed-as b{color:${SOFT};font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+/* Phones: the email on its own line, in full ("Signs you in as" was a
+   three-line sliver next to a cut-off address). */
+@media (max-width:640px){.fpd-vital .signed-as{flex-wrap:wrap;row-gap:2px;} .fpd-vital .signed-as b{flex-basis:100%;white-space:normal;overflow-wrap:anywhere;}}
 .fpd-vital .spin{animation:fpdvitalspin 1s linear infinite;}
 @keyframes fpdvitalspin{to{transform:rotate(360deg);}}
 

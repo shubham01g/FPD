@@ -214,6 +214,19 @@ const CAL_CSS = `
 .fpd-cal .cevt{display:flex;align-items:center;gap:4px;padding:3px 6px;border-radius:7px;font-size:10.5px;font-weight:600;line-height:1.25;white-space:nowrap;overflow:hidden;}
 .fpd-cal .cevt svg{flex-shrink:0;opacity:.85;}
 .fpd-cal .cevt .ct{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+/* Phones: at 10px gaps and 10% padding the day squares were ~29px, so
+   "TODAY" and the event chips were cut off. Tighter grid, today shown by its
+   border, and one icon-only chip per day (the agenda lists them in full). */
+@media (max-width:640px){
+  .fpd-cal .dow,.fpd-cal .monthgrid{gap:4px;}
+  .fpd-cal .dow span{font-size:11.5px;letter-spacing:0.02em;}
+  .fpd-cal .cell{padding:4px;border-radius:10px;}
+  .fpd-cal .dnum{font-size:13px;}
+  .fpd-cal .todaydot,.fpd-cal .cmore{display:none;}
+  .fpd-cal .chips{margin-top:2px;}
+  .fpd-cal .cevt{padding:2px;justify-content:center;}
+  .fpd-cal .cevt .ct,.fpd-cal .cevt:nth-child(n+2){display:none;}
+}
 
 /* legend — real, useful content below the grid (which sources are active
    this month); natural height, never expands to fill leftover space */
