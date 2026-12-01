@@ -1,0 +1,181 @@
+/* Josh — the admin portal's help guide.
+
+   Like Carlos (carlosGuide.ts): a fixed set of written answers, picked by
+   keyword, written from the code of each admin screen. Not an AI model, and
+   it never reads live data.
+
+   Rules for editing:
+   - Every admin sidebar page (AdminLayout.tsx) and every Command Center tab
+     (MasterAdmin.tsx allTabs) needs a topic in ADMIN_PAGE_TOPICS, reachable
+     by a plain question. guides.test.ts fails otherwise.
+   - Prices are {TOKENS} filled from the live catalog (fillTokens in
+     carlosGuide.ts), never typed in.
+
+   Pure TypeScript so node --test can load it. */
+
+import { fillTokens, type GuideContext } from "./carlosGuide.ts";
+
+export const JOSH_TOPICS: Record<string, string> = {
+
+  // ── Command Center tabs ────────────────────────────────────────────
+  "overview": `The **Overview** tab is the platform at a glance:\n\n• **KPI cards:** total users, monthly recurring revenue (paying Stripe subscriptions only) and storage used\n• **Revenue chart:** 6 months of MRR and overage, from succeeded payments\n• **Plan mix:** how many accounts are on each plan\n• **ID verification queue:** the latest submissions waiting for review\n\nPanels your role can't read say so instead of showing empty numbers.\n\nWhere: **Command Center → Master Admin → Overview**.`,
+
+  "analytics": `The **Analytics** tab shows who members are and how they use the app, from live data:\n\n• **Demographics:** gender, age, country, device and how people heard about FPD, from the optional signup questions (each panel shows how many answered)\n• **Engagement (last 30 days):** daily and monthly active users, average session length and the screens people use\n• **Plans:** total users and plan mix\n\n**Not available:** churn and retention cohorts (account status keeps no history) and NPS (no survey is sent).\n\nWhere: **Master Admin → Analytics**.`,
+
+  "users": `The **Users** tab lists every account: search by name, email or ID, filter by plan, and see plan, storage, join date, status, contacts and referrals.\n\n**Open a user** for 5 tabs: **Overview · Edit Account · Billing · Security · Audit Log**. From there you can send a password reset email, suspend or reactivate, change or comp their plan (Billing), and see every admin action taken on the account.\n\n**Onboard User** (top right) is a 3-step wizard: contact details and White Glove toggle → plan and optional **subscription waiver** → review and create.\n\n**Waiver reasons:** White Glove Service client · Strategic partner / referral · Nonprofit / charitable org · Press / media / influencer · Beta tester / early adopter · Internal / employee account · Financial hardship · Other (see notes). Waived accounts get full plan access at $0 and are listed under **Manually Onboarded Accounts**.\n\n**Mark Deceased** (on a user) starts a legacy claim; see "legacy claims".\n\nWhere: **Master Admin → Users**.`,
+
+  "revenue": `The **Revenue** tab breaks MRR down by plan: Starter · Foundation · Legacy Archive · Legacy Pro · Legacy Vault, each with subscriber count and MRR.\n\n• **Overage** revenue is shown apart from subscriptions (billed at each plan's overage rate from Subscription Config)\n• **Affiliate and partner commissions** are tracked separately\n\nExport the Revenue Trend report from **Reports & Downloads**.\n\nWhere: **Master Admin → Revenue**.`,
+
+  "storage": `The **Storage** tab shows platform-wide storage:\n\n• Used against allocated, per plan\n• Top users by GB\n• How many members are at the 80% / 90% / 95% / 100% thresholds\n\nOverage is billed automatically at the plan's overage rate, never above the monthly limit each member sets; at that limit their uploads pause. Only total usage per member is metered (not per file type).\n\nReports: **Storage Usage by User** in Reports & Downloads.\n\nWhere: **Master Admin → Storage**.`,
+
+  "legacy claims": `**Legacy Claims** is where a passing is verified before legacy contacts get access.\n\n**How a claim starts:** open the member in **Users** → **Mark as Deceased & Send Claim Links**, and pick the legacy contacts. Each gets an emailed private claim link (if the email fails, the link is copied for you to send).\n\n**Statuses:** Link sent (nothing submitted yet) → Pending review → Awaiting docs → Approved or Rejected.\n\n**Each claim has 4 tabs:** Documents · Claim Details · Access Grant · Timeline. The documents: end-of-life or incapacitation documents (always required), the claimant's government ID, will, power of attorney, obituary, hospital records and other. The checklist also shows the owner's security word or question if they set one.\n\n**Death certificate override:** when the claimant says the certificate hasn't arrived, the claim can go ahead, but the certificate must arrive within 30 days of access being granted.\n\n**Approve** → the claim is ready for activation in **Continuation Vault**. **Reject** needs a reason; let the claimant know.\n\nWhere: **Master Admin → Legacy Claims**.`,
+
+  "continuation": `**Activating a vault after a passing:**\n1. **Users** → open the member → **Mark as Deceased & Send Claim Links**\n2. The legacy contact submits documents; review them in **Legacy Claims** and **Approve**\n3. The fee ({FEE}, one-time) must be paid, by the owner earlier or the legacy contact now\n4. **Continuation Vault** → **Activate**\n\nThe Activate Legacy Access fee has two screens:\n\n**Master Admin → Continuation Vault** — the payments: who paid (the owner or a legacy contact), when, and the status: **Awaiting claim**, **Ready to activate** or **Activated**. Activation is manual: when a claim is approved and the fee is paid, click **Activate**. Verified legacy contacts can then open and download the vault for {FEE_MONTHS}.\n\n**Developer → Legacy Vaults** — the settings: the one-time fee amount and the activation window in months, plus the Stripe webhook events for these payments.\n\nPaying the fee alone never unlocks a vault: an approved claim is also required. Stripe payments are non-refundable.`,
+
+  "id verification": `**ID Verification** reviews the photo IDs legacy contacts submit:\n\n• Each submission: contact name, the account it belongs to, ID type, date and the ID images\n• **Approve** or **Reject** (with a reason), plus private review notes\n• After a decision, the contact's status changes in the owner's Legacy Contacts and the contact is emailed\n\nSubmissions arrive only while the **ID Verification** feature flag is on (System → Settings → Feature Flags).\n\nWhere: **Operations → ID Verification** (the Command Center Overview shows the latest ones too).`,
+
+  "verify id": `**Reviewing an ID, step by step:**\n\n1. Open **Operations → ID Verification** and pick a pending submission\n2. Check that the text is readable, the name matches the contact, the ID hasn't expired, and the photo matches if there is one\n3. **Approve** → the contact shows as Verified to the owner\n4. **Reject** → choose a reason; the contact is emailed to resubmit\n5. Aim to decide within 1–2 business days (that's what members are told)\n\nEvery decision is recorded in the Audit Log.\n\n**Edge cases:** expired ID → ask for a current one · name mismatch → ask for an explanation or supporting document · blurry photo → ask for a clearer one.`,
+
+  "payouts": `**Payouts** is the record of affiliate and partner commission payouts:\n\n• **Generate payouts** creates one pending payout per affiliate or partner with an unpaid balance, from the commission ledgers\n• Send the money **outside the app** (bank transfer, PayPal, check), then **Mark paid**. The app never moves money itself\n• Filter by type: Affiliate or Partnership. **Export CSV** on the page, or use Reports & Downloads\n\n**Affiliate rates:** 20% (up to 24 active referrals) · 25% (25–74) · 30% (75+), for 12 months per referral.\n**Partner rates:** 20% (up to 50 accounts) · 25% (51–100) · 30% (101+), for the life of each account. Refunds and disputes reverse commission.\n\nWhere: **Operations → Payouts** (or Master Admin → Payouts).`,
+
+  "audit log": `The **Audit Log** records every change an admin makes: time, admin, the action and what it touched.\n\n• **Per user:** open a user → Audit Log tab\n• **Export:** Reports & Downloads → Audit Log Export, or Settings → Backup & Data\n• **Clearing:** admins with Audit delete permission can clear it, and that can't be undone, so export first\n\nWhere: **Master Admin → Audit Log** (also System → Settings → Audit Log).`,
+
+  "system health": `**System Health** shows whether the core services respond, using **real checks from your browser**: each service is tested when the page opens and again on a timer, and the time shown is the measured round trip.\n\n**Status per service:** Operational · Slow · Failing · Checking. At the top: services responding, check success rate, average response time and the slow threshold.\n\nThe history covers only the checks made since you opened the page. There is no server-side monitor, incident log or on-call rota, and the page says so rather than inventing data.\n\nWhere: **Master Admin → System Health**.`,
+
+  "disaster recovery": `**Disaster Recovery** grants members who bought the **Disaster Recovery Protection** add-on ({DR_PRICE}) a **48-hour window** to bulk-download their whole vault.\n\n**To grant a window:**\n1. Find the member and click Grant\n2. Pick a **reason code**: natural disaster / evacuation, account compromise, urgent estate or probate need, medical emergency (acting on behalf), device loss, legal or court order, or other (documented)\n3. Write notes and tick the acknowledgement\n4. Enter **your own two-step code**. You must have two-step verification on (Account Settings → Security) before you can grant one\n\nThe member's page then unlocks on its own. **Revoke** ends a window early and emails the member. At the top: active bypasses, granted today, expired sessions and total events.\n\nWhere: **Master Admin → Disaster Recovery**.`,
+
+  "push notifications": `**Push Notifications** sends announcements to members:\n\n• **Compose:** type (Marketing / Feature / Update / Alert / Reminder), audience (everyone, a plan, or White Glove clients), channel (in-app + device push, email, or both), title and message\n• **Send now or schedule:** a scheduled one goes out within the hour after the time you pick and can be cancelled until then\n• **Delivery:** everyone gets it in their notifications bell; device push reaches people who turned it on; email skips anyone who opted out\n• **History:** status (scheduled / sent / cancelled / failed) and recipient count. Opens aren't tracked\n\nWhere: **Master Admin → Push Notifications**.`,
+
+  "admin team": `**Admin Team & Roles** controls who can use the admin portal.\n\n**6 role presets (or Custom):**\n• **Super Admin** — everything; can't be restricted\n• **Operations Manager** — sees everything; edits users, White Glove, verification, notifications, audit\n• **Finance Manager** — full revenue, payouts, the legacy fee and crypto; view-only elsewhere\n• **White Glove Manager** — full White Glove (clients, waivers, billing, staff); view-only users\n• **Support Agent** — edits users and White Glove clients, views ID verification; can't refund, comp, change plans or grant emergency access\n• **Content Admin** — edits email templates and push notifications; view-only elsewhere\n\n**Permissions:** View / Edit / Delete per module, for **20 modules**.\n\n**Inviting:** name, email and role → a one-time accept link is emailed (valid 72 hours; if the email fails, copy the link). They choose a password on the accept page. Only a super admin can invite, change roles or resend invites. You can also suspend and reactivate admins.\n\nWhere: **Command Center → Admin Team & Roles** (also a Master Admin tab).`,
+
+  "reports": `**Reports & Downloads** exports live data as **CSV or JSON**, with date ranges (last 7 / 30 / 90 days, year to date, all time) where a report has dates.\n\n**With live data:** Revenue Trend · Payout History · $199 Continuation Fee Log · Overage Billing · White Glove Billing · Full User Roster · New Signups · Manually Onboarded Accounts · Storage Usage by User · ID Verification · Affiliate Performance · Partner Activity · White Glove Client Status · Audit Log Export · Push Notification Performance\n\n**No data source yet** (the card says why): Churn & Cancellation · Storage Alert History · GDPR / Data Request Export · Transactional Email Report\n\n**Exported This Session** lists files you made since the page opened. Nothing is stored on the server.\n\nWhere: **Master Admin → Reports & Downloads**.`,
+
+  // ── Programs ───────────────────────────────────────────────────────
+  "affiliate admin": `**Affiliate Admin** manages the affiliate program:\n\n• Every affiliate with their tier, referrals, earnings and status\n• **Approve** new applications, **suspend** or **reactivate** affiliates\n• Override an affiliate's **commission rate** (a decimal, e.g. 0.15 for 15%)\n• Tier distribution and the pending payout total\n\nStandard rates: 20% (up to 24 active referrals), 25% (25–74), 30% (75+), for 12 months per referral. Pay them from **Payouts**.\n\nWhere: **Programs → Affiliate Admin**.`,
+
+  "partner": `**Partnership Admin** manages business partners (law firms, financial advisors, insurance agencies, funeral homes, healthcare, senior care, banks and credit unions):\n\n• **Invite a partner** by email, with an optional personal note (if the email fails, copy the link)\n• Each partner's referred accounts, MRR, total paid and status; **suspend** or **reactivate**\n• Set a partner's **commission rate** (20% by default; tiers 20% / 25% / 30% at up to 50 / 51–100 / 101+ accounts)\n• Partnership MRR growth chart\n\nPartners earn on every paid plan invoice of each referred account, for the life of the account; refunds and disputes reverse it. Joining has {PARTNER_FEE}. Pay them from **Payouts → Generate payouts**.\n\nWhere: **Programs → Partnership Admin**.`,
+
+  "white glove admin": `**White Glove** (admin) runs the concierge program in 4 tabs:\n\n• **Clients** — every White Glove client with status (Intake / Active / Completed / Paused), specialist, progress and sessions. Enrol an existing account, assign a specialist, and optionally waive their plan (needs Subscription edit)\n• **Waivers** — the authorization waivers clients e-sign before a specialist can work in their account: send, track and preview\n• **Staff** — concierge specialists: invite them, assign or remove clients, reset passwords. Each specialist signs in to the **Concierge Portal** and sees only their own clients\n• **Billing** — each client's card on file and session charges\n\n**Pricing:** {WG_SETUP} setup, then {WG_SESSION} (any time used counts as a full block; one session is at most 8 hours). Prices are set in **Subscription Config**.\n\nWhere: **Programs → White Glove**.`,
+
+  // ── Operations ─────────────────────────────────────────────────────
+  "subscription config": `**Subscription Config** sets plan prices and limits:\n\n• **Per plan:** monthly price, annual price, storage allowance (GB), overage rate ($/GB) and max legacy contacts, for Starter · Foundation · Legacy Archive · Legacy Pro · Legacy Vault\n• **Add-on and one-time prices:** White Glove setup and session, partner setup, Disaster Recovery and others\n• **Storage alert thresholds:** 80% / 90% / 95% / 100%\n\n**Important:** a changed price reaches checkout only after **Sync catalog** (in the Stripe panel on the same page) creates it in Stripe. Never create products by hand in the Stripe dashboard. Current subscribers keep the price they bought. Nothing can be sold at $0 (Stripe's minimum is $0.50).\n\nWhere: **Operations → Subscription Config**.`,
+
+  // ── Developer ──────────────────────────────────────────────────────
+  "enterprise api": `**Enterprise API** is the reference for the **planned** partner REST API (API-key auth, JSON). The endpoints are documentation only and **not live yet**: "test" shows an example response, not a real call.\n\nAPI keys can be issued to a specific partner, scoped and revoked individually. Revealing a key is recorded in the Audit Log.\n\nWhere: **Developer → Enterprise API**.`,
+
+  "email templates": `**Email Templates** changes the wording of the emails the platform sends.\n\n• **Categories:** Billing · Concierge · Contacts · Legacy · Messages · Security (the chips at the top list what exists)\n• **Each template:** subject and HTML body. In the subject, {{subject}} stands for the standard subject; in the body, {{content}} stands for the standard message. Keep {{content}} or the standard body is used\n• **Turn a template off** to go back to the standard email\n\nSign-in and signup emails (confirm email, reset password, magic link) are Supabase Auth templates and aren't edited here.\n\nWhere: **Developer → Email Templates**.`,
+
+  "white label": `**White Label** (the brand editor) customises the platform for a white-label customer in 5 tabs: **Brand Identity · Feature Toggles · Plan Names · Domain & Email · Live Preview**. Changes preview live before publishing.\n\nPlan names only change the labels; prices and features stay in Subscription Config. Custom domains are connected by the Final Pass Down team during provisioning, who send the customer the DNS record to add.\n\nPackages and sales are on **Developer → WL Onboarding Control**.\n\nWhere: **Developer → White Label**.`,
+
+  "wl onboarding": `**WL Onboarding Control** runs white-label sales in 4 tabs:\n\n• **Packages** — names, user limits, monthly price, setup fee and billing model (flat monthly, per user, or % of revenue). Edits update the public White Label page live; switching a package off hides it from the site and onboarding\n• **WL Sales** — each customer: organisation, contact, package, active users, MRR, setup paid, status, last payout. Paying the setup fee (Stripe Checkout) unlocks White Label automatically; you can also activate or revoke it here\n• **Onboarding Links** — one link per package that opens the onboarding wizard set to that package (anyone with it can use it), or **Email Invite** to send it\n• **Payment Processors** — which processors WL billing can use; the default is used for new WL accounts. Card setup fees always go through Stripe\n\nWhere: **Developer → WL Onboarding Control**.`,
+
+  "crypto": `**Crypto Payments** is **off by default**, and no crypto processor is connected yet: there is no real crypto checkout, so the option stays hidden from members while the **Crypto Payments** feature flag is off.\n\nThe screen stores settings for Coinbase Commerce, BitPay, NOWPayments, Stripe Crypto, Crypto.com Pay and Strike (credentials are encrypted on the server and masked), plus minimum and maximum payment, payment window and settlement options. There are no crypto transactions to list.\n\nWhere: **Developer → Crypto Payments**.`,
+
+  "payment processors": `**Payment Processors** stores credentials for card processors (encrypted on the server, masked when shown), with tabs for Processors, Transactions, Webhooks and Settings (currency, retrying failed payments, receipt emails, statement descriptor).\n\n**Checkout runs on Stripe.** Saving another processor's credentials records them, but no checkout is wired to it, so nothing is charged through it.\n\nWhere: **Developer → Payment Processors**.`,
+
+  // ── System ─────────────────────────────────────────────────────────
+  "settings": `**Settings** has 8 tabs:\n\n• **General** — support email and phone (shown to members and used by Carlos), default timezone, **maintenance mode** and its message (members see the message; the admin portal keeps working), and the **Vital Clone partner link**\n• **Feature Flags** — switch on or off: Public Signup, AI Assistant (Carlos), White Glove Concierge, Affiliate Program, Partner Portal, Crypto Payments, Receipts & OCR, Disaster Protection, ID Verification, Vital Clone, Email Referrals, Beta Features\n• **Admin Users** · **Security** (which admins have two-step on) · **Audit Log**\n• **Notifications** — which admin alerts you want (alert emails aren't sent yet; choices are saved)\n• **Email** — sending provider and delivery numbers\n• **Backup & Data** — exports (users, transactions, affiliate and partner data, payouts, audit log, flag history, or everything as one JSON). Super admins also get the **Danger Zone**: remove test accounts, purge inactive users (paid accounts and admins are never removed), rotate the encryption key\n\nWhere: **System → Settings**.`,
+
+  "vital clone": `**Vital Clone** is a partner app members open from **Billing & Earn → Vital Clone** (feature flag **Vital Clone**).\n\nThe first time, a member agrees to share their name and email with Vital Clone. Each time they click Open, a single-use, 60-second sign-in token signs them in to Vital Clone in a new tab, creating their Vital Clone account on the first visit. Accounts with two-step verification on in Vital Clone are refused and must sign in there directly.\n\nVisits go through FPD's **partner link**, so Vital Clone credits each member to Final Pass Down in its own admin (Partners, and Programs → Final Pass Down). Set the link in **System → Settings → General → Vital Clone partner link**.`,
+
+  // ── Onboarding ─────────────────────────────────────────────────────
+  "new hire": `**Welcome to the Final Pass Down admin portal.** Where to start, by role:\n\n**Operations Manager:** Overview → Users → Legacy Claims → ID Verification. You keep the claim and ID queues moving and watch White Glove clients.\n\n**Finance Manager:** Revenue → Payouts → Continuation Vault. Run Revenue Trend and Payout History in Reports & Downloads. Price changes go through Subscription Config + Sync catalog.\n\n**White Glove Manager:** Programs → White Glove, all 4 tabs (Clients, Waivers, Staff, Billing). Learn the {WG_SETUP} setup + {WG_SESSION} model.\n\n**Content Admin:** Push Notifications and Email Templates. Read the existing templates before changing one.\n\n**Support Agent:** Users (search and help members) and White Glove clients. You can't see financial data; send revenue questions to the Finance Manager.\n\nTurn on **two-step verification** on your own account first: some actions (like Disaster Recovery grants) need it. Ask me about any screen.`,
+
+  "default": `I'm **Josh**, the admin portal's built-in guide. I answer from a written guide to every admin screen (I'm not a person and can't see live data).\n\nI can help with:\n\n• **Command Center** — Overview, Analytics, Users, Revenue, Storage, System Health\n• **After a passing** — Mark Deceased, Legacy Claims, Continuation Vault activation\n• **Verification** — ID review, Disaster Recovery grants\n• **Money** — payouts, affiliate and partner commissions, Subscription Config and Sync catalog\n• **Programs** — White Glove, affiliates, partners, white label\n• **Admin** — roles and permissions, feature flags, maintenance mode, reports\n• **New hire** — where to start in your role\n\nWhat do you need?`,
+};
+
+/* First rule that matches wins: specific topics first. Whole words only. */
+export const JOSH_RULES: [RegExp, string][] = [
+  [/\b(new hire|i'?m new|i am new|just (started|joined)|first day|getting started|where (do|should) i start|onboard(ing)? me|my role)\b/, "new hire"],
+  [/\b(activate (a |the )?vault|vault activation)\b/, "continuation"],
+  [/\b(legacy claims?|claims?|mark (as )?deceased|deceased|death cert\w*|claim links?|passing|passed away|died)\b/, "legacy claims"],
+  [/\b(disaster|bypass|emergency (access|export|recovery)|48.?hours?)\b/, "disaster recovery"],
+  [/\b(system health|uptime|health|status page|services? (down|failing|slow)|(system|site|app|platform) (is )?(down|slow)|latency|monitor\w*|outage)\b/, "system health"],
+  [/\b(how (do i|to) (verify|review|approve|reject) (an? )?ids?|verify.*step|step.*verif\w*|id review steps?|review an id)\b/, "verify id"],
+  [/\b(id verification|verify ids?|government ids?|photo ids?|id queue|pending verif\w*)\b/, "id verification"],
+  [/\b(continuation|legacy (access )?fee|\$?199|activate (a |the )?vault|vault activation|legacy vaults?|activation window)\b/, "continuation"],
+  [/\b(vital ?clone)\b/, "vital clone"],
+  [/\b(crypto\w*|bitcoin|coinbase|bitpay|nowpayments|usdc|eth)\b/, "crypto"],
+  [/\b(payment processors?|card processors?|paypal|square|braintree)\b/, "payment processors"],
+  [/\b(enterprise api|api keys?|rest api|endpoints?)\b/, "enterprise api"],
+  [/\b(wl onboarding|onboarding links?|wl sales|white.?label (packages?|sales))\b/, "wl onboarding"],
+  [/\b(white.?label|brand editor|custom domain|branding)\b/, "white label"],
+  [/\b(white glove|wg|concierge|specialists?|waivers? (for|from) clients?|authorization waivers?|sessions?)\b/, "white glove admin"],
+  [/\b(payouts?|pay (out|affiliates|partners)|mark paid|generate payouts?|commissions? (paid|owed|calculated)|how are (affiliate |partner )?commissions)\b/, "payouts"],
+  [/\b(affiliate admin|affiliates?|referral program)\b/, "affiliate admin"],
+  [/\b(partnership admin|partners?|partnerships?|law firms?)\b/, "partner"],
+  [/\b(audit\w*|admin actions?|who changed)\b/, "audit log"],
+  [/\b(push|notifications?|announce\w*|broadcast\w*)\b/, "push notifications"],
+  [/\b(email templates?|templates?|email wording)\b/, "email templates"],
+  [/\b(admin team|invite (an? )?(new )?admins?|roles?|support agents?|finance managers?|operations managers?|content admins?|white glove managers?|permissions?|super admin|modules?)\b/, "admin team"],
+  [/\b(reports?|exports?|downloads?|csv|json)\b/, "reports"],
+  [/\b(subscription config|plan prices?|change (a |the )?price|pricing|sync catalog|catalog|stripe products?|overage rates?)\b/, "subscription config"],
+  [/\b(settings|feature flags?|flags?|maintenance|support email|timezone|danger zone|purge|test accounts)\b/, "settings"],
+  [/\b(analytics|demographics?|engagement|dau|mau|active users|retention|churn|nps)\b/, "analytics"],
+  [/\b(revenue|mrr|income)\b/, "revenue"],
+  [/\b(storage|gb|tb|overage)\b/, "storage"],
+  [/\b(users?|members?|accounts?|onboard\w*|suspend\w*|comp\w*|waive\w*|waiver reasons?|password reset)\b/, "users"],
+  [/\b(overview|dashboard|kpis?|command center)\b/, "overview"],
+  [/^(hi|hello|hey|start)\b|\b(help|what can you|what do you|who are you|josh)\b/, "default"],
+];
+
+/* Every admin sidebar page and Command Center tab → its topic. */
+export const ADMIN_PAGE_TOPICS: Record<string, string> = {
+  // AdminLayout.tsx sidebar
+  "master-admin": "overview",
+  "admin-roles": "admin team",
+  "admin-affiliate": "affiliate admin",
+  "admin-partnership": "partner",
+  "white-glove-admin": "white glove admin",
+  "id-verification": "id verification",
+  "payout-management": "payouts",
+  "subscription-config": "subscription config",
+  "enterprise-api": "enterprise api",
+  "email-templates": "email templates",
+  "white-label": "white label",
+  "continuation-fee-admin": "continuation",
+  "partner-onboarding-admin": "wl onboarding",
+  "crypto-merchant": "crypto",
+  "payment-processors": "payment processors",
+  "admin-settings": "settings",
+  // MasterAdmin.tsx Command Center tabs
+  "overview": "overview",
+  "analytics": "analytics",
+  "users": "users",
+  "revenue": "revenue",
+  "storage": "storage",
+  "legacy_claims": "legacy claims",
+  "payouts": "payouts",
+  "continuation": "continuation",
+  "audit": "audit log",
+  "system_health": "system health",
+  "disaster_recovery": "disaster recovery",
+  "notifications": "push notifications",
+  "admin_roles": "admin team",
+  "reports": "reports",
+};
+
+export function joshTopic(query: string): string | null {
+  const q = query.toLowerCase();
+  for (const [pattern, key] of JOSH_RULES) if (pattern.test(q)) return key;
+  return null;
+}
+
+export function joshAnswer(query: string, ctx: GuideContext = {}): string {
+  const topic = joshTopic(query);
+  if (topic) return fillTokens(JOSH_TOPICS[topic], ctx);
+  return `I don't have an answer for "${query}" in my guide.\n\nTry asking about:\n• A screen (e.g. "How does Legacy Claims work?")\n• A task (e.g. "How do I activate a vault after someone passes?")\n• Your role (e.g. "I'm a new Finance Manager — where do I start?")\n\nFor anything about a specific account, ask a Super Admin.`;
+}
+
+export const JOSH_SUGGESTIONS = [
+  "How do I activate a vault after passing?",
+  "How do Legacy Claims work?",
+  "I'm a new hire — where do I start?",
+  "How does ID verification work?",
+  "How do I grant Disaster Recovery?",
+  "How do I invite a new admin?",
+  "How does White Glove billing work?",
+  "How do I change a plan price?",
+  "What reports can I run?",
+  "How are affiliate commissions calculated?",
+];
