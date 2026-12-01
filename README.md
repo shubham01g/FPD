@@ -445,7 +445,7 @@ After a domain change, also update Supabase Auth's Site URL and redirect URLs, a
 
 These are known and not yet fixed:
 
-- **Crypto payments are a simulation.** The `cryptoPayments` flag is on, and the "Pay with Crypto" buttons (Continuation Fee, Partner and White Label onboarding) show a checkout that "confirms" after a few seconds. No processor is connected, and nothing is recorded server-side, so nothing is unlocked. The screen still says the payment was confirmed. Turn the flag off in **Admin → Settings** until a processor is wired.
+- **Crypto payments are a simulation, so they're switched off.** The "Pay with Crypto" checkout (Continuation Fee, Partner and White Label onboarding) "confirms" after a few seconds without taking or recording any payment, because no processor is connected. The `cryptoPayments` flag was turned **off** in production on 1 Dec 2026, which hides those buttons. Keep it off in **Admin → Settings** until a real processor is connected. The code default in `src/app/services/platform.ts` is still `true`, so the button can briefly appear before the live settings load.
 - **Encryption wording.** Only the Password Manager, Auto Pay & Subs credentials, 2FA details and the Secret Vault are encrypted in the browser (see [§6](#6-security-and-encryption)). The published legal text claims more.
 - **Reports & Downloads** generates reports in the browser from the admin API. There's no stored download history table yet.
 - **Legacy Management** (`/admin/legacy`) is a stub.
