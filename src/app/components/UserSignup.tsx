@@ -160,7 +160,9 @@ export function UserSignup({ onSignedUp, onGoLogin, onBackToSite, afterConfirmPa
                 </div>
                 <div className="pt-2">
                   <div style={{ color:"#4A5A7A", fontSize:13, ...MONO, marginBottom:10 }}>OPTIONAL — HELPS US IMPROVE THE PRODUCT</div>
-                  <div className="grid grid-cols-2 gap-3">
+                  {/* One column on phones: two per row cut off "Prefer not to say"
+                      and the date, and misaligned the two-line label's select. */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label style={{ color:"#6B7FA8", fontSize:14, ...MONO, display:"block", marginBottom:6 }}>GENDER</label>
                       <select value={gender} onChange={e=>setGender(e.target.value)} className="w-full px-4 py-3.5 rounded-xl fpd-select-dark" style={fieldStyle}>

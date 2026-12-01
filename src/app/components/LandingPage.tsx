@@ -99,10 +99,10 @@ function Kicker({ children, tone = "blue", className, style }: { children: React
   const c = tone === "violet" ? VIOLET : ACCENT;
   const t = tone === "violet" ? VIOLET_SOFT : HILITE;
   return (
-    <div className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full ${className ?? ""}`}
+    <div className={`fpd-kicker inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full ${className ?? ""}`}
       style={{ background: tone === "violet" ? "rgba(126,107,216,0.10)" : "rgba(91,110,225,0.10)", border: `1px solid ${tone === "violet" ? "rgba(126,107,216,0.28)" : "rgba(91,110,225,0.28)"}`, ...style }}>
-      <span style={{ width: 6, height: 6, borderRadius: "50%", background: c, boxShadow: `0 0 8px ${c}` }} />
-      <span style={{ color: t, fontSize: 14, letterSpacing: "0.12em", textTransform: "uppercase", ...MONO }}>{children}</span>
+      <span style={{ width: 6, height: 6, borderRadius: "50%", background: c, boxShadow: `0 0 8px ${c}`, flexShrink: 0 }} />
+      <span className="fpd-kicker-text" style={{ color: t, textTransform: "uppercase", textAlign: "center", ...MONO }}>{children}</span>
     </div>
   );
 }
@@ -124,7 +124,9 @@ function PageBanner({ poster, tone = "blue", overlay = 0.55, kicker, title, sub,
   return (
     <header className="relative flex items-center justify-center" style={{ minHeight }}>
       <MediaBackdrop poster={poster} tone={tone} overlay={overlay} />
-      <div className="relative max-w-4xl mx-auto w-full px-6 py-16 sm:py-28 text-center flex flex-col items-center">
+      {/* pt-28 on phones: the fixed top bar is ~76px, so py-16 put the kicker
+          right against it. */}
+      <div className="relative max-w-4xl mx-auto w-full px-6 pt-28 pb-16 sm:py-28 text-center flex flex-col items-center">
         <Kicker tone={kickerTone} className="fpd-seq" style={seq(0)}>{kicker}</Kicker>
         <h1 className="fpd-seq" style={{ ...DISPLAY, fontSize: "clamp(2.5rem,5.3vw,4rem)", fontWeight: 700, color: TEXT, margin: "18px 0 14px", lineHeight: 1.12, letterSpacing: "-0.02em", maxWidth: 820, ...seq(1) }}>{title}</h1>
         {sub && <p className="fpd-seq" style={{ color: MUTED, fontSize: 21.5, maxWidth: 620, lineHeight: 1.7, ...seq(2) }}>{sub}</p>}
@@ -221,14 +223,23 @@ function TopNav({ onStart, onSignIn, page, onNavigate }: { onStart: () => void; 
 const LANDING_CSS = `
 .fpd-hero{min-height:100vh;min-height:100dvh;padding-top:env(safe-area-inset-top);}
 .fpd-hero-tag{font-size:15px;letter-spacing:0.22em;}
+.fpd-kicker-text{font-size:14px;letter-spacing:0.12em;}
 
 @media (max-width:640px){
+  /* Kicker pills: at 14px / 0.12em the longer ones wrapped onto two lines,
+     leaving the dot stranded at the left of a full-width box. */
+  .fpd-kicker{padding:6px 12px;}
+  .fpd-kicker-text{font-size:11.5px;letter-spacing:0.06em;}
   /* The hero photo is the point on desktop; on a phone a full-viewport band
      pushed the CTA under the fold and left a dead strip below it. */
   .fpd-hero{min-height:auto;}
   /* 15px at 0.22em tracking wrapped onto a second line that then sat behind
      the floating action buttons. */
   .fpd-hero-tag{font-size:12px;letter-spacing:0.14em;}
+}
+@media (max-width:399px){
+  /* The homepage kicker still needs ~310px; small phones show the short form. */
+  .fpd-kicker-long{display:none;}
 }
 `;
 
@@ -323,9 +334,9 @@ function Hero({ onStart, onNavigate }: { onStart: () => void; onNavigate: (id: s
   return (
     <header className="fpd-hero relative flex items-center">
       <MediaBackdrop src="/media/hero.mp4" tone="warm" overlay={0.5} eager />
-      <div className="relative max-w-6xl mx-auto w-full px-5 sm:px-6 py-20 sm:py-32 text-center flex flex-col items-center">
+      <div className="relative max-w-6xl mx-auto w-full px-5 sm:px-6 pt-28 pb-20 sm:py-32 text-center flex flex-col items-center">
         <div className="flex flex-col items-center">
-          <Kicker className="fpd-seq" style={seq(0)}>Trusted Digital Legacy Platform · Est. 2024</Kicker>
+          <Kicker className="fpd-seq" style={seq(0)}>Trusted Digital Legacy Platform<span className="fpd-kicker-long"> · Est. 2024</span></Kicker>
           <h1 className="fpd-seq" style={{ ...DISPLAY, fontSize: "clamp(2.75rem,6.5vw,5rem)", fontWeight: 800, lineHeight: 1.08, letterSpacing: "-0.03em", color: TEXT, margin: "22px 0 20px", ...seq(1) }}>
             Get Your Life Together
             <br />
@@ -657,10 +668,12 @@ function Security() {
         </div>
         <div className="p-8 rounded-2xl text-center" style={{ background: "rgba(91,110,225,0.06)", border: "1px solid rgba(91,110,225,0.2)" }}>
           <div style={{ ...MONO, color: "#6FAE8B", fontSize: 15, letterSpacing: "0.1em", marginBottom: 14 }}>SECURITY CERTIFICATION</div>
-          <div className="flex flex-wrap items-center justify-center gap-x-8 gap-y-3">
+          {/* Phones: one left-aligned column, centred as a block, so a long
+              badge doesn't wrap away from its icon. */}
+          <div className="inline-flex flex-col items-start gap-3 text-left sm:flex sm:flex-row sm:flex-wrap sm:items-center sm:justify-center sm:gap-x-8 sm:gap-y-3">
             {SEC_BADGES.map(b => (
               <div key={b} className="flex items-center gap-2">
-                <CheckCircle2 size={14} color="#FFFFFF" />
+                <CheckCircle2 size={14} color="#FFFFFF" style={{ flexShrink: 0 }} />
                 <span style={{ color: SOFT, fontSize: 16 }}>{b}</span>
               </div>
             ))}
@@ -857,8 +870,10 @@ function Pricing({ onStart }: { onStart: () => void }) {
         <p className="text-center mt-8" style={{ color: MUTED, fontSize: 16 }}>All plans billed in USD. No contracts. Cancel anytime. Overage auto-billed at end of cycle.</p>
 
         {/* Optional add-on — Disaster Recovery Protection */}
-        <div className="mt-14 rounded-2xl glow-surface" style={{ background: CARD, border: "1.5px solid rgba(217,154,107,0.35)", padding: "32px 34px" }}>
-          <div className="flex items-start gap-4">
+        <div className="mt-14 rounded-2xl glow-surface p-6 sm:px-[34px] sm:py-8" style={{ background: CARD, border: "1.5px solid rgba(217,154,107,0.35)" }}>
+          {/* Phones: icon above the text. Beside it, the text was squeezed
+              into a ~190px column. */}
+          <div className="flex flex-col sm:flex-row items-start gap-4">
             <div className="flex items-center justify-center rounded-xl flex-shrink-0" style={{ width: 48, height: 48, background: "rgba(217,154,107,0.14)", color: "#D99A6B" }}>
               <ShieldAlert size={22} />
             </div>
@@ -1095,8 +1110,8 @@ function WhiteGlove({ onStart }: { onStart: () => void }) {
             <div style={{ color: MUTED, fontSize: 16, marginBottom: 20 }}>Paid once · Gets you started with your dedicated specialist</div>
             <div className="flex flex-col gap-2 text-left">
               {["Specialist assigned to your account", "Intake call to understand your needs", "Secure document upload link sent to you", "Full onboarding plan created"].map(f => (
-                <div key={f} className="flex items-center gap-2">
-                  <CheckCircle2 size={12} color="#FFFFFF" />
+                <div key={f} className="flex items-start gap-2">
+                  <CheckCircle2 size={12} color="#FFFFFF" style={{ marginTop: 6, flexShrink: 0 }} />
                   <span style={{ color: SOFT, fontSize: 16 }}>{f}</span>
                 </div>
               ))}
@@ -1108,8 +1123,8 @@ function WhiteGlove({ onStart }: { onStart: () => void }) {
             <div style={{ color: MUTED, fontSize: 16, marginBottom: 20 }}>per started 30-minute block</div>
             <div className="flex flex-col gap-2 text-left mb-6">
               {["Phone or video session with your specialist", "Specialist uploads documents during the call", "Session notes + progress tracking", "No minimum session requirement"].map(f => (
-                <div key={f} className="flex items-center gap-2">
-                  <CheckCircle2 size={12} color="#FFFFFF" />
+                <div key={f} className="flex items-start gap-2">
+                  <CheckCircle2 size={12} color="#FFFFFF" style={{ marginTop: 6, flexShrink: 0 }} />
                   <span style={{ color: SOFT, fontSize: 16 }}>{f}</span>
                 </div>
               ))}
@@ -1135,14 +1150,15 @@ function WhiteGlove({ onStart }: { onStart: () => void }) {
             </ul>
           </div>
           <div className="rounded-3xl overflow-hidden" style={{ background: "rgba(126,107,216,0.08)", border: `2px solid ${vBorder}`, boxShadow: "0 0 60px rgba(126,107,216,0.1)" }}>
-            <div style={{ position: "relative", height: 200 }}>
+            {/* No photo here, so on phones the 200px band read as an empty box. */}
+            <div className="h-24 sm:h-[200px]" style={{ position: "relative" }}>
               <MediaBackdrop tone="deep" overlay={0.5} />
               <div style={{ position: "absolute", bottom: 16, left: 20 }}>
                 <div style={{ ...DISPLAY, color: "#A98CC7", fontSize: 17.5, fontWeight: 700 }}>Your Personal Specialist</div>
                 <div style={{ ...MONO, color: MUTED, fontSize: 14 }}>Calls you within 1 business day</div>
               </div>
             </div>
-            <div className="p-8 text-center">
+            <div className="p-6 sm:p-8 text-center">
               <div style={{ ...DISPLAY, fontSize: 30, fontWeight: 700, color: TEXT, marginBottom: 8 }}>Perfect For</div>
               <div className="flex flex-col gap-2 mb-8 fpd-stagger">
                 {perfectFor.map(p => (<div key={p} style={{ color: SOFT, fontSize: 16 }}>· {p}</div>))}
@@ -1160,8 +1176,8 @@ function WhiteGlove({ onStart }: { onStart: () => void }) {
                   <div style={{ color: MUTED, fontSize: 12.5, ...MONO }}>PER 30 MIN</div>
                 </div>
               </div>
-              <button onClick={onStart} className="w-full flex items-center justify-center gap-2 py-4 rounded-2xl font-bold text-base fpd-btn-lift" style={{ background: `linear-gradient(135deg,${VIOLET},${VIOLET_SOFT})`, color: "#0A0820", boxShadow: "0 0 32px rgba(126,107,216,0.4)" }}>
-                <Phone size={18} /> Get Started with White Glove
+              <button onClick={onStart} className="w-full flex items-center justify-center gap-2 px-3 py-4 rounded-2xl font-bold text-[15px] sm:text-base fpd-btn-lift" style={{ background: `linear-gradient(135deg,${VIOLET},${VIOLET_SOFT})`, color: "#0A0820", boxShadow: "0 0 32px rgba(126,107,216,0.4)" }}>
+                <Phone size={18} style={{ flexShrink: 0 }} /> <span style={{ textWrap: "balance" } as React.CSSProperties}>Get Started with White Glove</span>
               </button>
               <div style={{ color: FAINT, fontSize: 14, marginTop: 12 }}>No obligation · Available {CONTACT_HOURS}</div>
             </div>
@@ -1208,11 +1224,14 @@ function WhiteLabel({ onApply }: { onApply?: (tier: string) => void }) {
     <section id="white-label" className="relative py-16 sm:py-28 px-6" style={{ background: "linear-gradient(180deg,#070A12,#0A1020,#070A12)" }}>
       <div className="max-w-6xl mx-auto">
         {active.length > 0 && (
-          <div className="grid md:grid-cols-3 gap-6 mb-16 fpd-stagger">
+          /* grid-cols-1 (minmax(0,1fr)) + min-w-0: without them the one-line
+             onboarding URL set the column's minimum width and pushed every
+             card ~80px past a phone screen. */
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-16 fpd-stagger">
             {active.map(p => {
               const monthly = getMonthlyPrice(p);
               return (
-                <div key={p.id} className="rounded-2xl p-7 relative flex flex-col glow-surface fpd-hover-lift"
+                <div key={p.id} className="rounded-2xl p-6 sm:p-7 relative flex flex-col min-w-0 glow-surface fpd-hover-lift"
                   style={{ background: CARD, border: `1px solid ${p.badge ? p.color : "rgba(91,110,225,0.16)"}`, boxShadow: p.badge ? `0 0 40px ${p.color}30` : "none" }}>
                   {p.badge && (
                     <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full text-xs font-bold" style={{ background: p.color, color: "#04080F", ...MONO, whiteSpace: "nowrap" }}>{p.badge}</div>
@@ -1225,9 +1244,11 @@ function WhiteLabel({ onApply }: { onApply?: (tier: string) => void }) {
                     <span style={{ color: MUTED, fontSize: 16 }}>/mo</span>
                   </div>
                   <div style={{ color: FAINT, fontSize: 15, marginBottom: 16 }}>+ ${p.billing.setupFee.toLocaleString()} one-time setup fee</div>
-                  <div className="flex items-center gap-2 px-3 py-2 rounded-xl mb-5" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}>
-                    <Globe size={10} color={FAINT} />
-                    <span style={{ color: FAINT, fontSize: 12.5, ...MONO, flex: 1 }} className="truncate">{p.onboardingLink}</span>
+                  {/* The link wraps rather than being cut off with "…" (on a
+                      phone the tier at the end was hidden). */}
+                  <div className="flex items-start gap-2 px-3 py-2 rounded-xl mb-5" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}>
+                    <Globe size={10} color={FAINT} style={{ marginTop: 5, flexShrink: 0 }} />
+                    <span style={{ color: FAINT, fontSize: 12.5, ...MONO, flex: 1, overflowWrap: "anywhere" }} className="min-w-0">{p.onboardingLink}</span>
                   </div>
                   <ul className="flex flex-col gap-2 flex-1 mb-6">
                     {p.features.map(f => (
@@ -1239,7 +1260,7 @@ function WhiteLabel({ onApply }: { onApply?: (tier: string) => void }) {
                   </ul>
                   <button onClick={() => onApply?.(p.id)} className="w-full py-3 rounded-xl font-bold text-sm fpd-btn-lift"
                     style={{ background: p.badge ? `linear-gradient(135deg,${p.color},${p.color}BB)` : "transparent", color: p.badge ? "#fff" : p.color, border: `1px solid ${p.color}60`, boxShadow: p.badge ? `0 0 24px ${p.color}40` : "none" }}>
-                    Apply for {p.name} →
+                    Apply for {p.name}{" "}→
                   </button>
                 </div>
               );
@@ -1401,7 +1422,8 @@ function Help() {
                   <div className="min-w-0">
                     <div style={{ color: TEXT, fontSize: 17, fontWeight: 600 }}>{d.label}</div>
                     <div style={{ color: MUTED, fontSize: 14.5, marginBottom: 2 }}>{d.note}</div>
-                    <a href={`mailto:${d.email}`} className="transition-colors hover:text-white" style={{ color: HILITE, fontSize: 14.5, wordBreak: "break-all" }}>{d.email}</a>
+                    {/* Break only after the "@" (break-all split "…finalpassdown.co / m"). */}
+                    <a href={`mailto:${d.email}`} className="transition-colors hover:text-white" style={{ color: HILITE, fontSize: 14.5, overflowWrap: "anywhere" }}>{d.email.split("@")[0]}@<wbr />{d.email.split("@")[1]}</a>
                   </div>
                 </div>
               ))}
