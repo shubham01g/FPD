@@ -11,6 +11,7 @@ import { DeleteUserModal } from "./DeleteUserModal";
 import type { AdminPageId } from "./AdminLayout";
 import { PayoutManagement } from "./PayoutManagement";
 import { ContinuationFeeAdmin } from "./ContinuationFeeAdmin";
+import { ComplianceConsents } from "./ComplianceConsents";
 import { adminApi, fetchAllAdminPages } from "../../services/adminApi";
 import { useAdminMe } from "../../hooks/useAdminMe";
 import { useAdminFetch, ADMIN_LIVE_POLL_MS } from "../../hooks/useAdminFetch";
@@ -20,7 +21,7 @@ import {
   Users, DollarSign, HardDrive, TrendingUp, TrendingDown, Globe, Crown,
   Activity, Search, Filter, Eye, CheckCircle, Clock, Edit, Download,
   AlertTriangle, Bell, BarChart3, UserCheck, Shield, UserPlus, X,
-  ToggleLeft, ToggleRight, Star, Send, Gift, Handshake, ShieldAlert, RefreshCw, Heart, Trash2
+  ToggleLeft, ToggleRight, Star, Send, Gift, Handshake, ShieldAlert, RefreshCw, Heart, Trash2, FileSignature
 } from "lucide-react";
 
 // Ticks its own 1s clock so it can show "updated Ns ago" without re-rendering
@@ -127,7 +128,7 @@ function NotCollected({ what, how }: { what:string; how:string }) {
   );
 }
 
-type AdminTab = "overview"|"users"|"revenue"|"storage"|"legacy_claims"|"payouts"|"audit"|"continuation"|"analytics"|"notifications"|"admin_roles"|"reports"|"system_health"|"disaster_recovery";
+type AdminTab = "overview"|"users"|"revenue"|"storage"|"legacy_claims"|"payouts"|"audit"|"compliance"|"continuation"|"analytics"|"notifications"|"admin_roles"|"reports"|"system_health"|"disaster_recovery";
 
 /* ── Reusable chart sub-components ────────────────────────────────── */
 function HorizBar({ label, pct, value, color, subtext }: { label:string; pct:number; value?:string|number; color:string; subtext?:string }) {
@@ -963,7 +964,7 @@ const TAB_MODULES: Partial<Record<AdminTab, string[]>> = {
   overview: ["analytics", "overview"], analytics: ["analytics"], users: ["users"],
   revenue: ["analytics", "revenue"], storage: ["analytics", "storage"],
   legacy_claims: ["legacy_management"], payouts: ["payouts"], continuation: ["continuation"],
-  audit: ["audit"], disaster_recovery: ["users"], notifications: ["notifications"],
+  audit: ["audit"], compliance: ["audit"], disaster_recovery: ["users"], notifications: ["notifications"],
   admin_roles: ["admin_team"],
 };
 
@@ -1097,6 +1098,7 @@ export function MasterAdmin({ onNavigate }: { onNavigate?: (page: AdminPageId) =
     { id:"payouts",      label:"Payouts",         icon:<TrendingUp size={13}/> },
     { id:"continuation", label:"Continuation Vault", icon:<DollarSign size={13}/> },
     { id:"audit",        label:"Audit Log",       icon:<Shield size={13}/> },
+    { id:"compliance",   label:"Compliance & Consents", icon:<FileSignature size={13}/> },
     { id:"system_health",label:"System Health",   icon:<Activity size={13}/> },
     { id:"disaster_recovery", label:"Disaster Recovery", icon:<ShieldAlert size={13}/> },
     { id:"notifications",label:"Push Notifications",icon:<Bell size={13}/> },
@@ -1755,6 +1757,9 @@ export function MasterAdmin({ onNavigate }: { onNavigate?: (page: AdminPageId) =
         </div>
         );
       })()}
+
+      {/* COMPLIANCE & CONSENTS — every clickwrap / terms / waiver acceptance */}
+      {tab === "compliance" && <ComplianceConsents/>}
 
       {/* $199 LEGACY CONTINUATION FEE — the wired ContinuationFeeAdmin screen */}
       {tab === "continuation" && <ContinuationFeeAdmin view="payments"/>}
