@@ -6,26 +6,24 @@
  * Clone, LLC, with its own accounts, billing and privacy policy.
  *
  * Final Pass Down is a partner in Vital Clone's partner program. Vital Clone
- * runs in a frame on this page, loaded through FPD's partner link, so Vital
- * Clone credits every member to FPD and counts visits (its master admin
- * → Partners). Vital Clone allows only FPD's addresses to frame it
- * (frame-ancestors), opens Stripe in a new tab (Stripe refuses frames), and
- * gets camera and microphone through the frame's `allow` list.
+ * opens in a new browser tab, through FPD's partner link, so Vital Clone
+ * credits every member to FPD and counts visits (its master admin →
+ * Partners). It used to run in a frame on this page; the client found that
+ * too cramped (2026-12-01), so the full app now gets its own tab.
  *
  * Steps:
  *   1. Clickwrap, first time only: FPD shares the member's name and email
  *      with another company, so they agree first. The wording comes from the
  *      server, which also stores it; the server refuses a sign-in without it.
- *   2. Each time the page opens: a 60-second, single-use sign-in token
- *      (services/vitalCloneApi.ts) goes to Vital Clone in the frame address's
- *      fragment. Vital Clone signs the member in, creating their account on
- *      the first visit.
- *   3. If the frame needs a fresh sign-in (session ended), it posts
- *      "vc:reconnect"; only messages from Vital Clone's origin are accepted.
+ *   2. Each time the member clicks "Open Vital Clone": a 60-second,
+ *      single-use sign-in token (services/vitalCloneApi.ts) goes to Vital
+ *      Clone in the new tab's address fragment. Vital Clone signs the member
+ *      in, creating their account on the first visit.
  *
- * "Open in a new tab" is always there as a fallback.
+ * Browsers block tabs a page opens on its own, so the tab is always opened by
+ * a click, synchronously, before the token is fetched (sendTab fills it in).
  */
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
   Activity, ExternalLink, MessageSquare, Mic, Video, ShieldCheck, Loader2, LogIn, RefreshCw, AlertTriangle,
@@ -91,14 +89,9 @@ const VITAL_CSS = `
 .fpd-vital .consent-box{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:14px;background:rgba(91,110,225,0.07);border:1px solid rgba(91,110,225,0.25);cursor:pointer;color:${TEXT};font-size:15.5px;line-height:1.6;}
 .fpd-vital .consent-box input{width:20px;height:20px;margin-top:3px;flex-shrink:0;accent-color:${ACCENT};cursor:pointer;}
 
-/* frame */
-.fpd-vital.is-frame{height:100%;min-height:0;display:flex;flex-direction:column;}
-.fpd-vital .bar{position:relative;z-index:1;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 18px;border-bottom:1px solid rgba(255,255,255,0.06);background:#0E1524;}
-.fpd-vital .bar-title{display:flex;align-items:center;gap:8px;color:${TEXT};font-weight:600;font-size:15.5px;}
-.fpd-vital .bar-gap{flex:1;}
-.fpd-vital .frame-box{position:relative;z-index:1;flex:1;min-height:360px;background:#0B1120;}
-.fpd-vital .frame-box iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block;background:#0B1120;}
-.fpd-vital .frame-cover{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:${MUTED};font-size:15.5px;text-align:center;padding:24px;}
+/* open card */
+.fpd-vital .open-card{padding:28px 34px;display:flex;flex-direction:column;gap:14px;}
+.fpd-vital .open-title{display:flex;align-items:center;gap:9px;color:${TEXT};font-weight:600;font-size:18px;}
 
 /* footer note / problems */
 .fpd-vital .note{display:flex;align-items:flex-start;gap:12px;padding:14px 18px;border-radius:18px;background:rgba(91,110,225,0.05);border:1px solid rgba(91,110,225,0.18);color:${MUTED};font-size:15px;line-height:1.7;}
@@ -107,12 +100,9 @@ const VITAL_CSS = `
 
 @media (max-width:720px){
   .fpd-vital .wrap{padding:18px 16px 32px;}
-  .fpd-vital .hero,.fpd-vital .consent,.fpd-vital .problem{padding:24px 20px;}
+  .fpd-vital .hero,.fpd-vital .consent,.fpd-vital .problem,.fpd-vital .open-card{padding:24px 20px;}
   .fpd-vital .feats{grid-template-columns:1fr;}
   .fpd-vital .cta-row .btn-primary{width:100%;}
-  .fpd-vital .bar{padding:8px 12px;}
-  .fpd-vital .bar .signed-as{display:none;}
-  .fpd-vital .frame-box{min-height:360px;}
 }
 `;
 
@@ -122,19 +112,14 @@ const FEATURES = [
   { icon: <Video size={16} />, title: "Face to face", body: "Vital Clone Live lets them talk to you on a video call." },
 ];
 
-/* What Vital Clone needs from the frame: Vital Clone Live (camera, mic,
-   screen share), autoplaying replies, copy buttons and full screen. */
-const FRAME_ALLOW = "camera; microphone; display-capture; autoplay; clipboard-write; fullscreen";
-
-/* A frame that keeps asking to reconnect (e.g. a refused account) must not
-   loop: at most this many fresh sign-ins per minute from messages. */
-const MAX_RECONNECTS_PER_MINUTE = 3;
-
 type Phase =
   | { kind: "loading" }
   | { kind: "problem"; message: string; code?: string }
   | { kind: "consent" }
-  | { kind: "frame" };
+  /** Consented and ready: one click opens Vital Clone, signed in, in a new tab. */
+  | { kind: "ready" }
+  /** A tab was opened; offer to open it again. */
+  | { kind: "opened" };
 
 /** Opens a URL in a tab opened earlier (pop-up safe), or in this tab if that was blocked. */
 function sendTab(tab: Window | null, url: string) {
@@ -147,56 +132,9 @@ export function VitalClone() {
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
   const [agreed, setAgreed] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [frameSrc, setFrameSrc] = useState<string | null>(null);
-  const [frameKey, setFrameKey] = useState(0);
-  const [frameLoaded, setFrameLoaded] = useState(false);
   const [opening, setOpening] = useState(false);
-  const reconnects = useRef<number[]>([]);
-  const minting = useRef(false);
-  const frameRef = useRef<HTMLIFrameElement | null>(null);
-  const rootRef = useRef<HTMLDivElement | null>(null);
-  const [fitHeight, setFitHeight] = useState<number | null>(null);
 
-  /* Fill exactly the visible part of the page's scroll area. Banners above
-     this page (Starter countdown, past due) would otherwise push the bottom
-     of Vital Clone out of view behind a second scrollbar. */
-  useEffect(() => {
-    if (phase.kind !== "frame") return;
-    const root = rootRef.current;
-    const main = root?.closest("main");
-    if (!root || !main) return;
-    const fit = () => {
-      const top = root.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop;
-      setFitHeight(Math.max(main.clientHeight - top, 480));
-    };
-    fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(main);
-    window.addEventListener("resize", fit);
-    return () => { ro.disconnect(); window.removeEventListener("resize", fit); };
-  }, [phase.kind]);
-
-  /* A fresh sign-in into the frame. */
-  const loadFrame = useCallback(async () => {
-    if (minting.current) return;
-    minting.current = true;
-    setFrameLoaded(false);
-    setFrameSrc(null);
-    try {
-      const { url } = await requestVitalCloneEntry(true);
-      setFrameSrc(url);
-      setFrameKey(k => k + 1);
-      setPhase({ kind: "frame" });
-    } catch (err) {
-      const e = err as Error & { code?: string };
-      if (e.code === "consent_required") setPhase({ kind: "consent" });
-      else setPhase({ kind: "problem", message: e.message, code: e.code });
-    } finally {
-      minting.current = false;
-    }
-  }, []);
-
-  /* First load: the clickwrap and the address, then the frame. */
+  /* First load: is Vital Clone on, and has the member agreed yet? */
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -206,43 +144,54 @@ export function VitalClone() {
         setStatus(s);
         if (!s.enabled) setPhase({ kind: "problem", message: "Vital Clone is turned off right now.", code: "disabled" });
         else if (!s.consented) setPhase({ kind: "consent" });
-        else void loadFrame();
+        else setPhase({ kind: "ready" });
       } catch (err) {
         if (!cancelled) setPhase({ kind: "problem", message: (err as Error).message, code: (err as { code?: string }).code });
       }
     })();
     return () => { cancelled = true; };
-  }, [loadFrame]);
+  }, []);
 
-  /* The frame asks for a fresh sign-in. Only Vital Clone's own origin counts. */
-  useEffect(() => {
-    if (!status) return;
-    const onMessage = (event: MessageEvent) => {
-      // From Vital Clone's origin AND from our own frame, nothing else.
-      if (event.origin !== status.origin || event.source !== frameRef.current?.contentWindow) return;
-      const data = event.data as { source?: unknown; type?: unknown } | null;
-      if (!data || data.source !== "vitalclone" || data.type !== "vc:reconnect") return;
-      const now = Date.now();
-      reconnects.current = reconnects.current.filter(t => now - t < 60_000);
-      if (reconnects.current.length >= MAX_RECONNECTS_PER_MINUTE) {
-        setPhase({ kind: "problem", message: "Vital Clone couldn't sign you in automatically. Open it in a new tab to sign in there." });
-        return;
-      }
-      reconnects.current.push(now);
-      void loadFrame();
-    };
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
-  }, [status, loadFrame]);
+  /**
+   * Signs the member in to Vital Clone in a new tab (through the partner
+   * link). `tab` must already be open: it is opened synchronously in the
+   * click handler so pop-up blockers allow it.
+   */
+  const signInto = async (tab: Window | null) => {
+    try {
+      const { url } = await requestVitalCloneEntry(false);
+      sendTab(tab, url);
+      setPhase({ kind: "opened" });
+    } catch (err) {
+      tab?.close();
+      const e = err as Error & { code?: string };
+      if (e.code === "consent_required") setPhase({ kind: "consent" });
+      else toast.error(e.message, { action: { label: "Open anyway", onClick: () => openWithoutSignIn() } });
+    }
+  };
+
+  const openVitalClone = async () => {
+    if (opening) return;
+    setOpening(true);
+    const tab = window.open("", "_blank");
+    try {
+      await signInto(tab);
+    } finally {
+      setOpening(false);
+    }
+  };
 
   const accept = async () => {
     if (!status || !agreed || saving) return;
     setSaving(true);
+    // Open the tab now, inside the click, then record consent and sign in.
+    const tab = window.open("", "_blank");
     try {
       await acceptVitalCloneConsent(status.consent.version);
       setStatus({ ...status, consented: true });
-      await loadFrame();
+      await signInto(tab);
     } catch (err) {
+      tab?.close();
       const e = err as Error & { code?: string };
       toast.error(e.message);
       if (e.code === "consent_outdated") window.location.reload();
@@ -251,70 +200,11 @@ export function VitalClone() {
     }
   };
 
-  /* Fallback: the same sign-in, in a new tab (still through the partner link). */
-  const openInNewTab = async () => {
-    if (opening) return;
-    setOpening(true);
-    // Open the tab first (synchronously) so pop-up blockers allow it.
-    const tab = window.open("", "_blank");
-    try {
-      const { url } = await requestVitalCloneEntry(false);
-      sendTab(tab, url);
-    } catch (err) {
-      tab?.close();
-      const e = err as Error & { code?: string };
-      if (e.code === "consent_required") setPhase({ kind: "consent" });
-      else toast.error(e.message, { action: { label: "Open anyway", onClick: () => openWithoutSignIn() } });
-    } finally {
-      setOpening(false);
-    }
-  };
-
   const openWithoutSignIn = () => {
     const origin = status?.origin ?? "https://vitalclone.ai";
     window.open(`${origin}/signin`, "_blank", "noopener,noreferrer");
   };
 
-  /* ── The framed app ── */
-  if (phase.kind === "frame") {
-    return (
-      <div className="fpd-vital is-frame" ref={rootRef} style={fitHeight ? { height: fitHeight } : undefined}>
-        <style dangerouslySetInnerHTML={{ __html: VITAL_CSS }} />
-        <div className="bar">
-          <div className="bar-title"><Activity size={15} color={ACCENT2} /> Vital Clone</div>
-          {user.email && <div className="signed-as"><LogIn size={14} /> Signed in as <b>{user.email}</b></div>}
-          <div className="bar-gap" />
-          <button className="btn-ghost" onClick={() => void loadFrame()} title="Sign in again and reload Vital Clone">
-            <RefreshCw size={14} /> Reload
-          </button>
-          <button className="btn-ghost" onClick={() => void openInNewTab()} disabled={opening}>
-            {opening ? <Loader2 size={14} className="spin" /> : <ExternalLink size={14} />} Open in new tab
-          </button>
-        </div>
-        <div className="frame-box">
-          {frameSrc && (
-            <iframe
-              ref={frameRef}
-              key={frameKey}
-              src={frameSrc}
-              title="Vital Clone"
-              allow={FRAME_ALLOW}
-              referrerPolicy="strict-origin-when-cross-origin"
-              onLoad={() => setFrameLoaded(true)}
-            />
-          )}
-          {!frameLoaded && (
-            <div className="frame-cover">
-              <Loader2 size={26} className="spin" color={ACCENT2} />
-              Signing you in to Vital Clone…
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  /* ── Intro, clickwrap, or a problem ── */
   const consent = status?.consent;
   return (
     <div className="fpd-vital">
@@ -327,12 +217,34 @@ export function VitalClone() {
           <div className="pg-sub">Create your living legacy: an AI clone your family can talk to.</div>
         </div>
 
+        {(phase.kind === "ready" || phase.kind === "opened") && (
+          <div className="card open-card">
+            <div className="open-title">
+              <ExternalLink size={18} color={ACCENT2} />
+              {phase.kind === "opened" ? "Vital Clone is open in a new tab" : "Open Vital Clone"}
+            </div>
+            <div className="hero-body" style={{ marginTop: 0 }}>
+              {phase.kind === "opened"
+                ? "Switch to the new tab to use Vital Clone. Closed it, or need it again? Open it from here any time."
+                : "Vital Clone opens in its own tab, full size, and your Final Pass Down account signs you straight in."}
+            </div>
+            <div className="cta-row">
+              <button className="btn-primary" onClick={() => void openVitalClone()} disabled={opening}>
+                {opening
+                  ? <><Loader2 size={16} className="spin" /> Opening…</>
+                  : <><ExternalLink size={16} /> {phase.kind === "opened" ? "Open again" : "Open Vital Clone"}</>}
+              </button>
+              {user.email && <div className="signed-as"><LogIn size={14} /> Signs you in as <b>{user.email}</b></div>}
+            </div>
+          </div>
+        )}
+
         <div className="card hero">
           <div>
             <div className="hero-title">Preserve your voice, stories and wisdom.</div>
             <div className="hero-body">
               Vital Clone turns your recordings and memories into a clone your loved ones can talk to for years to come.
-              It opens right here, and your Final Pass Down account signs you straight in.
+              It opens in a new tab, and your Final Pass Down account signs you straight in.
             </div>
           </div>
           <div className="feats">
@@ -376,13 +288,13 @@ export function VitalClone() {
 
         {phase.kind === "problem" && (
           <div className="card problem" role="alert">
-            <div className="problem-title"><AlertTriangle size={18} color="#D9A55E" /> Vital Clone can't open here right now</div>
+            <div className="problem-title"><AlertTriangle size={18} color="#D9A55E" /> Vital Clone can't open right now</div>
             <div className="hero-body" style={{ marginTop: 0 }}>{phase.message}</div>
             {phase.code !== "disabled" && (
               <div className="cta-row">
                 <button className="btn-ghost" onClick={() => window.location.reload()}><RefreshCw size={14} /> Try again</button>
                 {status?.consented && (
-                  <button className="btn-ghost" onClick={() => void openInNewTab()} disabled={opening}>
+                  <button className="btn-ghost" onClick={() => void openVitalClone()} disabled={opening}>
                     <ExternalLink size={14} /> Open in new tab
                   </button>
                 )}
@@ -397,7 +309,7 @@ export function VitalClone() {
           <div>
             Vital Clone is a separate service run by Vital Clone, LLC. It can't see your Final Pass Down vault, and its own
             plans and privacy policy apply to anything you create there. The first time you open it, a Vital Clone account
-            is created with your email; if you already have one, you're signed in to it. Payments open in a new tab.
+            is created with your email; if you already have one, you're signed in to it.
           </div>
         </div>
       </div>
