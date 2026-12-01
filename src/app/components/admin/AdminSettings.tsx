@@ -161,7 +161,7 @@ export function AdminSettings({ onNavigate }: { onNavigate?: (page: AdminPageId)
     whiteGloveConcierge:  true,
     affiliateProgram:     true,
     partnerPortal:        true,
-    cryptoPayments:       true,
+    cryptoPayments:       false,  // off: the crypto checkout is a simulation, see services/platform.ts
     receiptOCR:           true,
     aiAssistant:          true,
     disasterProtection:   true,
@@ -172,9 +172,10 @@ export function AdminSettings({ onNavigate }: { onNavigate?: (page: AdminPageId)
     emailReferrals:       true,
   });
   const resetFlags = () => {
-    if (!window.confirm("Reset every feature flag to its default (all on except ID Verification and Beta Features)?")) return;
+    if (!window.confirm("Reset every feature flag to its default (all on except ID Verification, Crypto Payments and Beta Features)?")) return;
     const defaults = { ...flags };
-    (Object.keys(defaults) as (keyof typeof flags)[]).forEach(k => { defaults[k] = k !== "idVerification" && k !== "betaFeatures"; });
+    const OFF_BY_DEFAULT: (keyof typeof flags)[] = ["idVerification", "cryptoPayments", "betaFeatures"];
+    (Object.keys(defaults) as (keyof typeof flags)[]).forEach(k => { defaults[k] = !OFF_BY_DEFAULT.includes(k); });
     const before = flags;
     setFlags(defaults);
     void save("flags", defaults, "Feature flags reset to defaults").then(ok => { if (!ok) setFlags(before); });

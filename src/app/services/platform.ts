@@ -46,10 +46,13 @@ export interface PlatformState {
 }
 
 /* Everything on: an unreachable backend must never hide features or lock
-   the app into maintenance. */
+   the app into maintenance. The exception is cryptoPayments: the crypto
+   checkout is a simulation with no processor behind it (it "confirms" without
+   taking or recording a payment), so it must stay hidden until the live
+   setting says otherwise, including while that setting is still loading. */
 const DEFAULT_FLAGS: PlatformFlags = {
   publicSignup: true, aiAssistant: true, whiteGloveConcierge: true, affiliateProgram: true,
-  partnerPortal: true, cryptoPayments: true, receiptOCR: true, disasterProtection: true, idVerification: true,
+  partnerPortal: true, cryptoPayments: false, receiptOCR: true, disasterProtection: true, idVerification: true,
   vitalClone: true,
 };
 
