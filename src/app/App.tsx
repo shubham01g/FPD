@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation, useParams } from "react-router";
 import { Toaster } from "sonner";
 import { supabase } from "./services/supabase";
@@ -300,21 +300,32 @@ function UserRoute() {
   const platform = usePlatform();
   // Back from Stripe Checkout (?payment=success|cancelled).
   const { confirming } = usePaymentReturn();
-  /* The portal's page is component state rather than a route, so the PWA
-     manifest's home-screen shortcuts (/dashboard?page=file-cabinet) pass their
-     target in as a query param. Read once, for the initial value only —
-     afterwards the sidebar owns navigation and the URL stays put. */
-  const [userPage, setUserPage] = useState<PageId>(() => {
-    const p = new URLSearchParams(window.location.search).get("page");
-    return (p as PageId) || "dashboard";
-  });
+  /* The portal's page lives in the URL (/dashboard?page=file-cabinet — the
+     same param the PWA home-screen shortcuts use). Every move pushes a history
+     entry, so the browser / phone Back button steps back through screens
+     instead of leaving the portal, and a refresh stays on the same screen.
+     `fpdDepth` in the entry's state counts in-portal steps, so the on-screen
+     Back button knows whether there is a screen to go back to. */
+  const location = useLocation();
+  const userPage = (new URLSearchParams(location.search).get("page") as PageId) || "dashboard";
+  const setUserPage = useCallback((p: PageId) => {
+    const sp = new URLSearchParams(window.location.search);
+    if ((sp.get("page") || "dashboard") === p) return;
+    sp.set("page", p);
+    const depth = (window.history.state?.usr?.fpdDepth as number | undefined) ?? 0;
+    navigate({ pathname: "/dashboard", search: `?${sp}` }, { state: { fpdDepth: depth + 1 } });
+  }, [navigate]);
+  const canGoBack = ((location.state as { fpdDepth?: number } | null)?.fpdDepth ?? 0) > 0;
+  const goBack = useCallback(() => {
+    if (canGoBack) navigate(-1); else setUserPage("dashboard");
+  }, [canGoBack, navigate, setUserPage]);
 
   // Any screen can move to another page with goToPage() (utils/goToPage.ts).
   useEffect(() => {
     const onNav = (e: Event) => { const p = (e as CustomEvent<string>).detail; if (p) setUserPage(p as PageId); };
     window.addEventListener("fpd:navigate", onNav);
     return () => window.removeEventListener("fpd:navigate", onNav);
-  }, []);
+  }, [setUserPage]);
 
   // Product-usage telemetry (migration 021) — every screen funnels through
   // this one `userPage` state, so this is the single place to log a page
@@ -475,6 +486,7 @@ function UserRoute() {
       <Layout
         currentPage={userPage}
         onNavigate={setUserPage}
+        onBack={goBack}
         onGoAdmin={isAdmin ? () => navigate("/admin/login") : undefined}
         onSignOut={() => { signOut(); navigate("/"); }}
         onOpenShared={hasShared ? () => navigate("/access") : undefined}
