@@ -165,7 +165,8 @@ const STORAGE_CSS = `
 /* Phones: tag, message and date wrap instead of pushing the date off the
    screen; the 80/90/95% marks keep their ticks (the labels collided — the
    same thresholds are listed in full just below). */
-@media (max-width:640px){.fpd-storage .alert-row{flex-wrap:wrap;gap:8px 12px;} .fpd-storage .alert-row > div:nth-child(2){flex-basis:100%;order:3;} .fpd-storage .meter-mark span{display:none;}}
+.fpd-storage .alert-msg{flex:1;min-width:0;}
+@media (max-width:640px){.fpd-storage .alert-row{flex-wrap:wrap;gap:8px 12px;} .fpd-storage .alert-row .alert-msg{flex-basis:100%;order:3;} .fpd-storage .meter-mark span{display:none;}}
 .fpd-storage .alert-tag{border-radius:16px;padding:4px 9px;font-family:var(--font-mono);font-size:14px;font-weight:700;flex-shrink:0;}
 
 /* platform add-on */
@@ -650,7 +651,7 @@ export function StorageUsage({ onNavigate }: { onNavigate?: (page: string) => vo
               return (
                 <div key={alert.id} className="alert-row">
                   <div className="alert-tag" style={{ background: `${color}20`, color }}>{alert.title}</div>
-                  <div style={{ color: TEXT, fontSize: 16, flex: 1 }}>{alert.message}</div>
+                  <div className="alert-msg" style={{ color: TEXT, fontSize: 16 }}>{alert.message}</div>
                   <div style={{ color: MUTED, fontSize: 15, flexShrink: 0 }}>{alert.time}</div>
                 </div>
               );

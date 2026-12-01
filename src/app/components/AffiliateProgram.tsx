@@ -106,7 +106,10 @@ const AFF_CSS = `
 .fpd-aff .link-row{display:flex;gap:10px;flex-wrap:wrap;}
 .fpd-aff .link-box{display:flex;align-items:center;gap:10px;flex:1;min-width:220px;padding:13px 16px;border-radius:16px;background:#0F1624;border:1px solid rgba(255,255,255,0.08);}
 .fpd-aff .link-box span{color:${TEXT};font-size:16px;font-family:var(--font-mono);min-width:0;overflow-wrap:anywhere;}
-@media (max-width:640px){.fpd-aff .link-box{min-width:0;}}
+.fpd-aff .link-box svg{flex-shrink:0;}
+/* Phones: the link gets the full width and the Copy button its own row below,
+   instead of sharing one row and wrapping the URL a few letters at a time. */
+@media (max-width:640px){.fpd-aff .link-row{flex-direction:column;} .fpd-aff .link-box{min-width:0;flex:none;} .fpd-aff .link-row .copy-btn{justify-content:center;}}
 /* Referrals table: five columns don't fit a phone, so it scrolls sideways
    inside its card instead of being cut off at "COMMISSION/MO" / "ACT…". */
 .fpd-aff .tscroll{overflow-x:auto;}
