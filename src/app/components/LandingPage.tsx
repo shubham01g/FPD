@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { useLocation, useNavigate } from "react-router";
 import { useWLPackages } from "../context/WLPackagesContext";
 import type { WLPackage } from "../services/wlPackages";
 import { publicApi } from "../services/publicApi";
@@ -160,6 +161,10 @@ const NAV_LINKS: [string, string][] = [
   ["Security", "security"], ["Pricing", "pricing"], ["Affiliates", "affiliates"],
   ["Partners", "partners"], ["White Label", "white-label"],
 ];
+/* Every text button in the desktop header shares this, so equal gaps between
+   boxes read as equal gaps between words. */
+const NAV_ITEM = "px-1 py-2 rounded-lg transition-colors hover:text-white flex-shrink-0";
+const NAV_ITEM_STYLE: React.CSSProperties = { color: "#B0BCD6", fontSize: 15, fontWeight: 600, whiteSpace: "nowrap" };
 
 function TopNav({ onStart, onSignIn, page, onNavigate }: { onStart: () => void; onSignIn: () => void; page: string; onNavigate: (id: string) => void }) {
   const [scrolled, setScrolled] = useState(false);
@@ -172,28 +177,29 @@ function TopNav({ onStart, onSignIn, page, onNavigate }: { onStart: () => void; 
   return (
     <nav className="fixed top-0 inset-x-0 z-50 transition-all duration-300"
       style={{ background: scrolled ? "rgba(7,10,18,0.88)" : "linear-gradient(180deg, rgba(7,10,18,0.68) 0%, rgba(7,10,18,0.44) 60%, rgba(7,10,18,0.14) 100%)", borderBottom: scrolled ? "1px solid rgba(91,110,225,0.14)" : "1px solid transparent", backdropFilter: "blur(18px)" }}>
-      <div className="max-w-7xl mx-auto flex items-center px-6 py-3.5">
-        <button onClick={() => go("home")} className="flex items-center mr-1.5">
+      {/* Desktop (xl+): logo, every link, White Glove, Contact Us, Sign In and
+          Get Started are siblings of ONE justify-between row with the same
+          size and padding, so every gap is identical (client, 2026-11-23:
+          the right-hand end looked crowded). Below xl the links collapse into
+          the menu and the row falls back to a spacer + small gaps. */}
+      <div className="max-w-[1440px] mx-auto flex items-center gap-1 xl:gap-0 xl:justify-between px-6 py-3.5">
+        <button onClick={() => go("home")} className="flex items-center flex-shrink-0">
           <img src={fpdFullLogo} alt="Final Pass Down — My Life, My Wishes, My Way" style={{ height: 40, width: 61, flexShrink: 0, borderRadius: 7, objectFit: "contain" }} />
         </button>
-        <div className="hidden xl:flex flex-1 items-center justify-between mr-3">
-          {NAV_LINKS.map(([l, id]) => (
-            <button key={l} onClick={() => go(id)} className={`fpd-shine px-1 py-2 rounded-lg transition-colors hover:text-white ${page === id ? "fpd-underline-on" : ""}`}
-              style={{ color: page === id ? "#FFFFFF" : "#B0BCD6", fontSize: 16, fontWeight: 600, whiteSpace: "nowrap" }}>{l}</button>
-          ))}
-        </div>
+        {NAV_LINKS.map(([l, id]) => (
+          <button key={l} onClick={() => go(id)} className={`fpd-shine hidden xl:block ${NAV_ITEM} ${page === id ? "fpd-underline-on" : ""}`}
+            style={{ ...NAV_ITEM_STYLE, color: page === id ? "#FFFFFF" : NAV_ITEM_STYLE.color }}>{l}</button>
+        ))}
+        <button onClick={() => go("white-glove")} className={`fpd-shine hidden xl:block ${NAV_ITEM} ${page === "white-glove" ? "fpd-underline-on" : ""}`}
+          style={{ ...NAV_ITEM_STYLE, color: page === "white-glove" ? "#FFFFFF" : "#C4AEDC" }}>White Glove</button>
         <div className="xl:hidden flex-1" />
-        <div className="flex items-center gap-1">
-          <button onClick={() => go("white-glove")} className={`fpd-shine hidden lg:flex items-center gap-1.5 px-2 py-2 rounded-lg font-semibold transition-colors ${page === "white-glove" ? "fpd-underline-on" : ""}`} style={{ color: "#C4AEDC", whiteSpace: "nowrap", fontSize: 15 }}>
-            White Glove
-          </button>
-          <button onClick={() => go("help")} className={`fpd-shine hidden md:flex items-center gap-1.5 px-2 py-2 rounded-lg font-semibold transition-colors hover:text-white ${page === "help" ? "fpd-underline-on" : ""}`} style={{ color: SOFT, whiteSpace: "nowrap", fontSize: 15 }}>
-            <Mail size={14} /> Contact Us
-          </button>
-          <button onClick={onSignIn} className="fpd-shine hidden sm:block px-2 py-2 rounded-lg font-semibold transition-colors hover:text-white" style={{ color: SOFT, whiteSpace: "nowrap", fontSize: 15 }}>Sign In</button>
-          <PrimaryBtn onClick={onStart} compact>Get Started</PrimaryBtn>
-          <button className="xl:hidden p-2 rounded-lg" style={{ color: TEXT }} onClick={() => setOpen(o => !o)}>{open ? <X size={20} /> : <Menu size={20} />}</button>
-        </div>
+        <button onClick={() => go("help")} className={`fpd-shine hidden md:flex items-center gap-1.5 ${NAV_ITEM} ${page === "help" ? "fpd-underline-on" : ""}`}
+          style={{ ...NAV_ITEM_STYLE, color: page === "help" ? "#FFFFFF" : NAV_ITEM_STYLE.color }}>
+          <Mail size={14} /> Contact Us
+        </button>
+        <button onClick={onSignIn} className={`fpd-shine hidden sm:block ${NAV_ITEM}`} style={NAV_ITEM_STYLE}>Sign In</button>
+        <div className="flex-shrink-0"><PrimaryBtn onClick={onStart} compact>Get Started</PrimaryBtn></div>
+        <button className="xl:hidden p-2 rounded-lg" style={{ color: TEXT }} onClick={() => setOpen(o => !o)}>{open ? <X size={20} /> : <Menu size={20} />}</button>
       </div>
       {open && (
         <div className="xl:hidden px-6 pb-4 flex flex-col gap-1" style={{ background: "rgba(7,10,18,0.98)", borderBottom: "1px solid rgba(91,110,225,0.14)" }}>
@@ -1511,11 +1517,27 @@ function Footer({ onStart, onNavigate, onAdminLogin, onPartnerPortal, onConcierg
 }
 
 /* ── ROOT EXPORT ──────────────────────────────────────────────── */
+const LANDING_PAGES = new Set(["about", "how-it-works", "features", "security", "pricing", "affiliates", "partners", "white-label", "white-glove", "help"]);
+
 export function LandingPage({ onGetStarted, onSignIn, onAdminLogin, onPartnerPortal, onConciergeLogin, onApplyWhiteLabel }:
   { onGetStarted: () => void; onSignIn?: () => void; onAdminLogin?: () => void; onPartnerPortal?: () => void; onConciergeLogin?: () => void; onApplyWhiteLabel?: (tier: string) => void }) {
   if (typeof window !== "undefined") (window as any).__adminLogin = onAdminLogin;
-  const [page, setPage] = useState("home");
-  const navigate = (id: string) => { setPage(id); scrollToTop(); };
+  /* The public page lives in the URL (/?page=pricing) and every move pushes a
+     history entry, so the browser / phone Back button returns to the previous
+     page instead of leaving the site (client call, 2026-11-23). Other query
+     params (e.g. ?ref= referral codes) are kept. */
+  const location = useLocation();
+  const routerNavigate = useNavigate();
+  const requested = new URLSearchParams(location.search).get("page");
+  const page = requested && LANDING_PAGES.has(requested) ? requested : "home";
+  const navigate = (id: string) => {
+    const sp = new URLSearchParams(window.location.search);
+    if ((sp.get("page") || "home") === id) { scrollToTop(); return; }
+    if (id === "home") sp.delete("page"); else sp.set("page", id);
+    const q = sp.toString();
+    routerNavigate({ pathname: "/", search: q ? `?${q}` : "" });
+  };
+  useEffect(() => { scrollToTop(); }, [page]);
   let pageContent: React.ReactNode;
   switch (page) {
     case "about": pageContent = <About onStart={onGetStarted} />; break;

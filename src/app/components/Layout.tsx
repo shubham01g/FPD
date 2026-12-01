@@ -5,7 +5,7 @@ import {
   Wallet, Car, Camera, Folder, TrendingUp, Copy,
   FolderOpen, Star, Shield, Settings, AlertCircle, MessageCircle,
   Briefcase, Plane, MapPin, Baby, Search, PanelLeftClose, PanelLeft,
-  ShieldCheck, ChevronRight, X, Menu, Activity, PawPrint, Gem, Zap, ShieldAlert, Calendar, ReceiptText, Umbrella
+  ShieldCheck, ChevronRight, ArrowLeft, X, Menu, Activity, PawPrint, Gem, Zap, ShieldAlert, Calendar, ReceiptText, Umbrella
 } from "lucide-react";
 import fpdSquareLogo from "../../imports/FPD_mark_square.png";
 import fpdFullLogo from "../../imports/FPD_full_logo.png";
@@ -166,13 +166,14 @@ const SHELL_CSS = `
 .fpd-shell .fpd-iconbtn{width:34px;height:34px;flex-shrink:0;}
 .fpd-shell .fpd-install{height:34px;flex-shrink:0;}
 .fpd-shell .fpd-title{font-size:22.5px;}
-.fpd-shell .fpd-crumb{font-size:14.5px;}
+.fpd-shell .fpd-crumb{font-size:14.5px;white-space:nowrap;overflow:hidden;}
 
 @media (max-width:640px){
   /* A 64px bar with an eight-item right cluster leaves the title ~120px.  */
   .fpd-shell .fpd-topbar{height:calc(56px + env(safe-area-inset-top));padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right));gap:10px;}
   .fpd-shell .fpd-title{font-size:18px;}
   .fpd-shell .fpd-crumb{font-size:12.5px;}
+  .fpd-shell .fpd-crumb > span:first-child, .fpd-shell .fpd-crumb > svg{display:none;}
   /* 34px is below the 44px minimum touch target. */
   .fpd-shell .fpd-iconbtn{width:44px;height:44px;}
   .fpd-shell .fpd-install{height:44px;padding:0 12px;}
@@ -186,6 +187,8 @@ const SHELL_CSS = `
 interface LayoutProps {
   currentPage: PageId;
   onNavigate: (page: PageId) => void;
+  /** Top-bar Back: the previous screen, or the dashboard when there is none. */
+  onBack?: () => void;
   onGoAdmin?: () => void;
   onSignOut?: () => void;
   /** Set when this user is someone's Legacy/Guardian Contact: opens /access. */
@@ -193,7 +196,7 @@ interface LayoutProps {
   children: React.ReactNode;
 }
 
-export function Layout({ currentPage, onNavigate, onGoAdmin, onSignOut, onOpenShared, children }: LayoutProps) {
+export function Layout({ currentPage, onNavigate, onBack, onGoAdmin, onSignOut, onOpenShared, children }: LayoutProps) {
   const [showClone, setShowClone] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [query, setQuery] = useState("");
@@ -463,6 +466,13 @@ export function Layout({ currentPage, onNavigate, onGoAdmin, onSignOut, onOpenSh
               style={{ background: "rgba(91,110,225,0.1)", border: `1px solid ${BORDER}`, color: "#6FAE8B" }}>
               {isMobile ? <Menu size={16}/> : collapsed ? <PanelLeft size={16}/> : <PanelLeftClose size={16}/>}
             </button>
+            {onBack && currentPage !== "dashboard" && (
+              <button onClick={onBack} title="Back" aria-label="Back"
+                className="fpd-iconbtn flex items-center justify-center gap-1 rounded-lg flex-shrink-0"
+                style={{ background: "rgba(91,110,225,0.1)", border: `1px solid ${BORDER}`, color: TEXT, padding: isMobile ? undefined : "0 12px", width: isMobile ? undefined : "auto", fontSize: 15, fontWeight: 600 }}>
+                <ArrowLeft size={16}/>{!isMobile && <span>Back</span>}
+              </button>
+            )}
             <div style={{ minWidth: 0 }}>
               <div className="fpd-crumb flex items-center gap-1.5" style={{ color: FAINT }}>
                 <span>{meta.group}</span><ChevronRight size={10}/><span style={{ color: "#6FAE8B" }}>{meta.label}</span>
