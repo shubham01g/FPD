@@ -184,9 +184,9 @@ function TopNav({ onStart, onSignIn, page, onNavigate }: { onStart: () => void; 
         </div>
         <div className="xl:hidden flex-1" />
         <div className="flex items-center gap-1">
-          <button onClick={() => go("white-glove")} className={`fpd-shine hidden lg:flex items-center gap-1.5 px-2 py-2 rounded-lg font-semibold transition-colors ${page === "white-glove" ? "fpd-underline-on" : ""}`} style={{ color: "#C4AEDC", whiteSpace: "nowrap", fontSize: 15 }}>
-            White Glove
-          </button>
+          {/* White Glove moved out of this row (client, 2026-11-23: it crowded
+              the header). It stays in the footer's Programs column and the
+              mobile menu. */}
           <button onClick={() => go("help")} className={`fpd-shine hidden md:flex items-center gap-1.5 px-2 py-2 rounded-lg font-semibold transition-colors hover:text-white ${page === "help" ? "fpd-underline-on" : ""}`} style={{ color: SOFT, whiteSpace: "nowrap", fontSize: 15 }}>
             <Mail size={14} /> Contact Us
           </button>
