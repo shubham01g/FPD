@@ -10,6 +10,7 @@ import { AdminUserBillingPanel } from "./AdminUserBillingPanel";
 import { useAdminFetch } from "../../hooks/useAdminFetch";
 import { supabase } from "../../services/supabase";
 import { adminPlansNow, findAdminPlan, useAdminPlans } from "./adminPlans";
+import { publicOrigin } from "../../utils/publicOrigin";
 
 /* ── Design tokens — matches the admin panel's white/Royal Vault Blue theme ── */
 const T = {
@@ -350,7 +351,7 @@ function UserDetailModalBody({ user: init, onClose, onRefetch }: { user: AdminUs
   async function sendPasswordReset() {
     // Land on the app's reset page (as Forgot password does); without it the
     // email went to the Site URL and the user never got a new-password form.
-    const { error } = await supabase.auth.resetPasswordForEmail(user.email, { redirectTo: `${window.location.origin}/reset-password` });
+    const { error } = await supabase.auth.resetPasswordForEmail(user.email, { redirectTo: `${publicOrigin()}/reset-password` });
     if (error) toast.error(error.message);
     else toast.success(`Password reset email sent to ${user.email}`);
   }

@@ -248,7 +248,7 @@ export const SECURITY: LegalDoc = {
         { t: "h3", text: "Security Contact Channels" },
         { t: "bullets", items: [
           { label: "Dedicated Security Inquiries:", text: "security@finalpassdown.com" },
-          { label: "Official Web Application:", text: "https://fpd-alpha.vercel.app/" },
+          { label: "Official Web Application:", text: "https://finalpassdown.com/" },
         ] },
         { t: "p", text: "We review all security vulnerability reports with the highest priority and will confirm receipt of your report within 24 hours." },
       ],

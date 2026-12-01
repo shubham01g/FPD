@@ -15,7 +15,7 @@ export const REFUND: LegalDoc = {
         { t: "p", text: 'This Refund and Cancellation Policy ("Policy") governs all financial transactions, subscription arrangements, billing agreements, setup fees, and cohort commitments entered into with Final Pass Down, LLC ("Final Pass Down", "Company", "we", "us", or "our").' },
         { t: "p", text: "This Policy applies across all current and future deployments, production endpoints, alpha releases, and staging installations hosted under or associated with:" },
         { t: "bullets", items: [
-          { text: "The web application hosted at https://fpd-alpha.vercel.app/;" },
+          { text: "The web application hosted at https://finalpassdown.com/;" },
           { text: "All affiliated domains, subdomains, APIs, and associated web services;" },
           { text: "All tier structures, including but not limited to self-hosted, cloud-hosted, and hybrid legacy vaults;" },
           { text: "Multimedia storage extensions, disaster recovery infrastructure packages, passkey backup services, and private digital legacy cohorts (including the Eternal 50 cohort and equivalent founder cohorts)." },
@@ -73,7 +73,7 @@ export const REFUND: LegalDoc = {
         { t: "h3", text: "4.2. Cancellation Procedure" },
         { t: "p", text: "Users may terminate their recurring subscription billing at any time through the self-service web interface:" },
         { t: "bullets", items: [
-          { text: "Log into the platform at https://fpd-alpha.vercel.app/ (or the designated production equivalent);" },
+          { text: "Log into the platform at https://finalpassdown.com/ (or the designated production equivalent);" },
           { text: "Navigate to **Account Settings**;" },
           { text: "Select **Billing Management** (powered by Stripe Customer Portal);" },
           { text: "Click **Cancel Subscription** and complete the confirmation prompts." },
@@ -124,7 +124,7 @@ export const REFUND: LegalDoc = {
           "Final Pass Down, LLC",
           "Attention: Legal & Billing Department",
           "Email: billing@finalpassdown.com",
-          "Platform URL: https://fpd-alpha.vercel.app/",
+          "Platform URL: https://finalpassdown.com/",
         ] },
       ],
     },

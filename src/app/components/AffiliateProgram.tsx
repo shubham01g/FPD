@@ -6,6 +6,7 @@ import { db } from "../services/supabase";
 import { useAuth } from "../context/AuthContext";
 import heroAffiliatePhoto from "../../imports/affiliateprogram_hero_photo.webp";
 import { FPD_EMAIL } from "../utils/fpdEmails";
+import { publicOrigin } from "../utils/publicOrigin";
 
 /* ── Royal Vault Blue palette (matched to the redesigned dashboard, calendar, AI assistant) ── */
 const TEXT    = "#EFF2F9";
@@ -177,7 +178,7 @@ export function AffiliateProgram() {
   const affiliateCode = affiliate?.referral_code ?? "";
   const affiliateLink = affiliate
     // Always this site's own /r/:code route (stored URLs may name an old domain).
-    ? `${window.location.origin}/r/${encodeURIComponent(affiliateCode)}`
+    ? `${publicOrigin()}/r/${encodeURIComponent(affiliateCode)}`
     : "";
   const activeReferrals = referrals.filter(r => r.status === "active").length;
   // The tier is the database's (migration 057 raises it automatically as

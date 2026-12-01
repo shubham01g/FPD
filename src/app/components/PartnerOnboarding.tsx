@@ -18,6 +18,7 @@ import { toast } from "sonner";
 import { FPD_EMAIL } from "../utils/fpdEmails";
 import { money, usePlatform } from "../services/platform";
 import { usePlans } from "../utils/planCatalog";
+import { publicOrigin } from "../utils/publicOrigin";
 
 const MONO: React.CSSProperties = { fontFamily: "var(--font-mono)" };
 const DISPLAY: React.CSSProperties = { fontFamily: "var(--font-display)" };
@@ -366,7 +367,7 @@ interface PartnerData {
 
 function PartnerDashboard({ data, onSignOut }: { data: PartnerData; onSignOut: () => void }) {
   const p = data.partner!;
-  const link = `${window.location.origin}/signup?ref=${encodeURIComponent(p.partner_code)}`;
+  const link = `${publicOrigin()}/signup?ref=${encodeURIComponent(p.partner_code)}`;
   const tier = VOLUME_TIERS.find(t => t.tier === p.tier) ?? VOLUME_TIERS[0];
   const card = (label: string, value: string, sub?: string) => (
     <div className="p-5 rounded-2xl" style={GLASS}>

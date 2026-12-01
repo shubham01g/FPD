@@ -14,6 +14,7 @@ import { useAdminFetch } from "../../hooks/useAdminFetch";
 import { useAdminMe } from "../../hooks/useAdminMe";
 import { copyToClipboard, copyWithToast } from "../../utils/clipboard";
 import { TwoFactorSettingsCard } from "../twofa/TwoFactorSettingsCard";
+import { publicOrigin } from "../../utils/publicOrigin";
 
 const CARD: React.CSSProperties = { background:"#101728", border:"1px solid rgba(91,110,225,0.16)", borderRadius:20 };
 const INPUT: React.CSSProperties = { background:"#141B2E", border:"1px solid rgba(91,110,225,0.3)", borderRadius:10, padding:"8px 12px", fontSize:16, color:"#FFFFFF", outline:"none", width:"100%" };
@@ -451,7 +452,7 @@ export function AdminRoles() {
   const [createdInviteToken, setCreatedInviteToken] = useState<string | null>(null);
   const [inviteEmailed, setInviteEmailed] = useState(false);
   /* The page an invited admin opens to accept (App.tsx /admin/accept). */
-  const inviteLink = `${window.location.origin}/admin/accept?id=${createdAdmin?.id ?? ""}&token=${createdInviteToken ?? ""}`;
+  const inviteLink = `${publicOrigin()}/admin/accept?id=${createdAdmin?.id ?? ""}&token=${createdInviteToken ?? ""}`;
   const [linkCopied, setLinkCopied] = useState(false);
 
   async function updateAdmin(id: string, changes: Partial<AdminAccount>) {
@@ -477,7 +478,7 @@ export function AdminRoles() {
       else {
         // The old link stopped working when the new token was issued, so the
         // new one has to reach the admin here or it is lost for good.
-        const link = res.inviteToken ? `${window.location.origin}/admin/accept?id=${res.account.id}&token=${res.inviteToken}` : "";
+        const link = res.inviteToken ? `${publicOrigin()}/admin/accept?id=${res.account.id}&token=${res.inviteToken}` : "";
         const copied = link ? await copyToClipboard(link) : false;
         if (link && !copied) window.prompt(`${res.emailError ?? "The invite email was not sent"}. Copy this invite link and send it yourself:`, link);
         else toast.warning(`${res.emailError ?? "The invite email was not sent"}${copied ? " — the new invite link is on your clipboard" : ""}`);

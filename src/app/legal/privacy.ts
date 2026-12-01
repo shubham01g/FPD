@@ -12,7 +12,7 @@ export const PRIVACY: LegalDoc = {
       id: "preamble",
       title: "1. Preamble & Platform Scope",
       blocks: [
-        { t: "p", text: 'Final Pass Down, LLC ("Final Pass Down," "Company," "we," "us," or "our") operates the digital platform hosted at https://fpd-alpha.vercel.app/, including its related web applications, subdomains, APIs, and client-side administrative portals (collectively, the "Platform").' },
+        { t: "p", text: 'Final Pass Down, LLC ("Final Pass Down," "Company," "we," "us," or "our") operates the digital platform hosted at https://finalpassdown.com/, including its related web applications, subdomains, APIs, and client-side administrative portals (collectively, the "Platform").' },
         { t: "p", text: "The Platform serves as an end-to-end digital legacy preservation architecture, client-side encrypted document and credential vault, and personal multimedia memorial repository. Final Pass Down enables users to securely archive sensitive digital assets, author personal diaries, record audio and voice notes, store video messages and memorial visual media, and schedule automated legacy transmissions to designated beneficiaries and loved ones upon verified life triggers or predetermined inactivity intervals." },
         { t: "p", text: "This Privacy Policy governs the collection, client-side encryption, processing, transmission, retention, and cryptographic destruction of all data managed through the Platform. By creating an account, executing cryptographic actions, or storing multimedia records, you acknowledge and agree to the policies, consent frameworks, and zero-knowledge paradigms detailed herein." },
       ],

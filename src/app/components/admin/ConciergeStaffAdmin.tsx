@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { copyToClipboard, copyWithToast } from "../../utils/clipboard";
 import { adminApi } from "../../services/adminApi";
 import { useAdminFetch, ADMIN_LIVE_POLL_MS } from "../../hooks/useAdminFetch";
+import { publicOrigin } from "../../utils/publicOrigin";
 
 type StaffRole = "junior_concierge" | "senior_concierge" | "lead_concierge";
 type StaffStatus = "active" | "invited" | "suspended";
@@ -63,7 +64,7 @@ function InviteModal({ onClose, onInvited }: { onClose: () => void; onInvited: (
   }
 
   // Staff sign in at /concierge/login on this same site.
-  const portalLink = created ? `${window.location.origin}/concierge/login` : null;
+  const portalLink = created ? `${publicOrigin()}/concierge/login` : null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background:"rgba(0,0,0,0.6)", backdropFilter:"blur(8px)" }}>
@@ -151,7 +152,7 @@ function EmployeeCard({ emp, clients, onUpdate }: { emp: ConciergeEmployee; clie
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
   const roleColor = ROLE_COLORS[emp.role];
-  const portalLink = `${window.location.origin}/concierge/login`;
+  const portalLink = `${publicOrigin()}/concierge/login`;
   const assigned = clients.filter(c => c.concierge_employees?.id === emp.id);
   const unassigned = clients.filter(c => !c.concierge_employees || c.concierge_employees.id === emp.id);
 

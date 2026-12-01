@@ -12,6 +12,7 @@ import type { AdminPageId } from "./AdminLayout";
 import { ROLE_PRESETS, toStoredPermissions, type AdminRole } from "./AdminRoles";
 import { copyToClipboard } from "../../utils/clipboard";
 import { InactivePurge, RotateEncryptionKey, TestAccountCleanup } from "./DangerZoneTools";
+import { publicOrigin } from "../../utils/publicOrigin";
 
 /* ─── Shared styles ───────────────────────────────────────────────── */
 const CARD: React.CSSProperties = {
@@ -228,7 +229,7 @@ export function AdminSettings({ onNavigate }: { onNavigate?: (page: AdminPageId)
       if (res.emailed) {
         toast.success(`Invite emailed to ${newAdminEmail.trim()}`);
       } else {
-        const link = `${window.location.origin}/admin/accept?id=${res.account.id}&token=${res.inviteToken}`;
+        const link = `${publicOrigin()}/admin/accept?id=${res.account.id}&token=${res.inviteToken}`;
         if (await copyToClipboard(link)) toast.warning(`${res.emailError ?? "The invite email was not sent"} — the invite link was copied for you to send`);
         else window.prompt(`${res.emailError ?? "The invite email was not sent"}. Copy this invite link and send it yourself:`, link);
       }

@@ -1,12 +1,11 @@
 import React, { useEffect, useState } from "react";
 import {
-  Shield, CheckCircle, AlertCircle, ExternalLink, Copy,
+  Shield, CheckCircle, AlertCircle, ExternalLink,
   TrendingUp, DollarSign, Settings, Plus, X, ToggleLeft,
   ToggleRight, RefreshCw, Clock, ArrowUpRight, Building,
   Eye, EyeOff, Zap, Loader2
 } from "lucide-react";
 import { toast } from "sonner";
-import { copyToClipboard, copyWithToast } from "../../utils/clipboard";
 import { useAdminFetch } from "../../hooks/useAdminFetch";
 import {
   getProcessorConfigs, patchProcessor, revealProcessor, saveCryptoSettings,
@@ -308,11 +307,6 @@ function ProcessorCard({ meta, row, busy, onSave, onToggle }: {
               style={{ background:"linear-gradient(135deg,#5B6EE1,#5B6EE1)", color:"#F0F4FA", opacity:saving?0.6:1 }}>
               {saving && <Loader2 size={11} className="animate-spin"/>}
               {saving ? "Saving…" : "Save Credentials"}
-            </button>
-            <button onClick={() => { void copyWithToast(`https://api.finalpassdown.com/webhooks/${meta.id}`, "Webhook URL copied"); }}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-2xl text-xs font-semibold"
-              style={{ background:"rgba(91,110,225,0.08)", color:"#6E90C9" }}>
-              <Copy size={11}/> Copy Webhook URL
             </button>
           </div>
         </div>
