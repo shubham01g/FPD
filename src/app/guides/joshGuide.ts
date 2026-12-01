@@ -34,6 +34,8 @@ export const JOSH_TOPICS: Record<string, string> = {
 
   "id verification": `**ID Verification** reviews the photo IDs legacy contacts submit:\n\n• Each submission: contact name, the account it belongs to, ID type, date and the ID images\n• **Approve** or **Reject** (with a reason), plus private review notes\n• After a decision, the contact's status changes in the owner's Legacy Contacts and the contact is emailed\n\nSubmissions arrive only while the **ID Verification** feature flag is on (System → Settings → Feature Flags).\n\nWhere: **Operations → ID Verification** (the Command Center Overview shows the latest ones too).`,
 
+  "compliance": `**Compliance & Consents** lists every consent members have given, with the time, IP address, browser and the **exact words they were shown**:\n\n• **Onboarding clickwrap** — the five legal acknowledgements every member accepts once\n• **Vital Clone** — the consent to share name and email with Vital Clone\n• **Billing terms** — the terms ticked before checkout\n• **White Glove waivers** — signed authorization waivers (the waiver and signature themselves are under White Glove › Waivers)\n\nSearch by member, expand a record to read the wording, and **download a CSV** of any log. It's read-only: the server keeps these records append-only, so nobody can edit or delete them.\n\nWhere: **Master Admin → Compliance & Consents**.`,
+
   "verify id": `**Reviewing an ID, step by step:**\n\n1. Open **Operations → ID Verification** and pick a pending submission\n2. Check that the text is readable, the name matches the contact, the ID hasn't expired, and the photo matches if there is one\n3. **Approve** → the contact shows as Verified to the owner\n4. **Reject** → choose a reason; the contact is emailed to resubmit\n5. Aim to decide within 1–2 business days (that's what members are told)\n\nEvery decision is recorded in the Audit Log.\n\n**Edge cases:** expired ID → ask for a current one · name mismatch → ask for an explanation or supporting document · blurry photo → ask for a clearer one.`,
 
   "payouts": `**Payouts** is the record of affiliate and partner commission payouts:\n\n• **Generate payouts** creates one pending payout per affiliate or partner with an unpaid balance, from the commission ledgers\n• Send the money **outside the app** (bank transfer, PayPal, check), then **Mark paid**. The app never moves money itself\n• Filter by type: Affiliate or Partnership. **Export CSV** on the page, or use Reports & Downloads\n\n**Affiliate rates:** 20% (up to 24 active referrals) · 25% (25–74) · 30% (75+), for 12 months per referral.\n**Partner rates:** 20% (up to 50 accounts) · 25% (51–100) · 30% (101+), for the life of each account. Refunds and disputes reverse commission.\n\nWhere: **Operations → Payouts** (or Master Admin → Payouts).`,
@@ -94,6 +96,7 @@ export const JOSH_RULES: [RegExp, string][] = [
   [/\b(how (do i|to) (verify|review|approve|reject) (an? )?ids?|verify.*step|step.*verif\w*|id review steps?|review an id)\b/, "verify id"],
   [/\b(id verification|verify ids?|government ids?|photo ids?|id queue|pending verif\w*)\b/, "id verification"],
   [/\b(continuation|legacy (access )?fee|\$?199|activate (a |the )?vault|vault activation|legacy vaults?|activation window)\b/, "continuation"],
+  [/\b(compliance|consents?|clickwrap|consent records?|proof (of|they) (agreed|accepted))\b/, "compliance"],
   [/\b(vital ?clone)\b/, "vital clone"],
   [/\b(crypto\w*|bitcoin|coinbase|bitpay|nowpayments|usdc|eth)\b/, "crypto"],
   [/\b(payment processors?|card processors?|paypal|square|braintree)\b/, "payment processors"],
@@ -148,6 +151,7 @@ export const ADMIN_PAGE_TOPICS: Record<string, string> = {
   "payouts": "payouts",
   "continuation": "continuation",
   "audit": "audit log",
+  "compliance": "compliance",
   "system_health": "system health",
   "disaster_recovery": "disaster recovery",
   "notifications": "push notifications",

@@ -178,6 +178,8 @@ const JOSH_CASES: [string, string][] = [
   ["MRR this month", "revenue"],
   ["daily active users", "analytics"],
   ["who changed this account", "audit log"],
+  ["where are the signed consents", "compliance"],
+  ["did this member accept the clickwrap", "compliance"],
   ["suspend a user", "users"],
   ["waiver reasons", "users"],
   ["storage overage", "storage"],
