@@ -1,6 +1,7 @@
 import { Hono } from "npm:hono";
 import bcrypt from "npm:bcryptjs@2.4.3";
 import { adminClient } from "../lib/supabaseAdmin.ts";
+import { launchGateMetadata } from "../lib/launchGate.ts";
 import type { AdminUser } from "../middleware/adminAuth.ts";
 import { EMAIL_CONFIGURED, MAILBOX, linkOrigin, noticeEmail, sendEmail } from "../lib/email.ts";
 
@@ -80,7 +81,8 @@ concierge.post("/", async (c) => {
     email,
     password: tempPassword,
     email_confirm: true,
-    user_metadata: { full_name: name, account_type: "concierge" },
+    // launchGateMetadata: an admin may create staff before launch.
+    user_metadata: { full_name: name, account_type: "concierge", ...(await launchGateMetadata(db)) },
   });
 
   if (authError || !created?.user) {

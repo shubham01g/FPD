@@ -1,7 +1,9 @@
-import React, { useState } from "react";
-import { Eye, EyeOff, AlertCircle, CheckCircle2 } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Eye, EyeOff, AlertCircle, CheckCircle2, Lock } from "lucide-react";
 import fpdFullLogo from "../../imports/FPD_full_logo.png";
-import { signUpWithPassword } from "../services/auth";
+import {
+  signUpWithPassword, signupGate, formatLaunchDate, isSignupRefusedByDatabase, type SignupGate,
+} from "../services/auth";
 
 interface UserSignupProps {
   onSignedUp: () => void;
@@ -49,6 +51,27 @@ export function UserSignup({ onSignedUp, onGoLogin, onBackToSite, afterConfirmPa
   const [error, setError] = useState("");
   const [confirmEmailSent, setConfirmEmailSent] = useState(false);
 
+  // Founders launch gate: until launch a new account needs the invitation
+  // code. A link like /signup?code=founders50 fills it in. `gate` is
+  // undefined while loading and null if it couldn't be read; the field shows
+  // in both cases and the database has the final say.
+  const [inviteCode, setInviteCode] = useState(
+    () => new URLSearchParams(window.location.search).get("code") ?? "",
+  );
+  const [gate, setGate] = useState<SignupGate | null | undefined>(undefined);
+  const [invitationOnly, setInvitationOnly] = useState(false);
+  useEffect(() => { signupGate().then(setGate); }, []);
+  const gateOpen = gate?.open === true;
+  const gateKnownClosed = gate ? !gate.open : false;
+  const launchDate = formatLaunchDate(gate?.opensAt);
+
+  // On a phone the submit button is a long scroll below the messages, so
+  // bring whichever one just appeared into view.
+  const messageRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (invitationOnly || error) messageRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [invitationOnly, error]);
+
   // Optional demographics — used only for aggregate admin analytics, never
   // required to create an account.
   const [gender, setGender] = useState("");
@@ -59,9 +82,20 @@ export function UserSignup({ onSignedUp, onGoLogin, onBackToSite, afterConfirmPa
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
+    setInvitationOnly(false);
+    if (gateKnownClosed && !inviteCode.trim()) { setInvitationOnly(true); return; }
     if (!fullName || !email || !password) { setError("Please fill in every field."); return; }
     if (password.length < 8) { setError("Password must be at least 8 characters."); return; }
     setLoading(true);
+
+    // Whether we know the code is right (or not needed), so a refusal from
+    // the database below can be told apart from a wrong code.
+    let codeConfirmed = gateOpen;
+    if (gateKnownClosed) {
+      const check = await signupGate(inviteCode);
+      if (check && !check.codeOk) { setLoading(false); setInvitationOnly(true); return; }
+      codeConfirmed = Boolean(check?.codeOk);
+    }
 
     const { data, error: signUpError } = await signUpWithPassword(email, password, fullName, {
       gender: gender || undefined,
@@ -69,9 +103,19 @@ export function UserSignup({ onSignedUp, onGoLogin, onBackToSite, afterConfirmPa
       country: country || undefined,
       deviceType: detectDeviceType(),
       referralSource: referralSource || undefined,
+      inviteCode: gateOpen ? undefined : inviteCode,
     }, afterConfirmPath);
     setLoading(false);
-    if (signUpError) { setError(signUpError.message); return; }
+    if (signUpError) {
+      // The launch gate refusing the account comes back as a bare HTTP 500.
+      if (isSignupRefusedByDatabase(signUpError)) {
+        if (!codeConfirmed) { setInvitationOnly(true); return; }
+        setError("We couldn't create your account just now. Please try again in a moment.");
+        return;
+      }
+      setError(signUpError.message);
+      return;
+    }
 
     if (data.session) { onSignedUp(); return; }
     // Email confirmation is required before a session exists.
@@ -127,6 +171,17 @@ export function UserSignup({ onSignedUp, onGoLogin, onBackToSite, afterConfirmPa
                 <p style={{ color:"#6B7FA8", fontSize:17.5 }}>Start building your Final Pass Down vault.</p>
               </div>
 
+              <div ref={messageRef} style={{ scrollMarginTop: 16 }}/>
+              {invitationOnly && (
+                <div role="alert" className="flex items-start gap-3 px-4 py-4 rounded-xl mb-5" style={{ background:"rgba(217,165,94,0.1)", border:"1px solid rgba(217,165,94,0.35)" }}>
+                  <Lock size={18} color="#D9A55E" style={{ flexShrink:0, marginTop:3 }}/>
+                  <div>
+                    <div style={{ color:"#E8C48E", fontSize:18, fontWeight:700, marginBottom:2 }}>Only by invitation</div>
+                    <div style={{ color:"#C9B08A", fontSize:16 }}>Final Pass Down launches {launchDate}.</div>
+                  </div>
+                </div>
+              )}
+
               {error && (
                 <div className="flex items-center gap-3 px-4 py-3 rounded-xl mb-5" style={{ background:"rgba(252,129,129,0.1)", border:"1px solid rgba(252,129,129,0.25)" }}>
                   <AlertCircle size={15} color="#FC8181"/>
@@ -135,6 +190,19 @@ export function UserSignup({ onSignedUp, onGoLogin, onBackToSite, afterConfirmPa
               )}
 
               <form onSubmit={handleSubmit} className="space-y-4">
+                {!gateOpen && (
+                  <div>
+                    <label htmlFor="fpd-invite-code" style={{ color:"#6B7FA8", fontSize:14, ...MONO, display:"block", marginBottom:6 }}>INVITATION CODE</label>
+                    <input id="fpd-invite-code" type="text" value={inviteCode}
+                      onChange={e => { setInviteCode(e.target.value); setInvitationOnly(false); }}
+                      placeholder="Enter your invitation code" autoComplete="off" autoCapitalize="none" spellCheck={false}
+                      className="w-full px-4 py-3.5 rounded-xl"
+                      style={{ background:"rgba(91,167,214,0.06)", border:"1px solid rgba(91,167,214,0.25)", color:"#E8EDF5", fontSize:17.5, outline:"none" }}/>
+                    <p style={{ color:"#4A5A7A", fontSize:14, marginTop:6 }}>
+                      Final Pass Down launches {launchDate}. Until then, new accounts are by invitation only.
+                    </p>
+                  </div>
+                )}
                 <div>
                   <label style={{ color:"#6B7FA8", fontSize:14, ...MONO, display:"block", marginBottom:6 }}>FULL NAME</label>
                   <input type="text" value={fullName} onChange={e=>setFullName(e.target.value)} placeholder="James Doe"

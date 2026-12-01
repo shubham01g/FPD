@@ -1,5 +1,6 @@
 import { Hono } from "npm:hono";
 import { adminClient } from "../lib/supabaseAdmin.ts";
+import { launchGateMetadata } from "../lib/launchGate.ts";
 import { deleteUserCompletely } from "../lib/deleteUser.ts";
 import type { AdminUser } from "../middleware/adminAuth.ts";
 
@@ -91,11 +92,13 @@ users.post("/", async (c) => {
   // sendWelcome: email them a real magic-link invite. Otherwise create the
   // account with a random password only an admin-initiated reset can recover
   // (there's no other flow yet to hand a caller-created password to the user).
+  // Before launch only invited accounts may be created; an admin's count.
+  const gate = await launchGateMetadata(db);
   const { data: created, error: authError } = sendWelcome
-    ? await db.auth.admin.inviteUserByEmail(email, { data: { full_name: name } })
+    ? await db.auth.admin.inviteUserByEmail(email, { data: { full_name: name, ...gate } })
     : await db.auth.admin.createUser({
         email, email_confirm: true, password: crypto.randomUUID(),
-        user_metadata: { full_name: name },
+        user_metadata: { full_name: name, ...gate },
       });
 
   if (authError || !created?.user) {
