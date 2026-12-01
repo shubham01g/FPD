@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { useLocation, useNavigate } from "react-router";
 import { useWLPackages } from "../context/WLPackagesContext";
 import type { WLPackage } from "../services/wlPackages";
 import { publicApi } from "../services/publicApi";
@@ -1511,11 +1512,27 @@ function Footer({ onStart, onNavigate, onAdminLogin, onPartnerPortal, onConcierg
 }
 
 /* ── ROOT EXPORT ──────────────────────────────────────────────── */
+const LANDING_PAGES = new Set(["about", "how-it-works", "features", "security", "pricing", "affiliates", "partners", "white-label", "white-glove", "help"]);
+
 export function LandingPage({ onGetStarted, onSignIn, onAdminLogin, onPartnerPortal, onConciergeLogin, onApplyWhiteLabel }:
   { onGetStarted: () => void; onSignIn?: () => void; onAdminLogin?: () => void; onPartnerPortal?: () => void; onConciergeLogin?: () => void; onApplyWhiteLabel?: (tier: string) => void }) {
   if (typeof window !== "undefined") (window as any).__adminLogin = onAdminLogin;
-  const [page, setPage] = useState("home");
-  const navigate = (id: string) => { setPage(id); scrollToTop(); };
+  /* The public page lives in the URL (/?page=pricing) and every move pushes a
+     history entry, so the browser / phone Back button returns to the previous
+     page instead of leaving the site (client call, 2026-11-23). Other query
+     params (e.g. ?ref= referral codes) are kept. */
+  const location = useLocation();
+  const routerNavigate = useNavigate();
+  const requested = new URLSearchParams(location.search).get("page");
+  const page = requested && LANDING_PAGES.has(requested) ? requested : "home";
+  const navigate = (id: string) => {
+    const sp = new URLSearchParams(window.location.search);
+    if ((sp.get("page") || "home") === id) { scrollToTop(); return; }
+    if (id === "home") sp.delete("page"); else sp.set("page", id);
+    const q = sp.toString();
+    routerNavigate({ pathname: "/", search: q ? `?${q}` : "" });
+  };
+  useEffect(() => { scrollToTop(); }, [page]);
   let pageContent: React.ReactNode;
   switch (page) {
     case "about": pageContent = <About onStart={onGetStarted} />; break;
