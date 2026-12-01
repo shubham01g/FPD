@@ -177,10 +177,11 @@ function TopNav({ onStart, onSignIn, page, onNavigate }: { onStart: () => void; 
   return (
     <nav className="fixed top-0 inset-x-0 z-50 transition-all duration-300"
       style={{ background: scrolled ? "rgba(7,10,18,0.88)" : "linear-gradient(180deg, rgba(7,10,18,0.68) 0%, rgba(7,10,18,0.44) 60%, rgba(7,10,18,0.14) 100%)", borderBottom: scrolled ? "1px solid rgba(91,110,225,0.14)" : "1px solid transparent", backdropFilter: "blur(18px)" }}>
-      {/* Desktop (xl+): logo, every link, White Glove, Contact Us, Sign In and
-          Get Started are siblings of ONE justify-between row with the same
-          size and padding, so every gap is identical (client, 2026-11-23:
-          the right-hand end looked crowded). Below xl the links collapse into
+      {/* Desktop (xl+): logo, every link, Contact Us, Sign In and Get Started
+          are siblings of ONE justify-between row with the same size and
+          padding, so every gap is identical. White Glove is not in the header
+          (client, 2026-11-23: it crowded the row; move it to the footer). It
+          is in the footer's Programs column. Below xl the links collapse into
           the menu and the row falls back to a spacer + small gaps. */}
       <div className="max-w-[1440px] mx-auto flex items-center gap-1 xl:gap-0 xl:justify-between px-6 py-3.5">
         <button onClick={() => go("home")} className="flex items-center flex-shrink-0">
@@ -190,8 +191,6 @@ function TopNav({ onStart, onSignIn, page, onNavigate }: { onStart: () => void; 
           <button key={l} onClick={() => go(id)} className={`fpd-shine hidden xl:block ${NAV_ITEM} ${page === id ? "fpd-underline-on" : ""}`}
             style={{ ...NAV_ITEM_STYLE, color: page === id ? "#FFFFFF" : NAV_ITEM_STYLE.color }}>{l}</button>
         ))}
-        <button onClick={() => go("white-glove")} className={`fpd-shine hidden xl:block ${NAV_ITEM} ${page === "white-glove" ? "fpd-underline-on" : ""}`}
-          style={{ ...NAV_ITEM_STYLE, color: page === "white-glove" ? "#FFFFFF" : "#C4AEDC" }}>White Glove</button>
         <div className="xl:hidden flex-1" />
         <button onClick={() => go("help")} className={`fpd-shine hidden md:flex items-center gap-1.5 ${NAV_ITEM} ${page === "help" ? "fpd-underline-on" : ""}`}
           style={{ ...NAV_ITEM_STYLE, color: page === "help" ? "#FFFFFF" : NAV_ITEM_STYLE.color }}>
@@ -206,7 +205,6 @@ function TopNav({ onStart, onSignIn, page, onNavigate }: { onStart: () => void; 
           {NAV_LINKS.map(([l, id]) => (
             <button key={l} onClick={() => go(id)} className="fpd-shine text-left px-3 py-2.5 rounded-lg transition-colors active:bg-[rgba(91,110,225,0.28)]" style={{ color: page === id ? "#FFFFFF" : SOFT, background: page === id ? "rgba(91,110,225,0.2)" : "transparent", fontSize: 17.5, borderLeft: page === id ? "3px solid " + ACCENT : "3px solid transparent" }}>{l}</button>
           ))}
-          <button onClick={() => go("white-glove")} className="text-left px-3 py-2.5 rounded-lg transition-colors active:bg-[rgba(91,110,225,0.28)]" style={{ color: "#A98CC7", background: page === "white-glove" ? "rgba(126,107,216,0.16)" : "transparent", fontSize: 17.5 }}>White Glove Concierge</button>
           <button onClick={() => go("help")} className="text-left flex items-center gap-2 px-3 py-2.5 rounded-lg transition-colors active:bg-[rgba(91,110,225,0.28)]" style={{ color: page === "help" ? "#FFFFFF" : SOFT, background: page === "help" ? "rgba(91,110,225,0.2)" : "transparent", fontSize: 17.5 }}><Mail size={16} /> Contact Us</button>
           <button onClick={() => { setOpen(false); onSignIn(); }} className="sm:hidden text-left px-3 py-2.5 rounded-lg transition-colors active:bg-[rgba(91,110,225,0.28)]" style={{ color: SOFT, fontSize: 17.5 }}>Sign In</button>
         </div>
