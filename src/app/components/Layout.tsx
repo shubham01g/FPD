@@ -459,8 +459,13 @@ export function Layout({ currentPage, onNavigate, onBack, onGoAdmin, onSignOut, 
 
       {/* ───────── Main ───────── */}
       <div className="flex-1 flex flex-col overflow-hidden">
-        {/* Top bar */}
+        {/* Top bar. position + z-index lift it above <main>: the blur makes the
+            bar its own layer, and <main> (position:relative) comes later in
+            the page, so without this the notifications panel opened *under*
+            the page content and the bell looked dead. 50 stays below the
+            phone drawer's backdrop (65) and the drawer itself (70). */}
         <header className="fpd-topbar flex items-center justify-between gap-4 flex-shrink-0" style={{
+          position: "relative", zIndex: 50,
           padding: "0 22px", background: "rgba(7,10,18,0.82)",
           borderBottom: `1px solid ${BORDER}`, backdropFilter: "blur(12px)",
         }}>
