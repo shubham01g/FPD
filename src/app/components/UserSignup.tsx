@@ -7,6 +7,8 @@ interface UserSignupProps {
   onSignedUp: () => void;
   onGoLogin: () => void;
   onBackToSite: () => void;
+  /** Where the confirmation email's link should land, signed in. */
+  afterConfirmPath?: string;
 }
 
 const MONO: React.CSSProperties = { fontFamily: "var(--font-mono)" };
@@ -38,7 +40,7 @@ const fieldStyle: React.CSSProperties = {
   colorScheme: "dark",
 };
 
-export function UserSignup({ onSignedUp, onGoLogin, onBackToSite }: UserSignupProps) {
+export function UserSignup({ onSignedUp, onGoLogin, onBackToSite, afterConfirmPath }: UserSignupProps) {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -67,7 +69,7 @@ export function UserSignup({ onSignedUp, onGoLogin, onBackToSite }: UserSignupPr
       country: country || undefined,
       deviceType: detectDeviceType(),
       referralSource: referralSource || undefined,
-    });
+    }, afterConfirmPath);
     setLoading(false);
     if (signUpError) { setError(signUpError.message); return; }
 
@@ -112,11 +114,10 @@ export function UserSignup({ onSignedUp, onGoLogin, onBackToSite }: UserSignupPr
               </div>
               <h2 style={{ fontFamily:"var(--font-display)", fontSize:30, color:"#E8EDF5", marginBottom:8 }}>Check your email</h2>
               <p style={{ color:"#6B7FA8", fontSize:17.5, marginBottom:24 }}>
-                We sent a confirmation link to <strong style={{ color:"#B8C8E0" }}>{email}</strong>. Confirm it, then sign in.
+                We sent a confirmation link to <strong style={{ color:"#B8C8E0" }}>{email}</strong>. Open it and you'll go straight into your account. There's no need to sign in again.
               </p>
-              <button onClick={onGoLogin} className="w-full py-4 rounded-xl font-bold text-sm"
-                style={{ background:"linear-gradient(135deg,#5BA7D6,#6F9E94)", color:"#04080F", fontSize:19 }}>
-                Go to Sign In
+              <button onClick={onGoLogin} className="w-full text-center text-sm" style={{ color:"#6FAE8B", fontSize:16 }}>
+                Already confirmed on another device? Sign in
               </button>
             </div>
           ) : (

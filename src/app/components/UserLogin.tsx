@@ -16,6 +16,8 @@ interface UserLoginProps {
   onLogin: () => void;
   onGoSignup: () => void;
   onBackToSite: () => void;
+  /** Shown above the form when the screen opens, e.g. for an expired email link. */
+  notice?: string;
 }
 
 const MONO: React.CSSProperties = { fontFamily: "var(--font-mono)" };
@@ -28,13 +30,13 @@ interface Challenge {
   destination?: string | null;
 }
 
-export function UserLogin({ onLogin, onGoSignup, onBackToSite }: UserLoginProps) {
+export function UserLogin({ onLogin, onGoSignup, onBackToSite, notice }: UserLoginProps) {
   const { refreshTwoFactor } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPw, setShowPw] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(notice ?? "");
   const [challenge, setChallenge] = useState<Challenge | null>(null);
   const [forgot, setForgot] = useState(false);
   const [resetSent, setResetSent] = useState(false);
