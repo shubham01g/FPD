@@ -25,12 +25,23 @@ export interface SignUpDemographics {
   referralSource?: string;
 }
 
-export async function signUpWithPassword(email: string, password: string, fullName: string, demographics?: SignUpDemographics) {
+/* `afterConfirmPath` is where the confirmation email's link lands. Supabase
+   signs the user in from the link itself, so landing on /dashboard takes a new
+   member straight to the legal consents and then their dashboard, with no second
+   sign-in. Without it Supabase falls back to the Site URL (the homepage).
+   The page's own origin is used on purpose: the link must come back to the site
+   this account was created on. Production's origin is covered by the Redirect
+   URLs list in Supabase → Authentication → URL Configuration. */
+export async function signUpWithPassword(
+  email: string, password: string, fullName: string, demographics?: SignUpDemographics,
+  afterConfirmPath = "/dashboard",
+) {
   if (!isSupabaseConfigured) return notConfigured();
   return supabase.auth.signUp({
     email,
     password,
     options: {
+      emailRedirectTo: `${window.location.origin}${afterConfirmPath}`,
       data: {
         full_name: fullName,
         gender: demographics?.gender || undefined,

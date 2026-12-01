@@ -197,10 +197,34 @@ function DemoBar() {
   );
 }
 
+/* ── Arriving from an auth email ─────────────────────────────────────
+   Supabase's confirmation and invite links come back with the result in the
+   URL hash (#access_token=…&type=signup, or #error_code=otp_expired…).
+   supabase-js signs the user in from it and then clears the hash, so it is read
+   here, when the module first runs, before that happens. */
+const AUTH_LINK_HASH = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+const ARRIVED_SIGNED_IN_FROM_EMAIL =
+  AUTH_LINK_HASH.has("access_token") &&
+  ["signup", "invite", "magiclink"].includes(AUTH_LINK_HASH.get("type") ?? "");
+const EMAIL_LINK_ERROR = AUTH_LINK_HASH.get("error_code")
+  ? (AUTH_LINK_HASH.get("error_code") === "otp_expired"
+      ? "That email link has expired or was already used. Sign in below, or use \"Forgot password\" if you need a new link."
+      : "That email link didn't work. Sign in below, or try the link again.")
+  : null;
+
 /* ── Landing ─────────────────────────────────────────────────────── */
 function LandingRoute() {
   const navigate = useNavigate();
   const platform = usePlatform();
+  const { session, loading } = useAuth();
+  /* Confirmation links sent before they pointed at /dashboard (and any that
+     fall back to the Site URL) land here, already signed in: carry on to the
+     dashboard instead of showing the homepage and asking for a second sign-in.
+     A signed-in member who simply visits the homepage still sees it. */
+  useEffect(() => {
+    if (ARRIVED_SIGNED_IN_FROM_EMAIL && !loading && session) navigate("/dashboard", { replace: true });
+    else if (EMAIL_LINK_ERROR && !loading && !session) navigate("/login", { replace: true });
+  }, [loading, session, navigate]);
   return (
     <div className="w-full" style={{ fontFamily:"var(--font-body)" }}>
       <LandingPage
@@ -229,6 +253,7 @@ function UserLoginRoute() {
         onLogin={() => navigate(afterLogin)}
         onGoSignup={() => navigate(next ? `/signup?next=${encodeURIComponent(next)}` : "/signup")}
         onBackToSite={() => navigate("/")}
+        notice={EMAIL_LINK_ERROR ?? undefined}
       />
     </div>
   );
@@ -261,6 +286,7 @@ function UserSignupRoute() {
         onSignedUp={() => navigate(afterSignup ?? "/dashboard")}
         onGoLogin={() => navigate(afterSignup ? `/login?next=${encodeURIComponent(afterSignup)}` : "/login")}
         onBackToSite={() => navigate("/")}
+        afterConfirmPath={afterSignup ?? "/dashboard"}
       />
     </div>
   );
