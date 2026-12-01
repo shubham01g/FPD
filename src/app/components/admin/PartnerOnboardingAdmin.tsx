@@ -13,6 +13,7 @@ import {
 import type { WLPackage, WLSale, PaymentProcessor, BillingModel } from "../../services/wlPackages";
 import { FPD_EMAIL } from "../../utils/fpdEmails";
 import { adminApi } from "../../services/adminApi";
+import { publicOrigin } from "../../utils/publicOrigin";
 
 const CARD: React.CSSProperties = { background:"#101728", border:"1px solid rgba(255,255,255,0.06)", boxShadow:"0 10px 34px -18px rgba(0,0,0,0.6)", borderRadius:22 };
 const MONO: React.CSSProperties = { fontFamily:"var(--font-mono)" };
@@ -429,7 +430,7 @@ export function PartnerOnboardingAdmin() {
   function doCopy(tierId: string) {
     // This site's own address (finalpassdown.com isn't serving the app yet),
     // and no made-up "token": the onboarding page needs only the tier.
-    const link = `${window.location.origin}/partner/onboard?tier=${encodeURIComponent(tierId)}`;
+    const link = `${publicOrigin()}/partner/onboard?tier=${encodeURIComponent(tierId)}`;
     void copyWithToast(link, "Onboarding link copied").then(ok => {
       if (!ok) return;
       setCopiedId(tierId);
@@ -733,7 +734,7 @@ export function PartnerOnboardingAdmin() {
                   style={{ background:"rgba(255,255,255,0.06)", border:"1px solid rgba(91,110,225,0.1)" }}>
                   <Globe size={11} color="#8A9AB8"/>
                   <span style={{ color:"#8A9AB8", fontSize:14, ...MONO, flex:1 }} className="truncate">
-                    {`${window.location.origin}/partner/onboard?tier=${pkg.id}`}
+                    {`${publicOrigin()}/partner/onboard?tier=${pkg.id}`}
                   </span>
                 </div>
                 <div className="flex gap-2">

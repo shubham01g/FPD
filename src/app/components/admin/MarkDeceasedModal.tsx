@@ -8,6 +8,7 @@ import { adminApi } from "../../services/adminApi";
 import { useAdminFetch } from "../../hooks/useAdminFetch";
 import { copyToClipboard, copyWithToast } from "../../utils/clipboard";
 import { FPD_EMAIL } from "../../utils/fpdEmails";
+import { publicOrigin } from "../../utils/publicOrigin";
 
 const MONO: React.CSSProperties = { fontFamily: "var(--font-mono)" };
 
@@ -26,7 +27,7 @@ interface IssuedClaim { id: string; claim_ref: string; token: string; claimant_n
 
 /** The portal address a claim token opens. */
 export function claimLink(token: string) {
-  return `${window.location.origin}/legacy-claim/${token}`;
+  return `${publicOrigin()}/legacy-claim/${token}`;
 }
 
 interface Props {

@@ -4,6 +4,8 @@
    client's, word for word (PDFs dated October 27–28, 2026). Only damage from
    PDF extraction was repaired (line-break hyphens such as "third-party",
    "fpd-alpha"). Don't reword: legal changes come from Final Pass Down.
+   One exception: the platform address. The PDFs give the old
+   fpd-alpha.vercel.app; it now reads https://finalpassdown.com (Dec 1, 2026).
 
    Text may contain **bold** spans; LegalPage renders them. */
 

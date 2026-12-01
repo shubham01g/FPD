@@ -4,6 +4,7 @@ import { Mail, Edit2, Save, CheckCircle, Eye, Search, Copy, RefreshCw, Loader2, 
 import { toast } from "sonner";
 import { adminApi } from "../../services/adminApi";
 import { useAdminFetch } from "../../hooks/useAdminFetch";
+import { publicOrigin } from "../../utils/publicOrigin";
 
 const GLASS: React.CSSProperties = { background:"#101728", border:"1px solid rgba(255,255,255,0.06)", boxShadow:"0 10px 34px -18px rgba(0,0,0,0.6)", borderRadius:22 };
 const GRID: React.CSSProperties = { backgroundImage: "linear-gradient(rgba(91,110,225,0.03) 1px,transparent 1px),linear-gradient(90deg,rgba(91,110,225,0.03) 1px,transparent 1px)", backgroundSize: "50px 50px" };
@@ -154,8 +155,8 @@ export function EmailTemplates() {
     .replace(/\{\{upgrade_url\}\}/g, "#")
     .replace(/\{\{dashboard_url\}\}/g, "#")
     .replace(/\{\{invoice_url\}\}/g, "#")
-    .replace(/\{\{partner_link\}\}/g, `${window.location.origin}/partner?ref=P2X7KQ`)
-    .replace(/\{\{affiliate_link\}\}/g, `${window.location.origin}/r/EXAMPLE`)
+    .replace(/\{\{partner_link\}\}/g, `${publicOrigin()}/partner?ref=P2X7KQ`)
+    .replace(/\{\{affiliate_link\}\}/g, `${publicOrigin()}/r/EXAMPLE`)
     .replace(/\{\{affiliate_code\}\}/g, "FPD-JD-2024-XKTZ")
     .replace(/\{\{setup_url\}\}/g, "#")
     .replace(/\{\{billing_month\}\}/g, "June 2026")

@@ -4,6 +4,7 @@ import { Handshake, Building, Search, Eye, Edit, CheckCircle, XCircle, Send, X, 
 import { toast } from "sonner";
 import { adminApi } from "../../services/adminApi";
 import { useAdminFetch, ADMIN_LIVE_POLL_MS } from "../../hooks/useAdminFetch";
+import { publicOrigin } from "../../utils/publicOrigin";
 
 interface PartnerRow {
   id: string;
@@ -55,7 +56,7 @@ function SendInviteModal({ onClose, onCreated }: { onClose: () => void; onCreate
   ];
 
   // The Partner Program signup page; ?ref= credits this partner record.
-  const onboardingLink = created ? `${window.location.origin}/partner?ref=${created.partner_code}` : null;
+  const onboardingLink = created ? `${publicOrigin()}/partner?ref=${created.partner_code}` : null;
 
   const send = async () => {
     if (!email.trim()) { toast.error("Email address is required"); return; }

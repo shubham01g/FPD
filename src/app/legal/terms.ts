@@ -10,14 +10,14 @@ export const TERMS: LegalDoc = {
     "Final Pass Down, LLC",
     "Effective Date: October 27, 2026",
     "Last Updated: October 27, 2026",
-    "Platform URL: https://fpd-alpha.vercel.app/",
+    "Platform URL: https://finalpassdown.com/",
   ],
   sections: [
     {
       id: "preamble",
       title: "1. Preamble & Acceptance of Terms",
       blocks: [
-        { t: "p", text: 'These Terms and Conditions of Service ("Terms", "Agreement") constitute a legally binding contract between Final Pass Down, LLC ("Final Pass Down", "Company", "we", "us", or "our") and the natural person or legal entity ("User", "you", or "your") accessing, registering with, or utilizing the web applications, software, infrastructure, and associated services hosted at https://fpd-alpha.vercel.app/ as well as any associated staging, alpha, beta, production, or successor domains (collectively, the "Platform").' },
+        { t: "p", text: 'These Terms and Conditions of Service ("Terms", "Agreement") constitute a legally binding contract between Final Pass Down, LLC ("Final Pass Down", "Company", "we", "us", or "our") and the natural person or legal entity ("User", "you", or "your") accessing, registering with, or utilizing the web applications, software, infrastructure, and associated services hosted at https://finalpassdown.com/ as well as any associated staging, alpha, beta, production, or successor domains (collectively, the "Platform").' },
         { t: "p", text: "BY ACCESSING THE PLATFORM, COMPLETING THE ACCOUNT REGISTRATION FLOW, AND AFFIRMATIVELY ENGAGING THE ONBOARDING CLICKWRAP SELECTIONS PRIOR TO VAULT INITIALIZATION, YOU ACKNOWLEDGE THAT YOU HAVE READ, UNDERSTOOD, AND AGREED TO BE BOUND BY THIS AGREEMENT, WARRANT THAT YOU POSSESS THE FULL LEGAL AUTHORITY AND CAPACITY TO ENTER INTO THIS CONTRACT, AND AGREE THAT MANDATORY BINDING INDIVIDUAL ARBITRATION AND A CLASS ACTION WAIVER (SECTION 14) SHALL GOVERN ANY LEGAL DISPUTES BETWEEN YOU AND THE COMPANY." },
         { t: "p", text: "If you do not unconditionally consent to each term herein, you are strictly prohibited from initializing an account, creating or uploading multimedia files or encrypted vault entries, accessing storage vaults, or deploying automated legacy triggers on the Platform." },
       ],
@@ -180,7 +180,7 @@ export const TERMS: LegalDoc = {
           "Attn: Legal Department",
           "Email (Legal): legal@finalpassdown.com",
           "Email (Support): support@finalpassdown.com",
-          "Platform URL: https://fpd-alpha.vercel.app/",
+          "Platform URL: https://finalpassdown.com/",
         ] },
       ],
     },
