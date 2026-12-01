@@ -23,6 +23,44 @@ export interface SignUpDemographics {
   country?: string;
   deviceType?: string;
   referralSource?: string;
+  /** The founders invitation code; required until launch (see signupGate). */
+  inviteCode?: string;
+}
+
+/* Founders launch gate (migration 20261202130001). Until Final Pass Down
+   launches, a new account needs the invitation code. The database enforces
+   it; this only lets the sign-up page show the message before submitting.
+   Never returns the code itself. */
+export interface SignupGate {
+  open: boolean;
+  opensAt: string | null;
+  codeOk: boolean;
+}
+
+export async function signupGate(code?: string): Promise<SignupGate | null> {
+  if (!isSupabaseConfigured) return null;
+  const { data, error } = await supabase.rpc("signup_gate", { p_code: code ?? null });
+  if (error || !data) return null;
+  const d = data as { open: boolean; opens_at: string | null; code_ok: boolean };
+  return { open: d.open, opensAt: d.opens_at, codeOk: d.code_ok };
+}
+
+/** "January 1, 2027", as the date falls in the platform's time zone. */
+export function formatLaunchDate(opensAt: string | null | undefined): string {
+  const fallback = "January 1, 2027";
+  if (!opensAt) return fallback;
+  const d = new Date(opensAt);
+  if (Number.isNaN(d.getTime())) return fallback;
+  return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "America/New_York" });
+}
+
+/* Supabase Auth answers any error raised while saving a new user, the launch
+   gate's included, with HTTP 500 "Database error saving new user". auth-js
+   2.110 treats every 500 as a network failure and turns the message into
+   "{}", so the status is what identifies it. */
+export function isSignupRefusedByDatabase(err: { message?: string; status?: number } | null | undefined): boolean {
+  if (!err) return false;
+  return err.status === 500 || /database error saving new user/i.test(err.message ?? "");
 }
 
 /* `afterConfirmPath` is where the confirmation email's link lands. Supabase
@@ -51,6 +89,7 @@ export async function signUpWithPassword(
         referral_source: demographics?.referralSource || undefined,
         // The affiliate whose link brought them here (migration 041).
         referral_code: storedReferral() ?? undefined,
+        invite_code: demographics?.inviteCode?.trim() || undefined,
       },
     },
   });

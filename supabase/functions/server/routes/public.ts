@@ -3,6 +3,7 @@
 // no auditLog here — these are public data, not admin actions.
 import { Hono } from "npm:hono";
 import { adminClient } from "../lib/supabaseAdmin.ts";
+import { launchGateMetadata } from "../lib/launchGate.ts";
 import { readPlatformSection } from "../lib/platformSettings.ts";
 import stripeWebhook from "./stripeWebhook.ts";
 import { billingStatus } from "../lib/billingConfig.ts";
@@ -175,7 +176,9 @@ pub.post("/admin-invite/:id/accept", async (c) => {
       return c.json({ error: "Choose a password of at least 12 characters" }, 400);
     }
     const { data: created, error: createErr } = await db.auth.admin.createUser({
-      email: invite.email, password, email_confirm: true, user_metadata: { full_name: invite.name },
+      email: invite.email, password, email_confirm: true,
+      // Before launch only invited accounts may be created; this is one.
+      user_metadata: { full_name: invite.name, ...(await launchGateMetadata(db)) },
     });
     if (createErr || !created?.user) {
       return c.json({ error: createErr?.message ?? "Could not create the sign-in for this invitation" }, 500);
