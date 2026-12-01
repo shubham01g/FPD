@@ -9,6 +9,7 @@ import heroQAPhoto from "../../imports/ai_hero_qa.webp";
 import { FPD_EMAIL } from "../utils/fpdEmails";
 import { usePlatform } from "../services/platform";
 import { publicApi } from "../services/publicApi";
+import { CARLOS_TOPICS, CARLOS_SUGGESTIONS, carlosAnswer, type GuideContext } from "../guides/carlosGuide";
 
 /* ── Royal Vault Blue palette (matched to the redesigned dashboard & calendar) ── */
 const TEXT    = "#EFF2F9";
@@ -32,232 +33,55 @@ const KPI_TONES: Record<string, { bg: string; fg: string }> = {
 interface Message { id: string; role: "user"|"agent"; text: string; time: string; }
 
 /* ═══════════════════════════════════════════════════════════════════
-   COMPREHENSIVE FPD KNOWLEDGE BASE
-   Covers every feature, section, and workflow on the platform
+   The answers and the keyword rules live in guides/carlosGuide.ts (plain
+   TypeScript, covered by guides.test.ts). This file is only the UI.
 ═══════════════════════════════════════════════════════════════════ */
-const KB: Record<string, string> = {
+const KB = CARLOS_TOPICS;
 
-  // ── Navigation & Getting Started ─────────────────────────────────
-  "navigate": `Here's a map of every section in Final Pass Down:\n\n**Vault & Files**\n• **Legacy Vault** — your encrypted master vault\n• **File Cabinet** — 18+ categorized folders for all documents\n• **Folders & Reminders** — custom folders and calendar reminders\n\n**Wishes & Legal**\n• **Final Wishes** — bequests, burial preferences, estate instructions\n• **Wills and Living Trusts** — legal documents with attorney details\n\n**Life Records**\n• Medical Info · Financial Records · Assets & Property · Utilities\n• Family & Memories · Pet Records · Messages to Loved Ones · Digital Diary · Job History\n• ID Keeper · Warranties · Travel Planner · Favorite Places\n\n**Family Life**\n• Daycare Information · Kids' Activities\n\n**People / Contacts**\n• Legacy Contacts · Guardian Contacts · Emergency Contacts\n\n**Security & Account**\n• Password Manager · Auto Pay & Subs · Activate Legacy Access · Disaster Protection\n\n**Billing & Earn**\n• Account & Profile · Usage & Billing · Affiliate Program · White Glove Service\n\n**Assistant**\n• Ask Carlos (that's me!)\n\nJust click any section in the left sidebar to get started.`,
-
-  // ── File Cabinet ─────────────────────────────────────────────────
-  "file cabinet": `The **Digital File Cabinet** is your organized document library with 18+ folders:\n\n⚖️ Legal Documents · 💰 Financial Records · 🏥 Medical Records\n📋 Tax Records · 🏠 Property & Real Estate · 🚗 Vehicles\n⚡ Utilities & Services · 🛡️ Insurance Policies · 🐾 Pet Records\n💌 Personal Letters · 📷 Photo Albums · 🎥 Video Messages\n💻 Digital Assets · ₿ Crypto & NFTs · 🔒 Firearms Registry\n⚔️ Weapons Locker · 🛡️ Warranties · 🔐 Secret Vault\n\n**To upload:** Open any folder → click Upload Files or drag & drop.\n**To scan:** Click the Scan button — uses your device camera.\n**Syncing from sidebar sections:** Many sidebar pages (Financial Records, Warranties, etc.) file attached documents into the matching File Cabinet folder automatically.\n\nAll files are stored encrypted at rest (AES-256) and only reach you through private, short-lived links.`,
-
-  // ── Legacy Vault ─────────────────────────────────────────────────
-  "legacy vault": `The **Legacy Vault Export** gathers everything in your account so it can be handed on.\n\n**While you're alive:** you can preview what each section holds and download your own copy any time.\n\n**After your passing:** your activated legacy contact downloads the full export from their own **Shared with me** page, once:\n1. A legacy claim is **approved** by FPD after reviewing confirmation of passing, and\n2. The **Activate Legacy Access Fee** is paid (by you in advance, or by them).\n\n**Accepted confirmation documents:** death certificate, obituary, hospital or coroner notice, funeral home letter, probate filing, or another credible official record.\n\n**What's included:** documents in every File Cabinet folder, final wishes, medical, financial and other records. Your **Secret Vault** (PIN-locked) is never shared. Password Manager entries stay encrypted with your vault passphrase.\n\nSet it up in **Security → Activate Legacy Access**.`,
-
-  // ── Legacy Continuation Fee ───────────────────────────────────────
-  "199": `The **Activate Legacy Access Fee** is a one-time payment that lets your legacy contact open and download your vault after your passing.\n\n**Two things must be true:**\n1. ✅ The fee is paid — by you now, or by your legacy contact later\n2. ✅ A legacy claim is approved by FPD after reviewing confirmation of passing\n\n**How to pay:** by card on Stripe's secure checkout, from **Security → Activate Legacy Access**.\n\nAccess then stays open for the period set by FPD (shown on that page). The fee is non-refundable once processed.`,
-
-  // ── Legacy Contacts ───────────────────────────────────────────────
-  "legacy contact": `**Legacy Contacts** receive access to your vault only after your passing or incapacitation is confirmed.\n\n**Order of authority:**\n• Legacy Contact #1 = PRIMARY — notified first\n• Legacy Contact #2 = CONTINGENT — steps in if #1 can't\n• #3 and later = further backups, in order\n\n**Invite:** adding a Legacy Contact emails them an invite to create their own login, linked to your account (contacts don't buy a plan).\n\n**ID verification:** when enabled, the contact uploads a government photo ID and FPD reviews it — the status changes to Verified only after that review.\n\n**Extra checks you can require:** a preset security word, a security question, a notarized affidavit, an attorney letter, a hospital record or an obituary.\n\nAdd them in **People → Legacy Contacts**.`,
-
-  // ── Guardian Contacts ─────────────────────────────────────────────
-  "guardian contact": `**Guardian Contacts** have VIEW-ONLY access to the folders you personally assign them — they are never able to download files.\n\n**Perfect for:**\n• A spouse who may need to act if you're incapacitated\n• A trusted attorney who needs to see legal docs now\n• An adult child you want to keep informed\n\n**Key rules:**\n• Cannot download files — view only, always\n• You assign which specific folders they can see\n• Access is live immediately after they're added and verified\n\nTo add: Go to **People → Guardian Contacts** → click "Add Guardian Contact" → assign specific folders using the folder picker.`,
-
-  // ── Emergency Contacts ────────────────────────────────────────────
-  "emergency contact": `**Emergency Contacts** are the people to call first in an emergency. They have NO vault access — the list is information for you and the people you trust.\n\nYou can store their name, phone, email, and relationship.\n\nTo add: Go to **People → Emergency Contacts** in the sidebar.`,
-
-  // ── Messages to Loved Ones ────────────────────────────────────────
-  "messages": `**Messages to Loved Ones** lets you write messages that are emailed to someone later.\n\n**When a message is sent:**\n• On a date you choose\n• Every year on a birthday or anniversary\n• After your passing — once it's confirmed and the Activate Legacy Access Fee is paid\n\nSeal a message and give it a recipient email; they receive a private link to read it (valid 30 days).\n\nTo access: **Life Records → Messages to Loved Ones** in the sidebar.`,
-
-  // ── Final Wishes ──────────────────────────────────────────────────
-  "final wishes": `The **Final Wishes** section has 2 tabs:\n\n1. **Family Wishes** — specific bequests (who gets what item/asset), written instructions to family\n2. **Funeral Planning** — service type, location, music, readings, flowers, special requests, obituary draft\n\nTo access: **Wishes & Trusts → Final Wishes** in the sidebar.`,
-
-  // ── Wills and Living Trusts ───────────────────────────────────────
-  "wills": `The **Wills and Living Trusts** section stores all your legal documents executed with an attorney:\n\n**Document types:** Last Will & Testament, Living Will / Advance Directive, Durable Power of Attorney, Healthcare Power of Attorney, Revocable Living Trust, Irrevocable Trust, and more.\n\n**Each record includes:** Attorney name, date executed, last reviewed date, document location, and status (Current/Outdated).\n\n**Actions:** View in Vault, Update Record, Scan & Upload a copy (filed automatically in File Cabinet → Legal Documents).\n\nTo access: **Wishes & Trusts → Wills and Living Trusts** in the sidebar.`,
-
-  // ── Medical Info ──────────────────────────────────────────────────
-  "medical": `The **Medical Info** section covers everything emergency responders and family need to know:\n\n**Emergency Tab:** Blood type, allergies (with severity), active conditions, DNR status, organ donor preference, advance directive status, primary physician, preferred hospital, insurance card (sync to File Cabinet).\n\n**Allergies Tab:** Add allergies with severity (Mild/Moderate/Severe/Anaphylactic), symptoms, and medication.\n\n**Medications Tab:** Current prescriptions with prescriber, dosage, refill info, and pharmacy.\n\nTo access: **Life Records → Medical Info** in the sidebar.`,
-
-  // ── Financial Records ─────────────────────────────────────────────
-  "financial": `The **Financial Records** section has 5 tabs:\n\n🏦 **Personal** — Bank accounts with bank, account type, balance\n📈 **Investments** — Brokerage, Roth IRA, mutual funds with institution, holdings, beneficiary\n💰 **Retirement** — 401(k), IRA, pension, Social Security with balance and beneficiary\n📋 **Tax Records** — Annual filings with preparer, result, document location\n📊 **Business** — Business entities with EIN, bank, revenue, accountant\n\nDocuments you attach to a record are filed in the matching File Cabinet folder automatically.\n\nTo access: **Life Records → Financial Records** in the sidebar.\n\n🛡️ Insurance policies (life, health, home, auto, umbrella) have their own page: **Life Records → Insurance Policies**.`,
-
-  // ── Personal Assets ───────────────────────────────────────────────
-  "assets": `The **Personal Assets** section has 6 tabs:\n\n🚗 **Vehicles** — Make, model, VIN, title, insurance, registration, estimated value, photo\n🏠 **Real Estate** — Properties with photo, mortgage, deed, sq ft, bed/bath, lot size\n💻 **Digital Assets** — Crypto, social media, domains, online accounts with access method\n🔒 **Firearms** — Make, model, serial, DOJ registration, storage, transfer instructions, photo\n⚔️ **Weapons Locker** — Non-firearm bladed weapons (knives, swords, etc.) with photo\n💎 **Collectibles** — Sports cards, watches, art, jewelry with photo, condition, estimated value, intended recipient\n\nUtility accounts (electricity, water, internet, etc.) live in their own **Life Records → Utilities** section.\n\nTo access: **Life Records → Assets & Property** in the sidebar.`,
-
-  // ── Utilities ─────────────────────────────────────────────────────
-  "utilities": `The **Utilities** section tracks household service accounts:\n\n**Each account:** Service type (Electricity, Gas, Internet, Water/Sewer, Trash, HOA, etc.), provider, account number, phone, website, autopay status, and monthly average cost.\n\nTo access: **Life Records → Utilities** in the sidebar.`,
-
-  // ── Warranties ────────────────────────────────────────────────────
-  "warranties": `The **Warranties** section tracks product warranties so nothing expires unnoticed:\n\n**Status badges:** ACTIVE (green) · EXPIRING IN Xd (amber, < 90 days) · EXPIRED (red) · LIFETIME (green)\n\n**Each warranty includes:** Product photo, brand, model, serial #, purchase details, warranty type, provider contact, expiry date, what's covered, how to file a claim, notes, documents.\n\n**File Cabinet:** Receipts and warranty cards you attach are filed in the Warranties folder automatically.\n\n**Add a warranty:** Click "Add Warranty" → fill in all details including an optional product photo → the card appears immediately.\n\nTo access: **Life Records → Warranties** in the sidebar.`,
-
-  // ── ID Keeper ─────────────────────────────────────────────────────
-  "id keeper": `The **ID Keeper** securely stores all identification documents:\n\n**Categories:** Government ID · Insurance · Professional · Military\n\n**Supports 18 ID types:** Driver's License, Passport, Social Security Card, Birth Certificate, Military ID, Medicare Card, Health/Dental/Vision Insurance Cards, Work ID, Student ID, Global Entry/TSA PreCheck, Green Card, Voter Registration, Professional License, and more.\n\n**Each ID card:** Shows masked ID number (eye icon to reveal), issue/expiry dates, issuing authority, expiry warning badges, and scan/upload button.\n\n**Add an ID:** Click "Add ID" → scan with camera or upload a photo → fill in details → appears immediately with masked number.\n\nTo access: **Life Records → ID Keeper** in the sidebar.`,
-
-  // ── Job History ───────────────────────────────────────────────────
-  "job": `The **Job History** section keeps a complete employment record:\n\n**Each job entry includes:** Employer, job title, employment type (Full-time/Part-time/Contract/Freelance/etc.), location, start/end dates, salary, supervisor name & phone, reason for leaving, key achievements, notes, and linked documents (W-2s, offer letters).\n\n**Adding a job:** Click "Add Position" → fill all fields → check "This is my current position" for active roles → record appears in the timeline.\n\nTo access: **Life Records → Job History** in the sidebar.`,
-
-  // ── Travel Planner ────────────────────────────────────────────────
-  "travel": `The **Travel Planner** logs every trip — past and future:\n\n**Each trip:** Cover photo, destination, country, trip type, dates, travel companions, accommodation with confirmation #, transportation details, budget vs actual cost, highlights & memories, notes, and attached documents (tickets, itinerary, passport copies).\n\n**Status:** Planned (blue) · Completed (green) · Cancelled (red)\n\n**Stats dashboard:** Total trips, completed, planned, countries visited.\n\nTo access: **Life Records → Travel Planner** in the sidebar.`,
-
-  // ── Favorite Places ───────────────────────────────────────────────
-  "favorite places": `The **Favorite Places** section is your personal location memory book:\n\n**Categories:** Restaurant, Coffee Shop, Park/Nature, Beach, Museum/Art, Entertainment, Shopping, Medical, Gym, Religious, Hotel/Resort, Vacation Spot, Family Home, and more.\n\n**Each place:** Category emoji, place name, address, phone, website, your favorite item there, WHY it's special (personal memory), visit frequency, tags, and a photo.\n\n**Star rating:** 1–5 stars set during creation.\n\nTo access: **Life Records → Favorite Places** in the sidebar.`,
-
-  // ── Daycare ───────────────────────────────────────────────────────
-  "daycare": `The **Daycare Information** section stores complete childcare records for each child:\n\n**Three sub-tabs per record:**\n• **Facility Info** — director, teacher, hours, tuition, autopay, emergency contact, address\n• **Authorized Pickups** — list of people allowed to pick up the child with ID status\n• **Documents** — enrollment agreement, immunization records, forms\n\n**Key fields:** Drop-off time, pickup time, days attended, allergies on file with EpiPen info, special notes.\n\nTo access: **Family Life → Daycare Information** in the sidebar.`,
-
-  // ── Kids Activities ───────────────────────────────────────────────
-  "kids": `The **Kids' Activities** section tracks every activity for every child:\n\n**Each activity:** Type (Soccer, Dance, Swimming, Piano, etc.), child's name, organization/team, coach/instructor with phone, schedule, season dates, cost, payment due date, uniform/equipment needed, **Transportation & Pickup Notes** (who drives, carpool), emergency contact, and documents.\n\n**Filter by child** using the buttons at the top.\n\nTo access: **Family Life → Kids' Activities** in the sidebar.`,
-
-  // ── Memories ─────────────────────────────────────────────────────
-  "memories": `The **Family & Memories** section has 6 tabs:\n\n📷 **Memories** — Photo and video memories with date, description, tags\n🎥 **Video Memories** — Home videos and family films, with when and where they were filmed\n❤️ **Kids & Family** — Children's info, school, activities, notes\n🎯 **Goals** — Life goals with status (Soon / In Progress / Achieved), start and completion dates, steps and a picture\n🏆 **Awards** — Achievements, military service, professional recognition\n\nKeepsakes now live under **Assets & Property → Collectibles & Keepsakes**.\n\nMessages you want delivered to someone later are in **Messages to Loved Ones**.\n\nPet records live in their own **Life Records → Pet Records** section — see "pet records" for details.\n\nTo access: **Life Records → Family & Memories** in the sidebar.`,
-
-  // ── Pet Records ───────────────────────────────────────────────────
-  "pet": `**Pet Records** is its own section under Life Records. Each pet's record has **11 sections:**\n1. Upload Images/Videos (up to 10)\n2. Emergency Pet Caretaker (Name + Phone, add multiple)\n3. Long Term Pet Provider (Name + Phone, add multiple)\n4. Special Care Instructions (Instructions + Description, add multiple)\n5. Favorites (Favorite Toy, Bedding, Treats)\n6. Travel Instructions\n7. Medications (Medication, Dose, How Often, Notes, add multiple)\n8. About Your Beloved Pet (Name, Date of Birth, Gender, Breed, Colour, Upload Documents)\n9. Health Info (Medical History, Vaccination Type + Date pairs, add multiple)\n10. Vet Info (Name, Phone, Email)\n11. Feeding (Food Type, Time of Day, Quantity, Location of Food, add multiple)\n\nTo add a pet: **Life Records → Pet Records → Add Pet Record**`,
-
-  // ── Digital Diary ─────────────────────────────────────────────────
-  "diary": `The **Digital Diary** lets you record text, audio, and video journal entries:\n\n**Entry types:** Written · Audio Recording · Video Recording\n\n**Privacy levels:** Private (only you), Legacy Contacts Only, or visible to all contacts\n\n**Mood tags, dates, and search** are all supported.\n\n**Recording:** Click Open Camera/Microphone — browser asks for permission. Videos are encrypted.\n\nTo access: **Life Records → Digital Diary** in the sidebar.`,
-
-  // ── Password Manager ──────────────────────────────────────────────
-  "password": `The **Password Manager** stores your account logins:\n\n**Each entry:** service, username/email, password (hidden until you show it), website, notes, importance, two-step details and supporting documents.\n\n**Security:** passwords and security answers are encrypted in your browser with your vault passphrase before they're saved, so FPD can't read them. The passphrase can be reset by email link, which clears the encrypted entries.\n\nOpen it from **Security → Password Manager**.`,
-
-  // ── White Glove ───────────────────────────────────────────────────
-  "white glove": `The **White Glove Concierge Service** gives you a dedicated specialist who sets things up with you:\n\n**How it works:**\n1. You request White Glove from **Concierge → White Glove Service**\n2. A specialist contacts you and books sessions — you get each one by email with a calendar invite\n3. Sessions are by phone, video link or in person; your specialist can send you a secure upload link for documents\n\n**Pricing:** a one-time setup fee plus a charge per 30-minute session block (current prices are on the White Glove page).\n\nYou sign a short authorization so your specialist can work in your account.`,
-
-  // ── Affiliate Program ─────────────────────────────────────────────
-  "affiliate": `The **Affiliate Program** lets you earn recurring commissions for referrals:\n\n| Tier | Active referrals | Commission | Duration |\n|------|-----------|------------|----------|\n| Tier 1 | Up to 24 | 20% | 12 months |\n| Tier 2 | 25–74 | 25% | 12 months |\n| Tier 3 | 75+ | 30% | 12 months |\n\n**Your referral link** is in your Affiliate dashboard once your application is approved. When someone signs up through it, you earn your tier's rate on what they pay for their plan, for 12 months. Your tier rises automatically as active referrals grow. Payouts are reviewed and sent by the FPD team.\n\nTo access: **Earn → Affiliate Program** in the sidebar.`,
-
-  // ── Plans & Pricing ───────────────────────────────────────────────
-  "plans": `**Final Pass Down Subscription Plans:**\n\n| Plan | Monthly | Storage | Contacts | Overage |\n|------|---------|---------|----------|---------|\n| Starter | $1.99 | 1 GB | 1 each | $0.50/GB |\n| Foundation | $9.99 | 50 GB | 3 each | $0.40/GB |\n| Legacy Archive | $24.99 | 250 GB | Unlimited | $0.40/GB |\n| Legacy Pro | $49.99 | 500 GB | Unlimited | $0.40/GB |\n| Legacy Vault | $129.99 | 1 TB | Unlimited | $0.40/GB |\n\n**Yearly billing:** about 20% less than paying monthly (Legacy Vault $1,247.90/yr).\n\n**All plans include:** Every platform feature.\n\n**To upgrade:** Go to **Usage & Billing** and choose a plan. Upgrades apply right away (prorated); downgrades start when your current period ends. You pay by card on Stripe's secure checkout.`,
-
-  // ── 2FA & Security ────────────────────────────────────────────────
-  "2fa": `**Two-Factor Authentication (2FA) options:**\n\n1. **SMS** — 6-digit code texted to your phone\n2. **Email OTP** — 6-digit code emailed to you (recommended)\n3. **Authenticator App** — Google Authenticator or Authy (most secure)\n\n**To enable:**\n1. Go to **Billing & Earn → Account & Profile**\n2. Click the Security & 2FA tab\n3. Choose your preferred method\n4. Follow the setup steps\n5. Enter the 6-digit code you receive to confirm\n\n**Encryption:** Files are encrypted in transit (TLS) and at rest (AES-256). Password Manager and Auto Pay logins are also encrypted on your device with your vault passphrase (PBKDF2, 600,000 iterations), so FPD cannot read them.`,
-
-  // ── Storage ───────────────────────────────────────────────────────
-  "storage": `**Storage & Billing:**\n\nYour plan includes a storage allowance. On paid plans, storage above it is billed per GB (the rate is on your plan card), measured as the peak over each month and never more than the monthly overage limit you set.\n\n**Email alerts:** when your storage passes 80%, 90% and 95% of your plan (switch them off under Storage Alerts in Account Settings → Notifications)\n\n**See your usage:** **Billing & Earn → Usage & Billing** shows what you use, by category, and lets you change plan or limit.\n\n**Tip:** remove duplicates and large videos you no longer need to free space.`,
-
-  // ── Document Scanner ──────────────────────────────────────────────
-  "scan": `The **Document Scanner** is available wherever you can attach a document:\n\n**How to use:**\n1. Click a **Scan** button\n2. Your camera opens with a frame — capture the page (or pick a file)\n3. Choose a scan style: Color / Grayscale / B&W / Document\n4. Name it — where offered, pick the File Cabinet folder too\n5. It's saved to your vault and attached to that record\n\nFiles are encrypted in transit and at rest. **Camera blocked?** Use the file option instead.`,
-
-  // ── Attachments → File Cabinet ──────────────────────────────────────────
-  "sync": `**Documents reach your File Cabinet automatically.** There is no separate sync step:\n\n• Any document you attach or scan on a section (Financial Records, Medical Info, Personal Assets, Wills and Living Trusts, Warranties, Daycare, Kids' Activities, Travel Planner and more) is saved to that record **and** filed in the matching File Cabinet folder.\n• The File Cabinet shows a "🔗 [Section Name]" badge on those files so you can see where they came from.\n• Deleting a record does not delete its files from the File Cabinet.\n\nTo see them: **File Cabinet** in the sidebar.`,
-
-  // ── Family & Friends ──────────────────────────────────────────────
-  "family friends": `The **Family & Friends** section is your personal contact book:\n\n**Contact groups:** Create named groups (e.g. "Immediate Family", "Work Colleagues") with colors and descriptions.\n\n**Add All button:** Instantly selects every contact for a new group.\n\n**Email Blast (BCC):** Click "Blast Email" on any group → compose subject + message → all members with email are BCC'd. Each person sees only themselves.\n\n**Contacts:** Name, email, phone, relationship, birthday — you can add as many as you want.\n\nTo access: **People → Family & Friends** in the sidebar.`,
-
-  // ── Account Settings ──────────────────────────────────────────────
-  "account": `**Account Settings** has 4 tabs:\n\n👤 **Profile** — Upload profile photo, edit name, email, phone\n🔐 **Security & 2FA** — Enable SMS/Email OTP/Authenticator 2FA, change password\n🔒 **Encryption** — How your files and passwords are encrypted\n🔔 **Notifications** — Email, Push, Storage Alerts, and Marketing & Product Updates\n\nTo access: **Billing & Earn → Account & Profile** in the sidebar.`,
-
-  // ── Confirmation of Passing ───────────────────────────────────────
-  "confirmation of passing": `**Confirmation of Passing** — what FPD needs to activate legacy access:\n\nAccepted documents include:\n• Death certificates\n• Obituaries from recognized publications\n• Hospital or hospice records\n• Coroner reports\n• Funeral home letters\n• Probate filings\n• Any credible official record\n\n**Process:** Legacy contact submits documentation → FPD admin reviews → admin verifies → admin clicks "Activate" → vault opens for all verified legacy contacts.\n\n**Important:** Verification and admin approval are required, with a follow-up confirmation of death once received. The Legacy Continuation Fee must ALSO be paid — paying the fee alone does not unlock access.`,
-
-  // ── Reminder emails ───────────────────────────────────────────────
-  "reminders": `**Reminder emails** — Final Pass Down emails you before the dates in your vault:\n\n• **Reminders** (Folders & Reminders) — on the due date\n• **Occasions** (birthdays, anniversaries) — up to 7 days before, every year\n• **Auto Pay & Subs renewals** — up to 3 days before\n• **Warranties** — up to 30 days before they end\n• **ID Keeper** — up to 60 days before an ID expires\n\nSeveral items due together arrive in one email. Every date also shows in your **Calendar**.\n\nTurn the emails off with **Email Notifications** in Account Settings → Notifications.`,
-
-  // ── Default / Help ────────────────────────────────────────────────
-  "default": `I'm **Carlos**, Final Pass Down's built-in guide. I answer from a guide to every feature (I'm not a person, and I can't see your data).\n\nI can help you with:\n\n📁 **Navigating the platform** — where to find any section\n👥 **Contacts & permissions** — Legacy, Guardian, Emergency contacts\n💰 **The Activate Legacy Access Fee** — how it works, how to pay\n📋 **Documents & files** — uploading, organizing, syncing\n🛡️ **Security** — 2FA, encryption, password manager\n⭐ **White Glove Service** — hands-on concierge help\n📊 **Plans & storage** — pricing, overage, upgrades\n🎯 **Any specific feature** — just ask!\n\nType your question or tap a suggestion below.`,
-};
-
-/* ── Match query to knowledge base ─────────────────────────────── */
-
-/* The plans answer is rebuilt from the live price list (GET /public/plans and
-   /public/platform) so it can't drift from what checkout charges; the text
-   above is only the fallback until that loads. */
+/* Live values for the answers: the plans on sale (GET /public/plans) and the
+   fees, add-on prices and support email (GET /public/platform), so Carlos
+   can't drift from what checkout charges. Until they load, the answers use
+   wording that needs no number. */
 interface LivePlan { id: string; name: string; price_monthly: number; price_annual: number; storage_gb: number; max_contacts: number; overage_rate: number; billable: boolean }
-let livePlansLoaded = false;
-/* System → Settings → General support email, once /public/platform loads. */
-let supportEmail: string = FPD_EMAIL.support;
-async function loadLivePlans() {
-  if (livePlansLoaded) return;
+const liveCtx: GuideContext = { supportEmail: FPD_EMAIL.support };
+let liveLoaded = false;
+async function loadLiveContext() {
+  if (liveLoaded) return;
   try {
     const [{ plans }, platform] = await Promise.all([
       publicApi.get<{ plans: LivePlan[] }>("/plans"),
-      publicApi.get<{ continuationFee?: { amount: number; months: number }; prices?: { whiteGloveSetup: number | null; whiteGloveSession: number | null }; support?: { email: string } }>("/platform"),
+      publicApi.get<{ continuationFee?: { amount: number; months: number }; prices?: { whiteGloveSetup: number | null; whiteGloveSession: number | null; partnerSetup: number | null; drMonthly: number | null; drYearly: number | null }; support?: { email: string } }>("/platform"),
     ]);
-    if (platform.support?.email) supportEmail = platform.support.email;
-    if (!plans?.length) return;
+    if (platform.support?.email) liveCtx.supportEmail = platform.support.email;
     const gb = (n: number) => (n >= 1024 ? `${n / 1024} TB` : `${n} GB`);
     // Only plans that are sold: there is no free plan (migration 059).
-    const rows = plans.filter(pl => pl.billable && pl.price_monthly > 0).map(pl =>
+    const rows = (plans ?? []).filter(pl => pl.billable && pl.price_monthly > 0).map(pl =>
       `| ${pl.name} | $${pl.price_monthly.toFixed(2)} | $${pl.price_annual.toFixed(2)}/yr | ${gb(pl.storage_gb)} | ${pl.max_contacts < 0 ? "Unlimited" : pl.max_contacts} | $${pl.overage_rate.toFixed(2)}/GB |`);
+    if (rows.length) liveCtx.plansTable = `| Plan | Monthly | Yearly | Storage | Contacts | Overage |\n|------|---------|--------|---------|----------|---------|\n${rows.join("\n")}`;
     const fee = platform.continuationFee;
-    KB["plans"] = `**Final Pass Down Subscription Plans:**\n\n| Plan | Monthly | Yearly | Storage | Contacts | Overage |\n|------|---------|--------|---------|----------|---------|\n${rows.join("\n")}`
-      + (fee ? `\n\n**Legacy Continuation Fee:** $${fee.amount} one-time, ${fee.months} months of legacy access after passing.` : "")
-      + `\n\nChange plans any time in **Billing & Earn → Usage & Billing**.`;
-    if (fee) KB["199"] = KB["199"]
-      .replace("is a one-time payment", `is a one-time payment of **$${fee.amount}**`)
-      .replace("for the period set by FPD (shown on that page)", `for ${fee.months} months`);
-    const wg = platform.prices;
-    if (wg?.whiteGloveSetup != null && wg.whiteGloveSession != null) {
-      KB["white glove"] = KB["white glove"].replace("a one-time setup fee plus a charge per 30-minute session block (current prices are on the White Glove page)",
-        `$${wg.whiteGloveSetup} one-time setup fee plus $${wg.whiteGloveSession} per 30-minute session block`);
+    if (fee && fee.amount > 0) { liveCtx.feeAmount = fee.amount; liveCtx.feeMonths = fee.months; }
+    const p = platform.prices;
+    if (p) {
+      liveCtx.wgSetup = p.whiteGloveSetup; liveCtx.wgSession = p.whiteGloveSession;
+      liveCtx.partnerFee = p.partnerSetup; liveCtx.drMonthly = p.drMonthly; liveCtx.drYearly = p.drYearly;
     }
-    livePlansLoaded = true;
-  } catch { /* keep the built-in answer */ }
+    liveLoaded = true;
+  } catch { /* keep the wording that needs no live value */ }
 }
 
-/* Topics in priority order: the first rule whose pattern matches wins, so
-   the specific topics come before the generic ones ("insurance card" is the
-   ID Keeper, not Financial Records; "change my password" is Account, not the
-   Password Manager). Every key is a whole word (\b) so "Carlos" never reads
-   as "car", "coffee" as "fee", or "how will I…" as a will. */
-const RULES: [RegExp, string][] = [
-  [/\b(death cert\w*|coroner|probate|funeral home|proof of (death|passing)|confirm\w* (of )?(passing|death))\b/, "confirmation of passing"],
-  [/\b(id keeper|id cards?|insurance cards?|passports?|driver'?s? licen[cs]e|social security|medicare|green card|identification)\b/, "id keeper"],
-  [/\b(2fa|two.?factor|two.?step|authenticator|otp|verification codes?|encryption|encrypted|aes)\b/, "2fa"],
-  [/\b(change|reset|forgot|update)\b.*\bpassword\b|\b(account settings?|my account|my profile|profile photo|notifications?|change (my )?email|edit (my )?name)\b/, "account"],
-  [/\b(password manager|passwords?|credentials?|usernames?|logins?)\b/, "password"],
-  [/\b(attachments?|sync\w*)\b/, "sync"],
-  [/\b(reminders?|remind\w*|calendar|reminder emails?)\b/, "reminders"],
-  [/\b(scan|scanner|scanning)\b/, "scan"],
-  [/\b(white glove|concierge|specialists?|not (good with )?tech\w*|set (it|everything) up for me)\b/, "white glove"],
-  [/\b(legacy contacts?|primary contact|contingent|chain of authority)\b/, "legacy contact"],
-  [/\b(guardian contacts?|guardians?|view.?only|incapacitat\w*)\b/, "guardian contact"],
-  [/\b(emergency contacts?|in case of emergency|ice contact)\b/, "emergency contact"],
-  [/\$?\b199\b|\b(continuation fee|legacy access fee|activate legacy access|legacy fee|fees?)\b/, "199"],
-  [/\b(legacy vault|vault export|export (my|the) vault|download everything|after i (pass|die)|when i (pass|die))\b/, "legacy vault"],
-  [/\b(messages? to loved ones|letters? to|sealed messages?|deliver\w* (a |my )?messages?)\b/, "messages"],
-  [/\b(final wish\w*|funerals?|burial|cremation|bequests?|estate instructions?|obituar\w*)\b/, "final wishes"],
-  [/\b(wills|my will|last will|living will|testament|trusts?|power of attorney|advance directives?)\b/, "wills"],
-  [/\b(medical|allerg\w*|medications?|prescriptions?|blood type|dnr|organ donor|doctors?|physicians?)\b/, "medical"],
-  [/\b(warrant\w*)\b/, "warranties"],
-  [/\b(utilit\w*|electric\w*|gas bill|water bill|internet bill|hoa)\b/, "utilities"],
-  [/\b(financial|bank\w*|investments?|retirement|401k|ira|tax(es)?|insurance|business records?)\b/, "financial"],
-  [/\b(assets?|vehicles?|cars?|trucks?|suvs?|firearms?|guns?|weapons?( locker)?|knives|swords|collectibles?|keepsakes?|jewelry|real estate|propert(y|ies)|house|home deed)\b/, "assets"],
-  [/\b(jobs?|employ\w*|careers?|employers?|work history|salary|supervisors?|resume)\b/, "job"],
-  [/\b(travel\w*|trips?|vacations?|destinations?|hotels?|flights?|itinerar\w*)\b/, "travel"],
-  [/\b(favorite places?|restaurants?|coffee shops?|parks?|places? i love)\b/, "favorite places"],
-  [/\b(daycare|day care|childcare|child care|pick.?ups?|drop.?offs?)\b/, "daycare"],
-  [/\b(kids'? activit\w*|activit\w*|soccer|dance|swim\w*|piano|coach\w*|sports?)\b/, "kids"],
-  [/\b(pets?|dogs?|cats?|animals?|vets?|veterinar\w*|vaccin\w*|feeding|pet care)\b/, "pet"],
-  [/\b(memor\w*|home videos?|video memories|goals?|awards?|achievements?|bucket list|photos?)\b/, "memories"],
-  [/\b(diary|journal\w*|audio entr\w*|voice notes?)\b/, "diary"],
-  [/\b(affiliat\w*|earn\w*|referrals?|refer|commissions?)\b/, "affiliate"],
-  [/\b(storage|gb|tb|overage|metering|usage|allowance|space|full)\b/, "storage"],
-  [/\b(plans?|pric\w*|subscriptions?|cost\w*|starter|foundation|legacy archive|legacy pro|upgrade\w*|downgrade\w*|bill(ed|ing)?|pay(ing|ment)?|cancel\w*|cards?|card on file)\b/, "plans"],
-  [/\b(family (and|&) friends|contact book|groups?|blast email|bcc)\b/, "family friends"],
-  [/\b(cabinet|folders?|documents?|upload\w*|files?)\b/, "file cabinet"],
-  [/\b(navigate|where is|where do i|how do i find|menu|sidebar|sections?|map|find)\b/, "navigate"],
-  [/^(hi|hello|hey|howdy|good (morning|afternoon|evening))\b|\b(help|what can you|what do you|carlos|who are you)\b/, "default"],
-];
-
 function getResponse(query: string): string {
-  const q = query.toLowerCase();
-  for (const [pattern, key] of RULES) if (pattern.test(q)) return KB[key];
-  return `I don't have an answer for "${query}" in my guide.\n\nTry asking about:\n• A specific section (e.g. "How does the File Cabinet work?")\n• A feature (e.g. "How do I set up White Glove?")\n• Contacts and permissions\n• Plans and storage\n• The Activate Legacy Access Fee\n\nFor anything about your own account, email support at **${supportEmail}** — a person will answer.`;
+  return carlosAnswer(query, liveCtx);
 }
 
 /* ── Suggestion chips ───────────────────────────────────────────── */
-const SUGGESTIONS = [
-  "How do I navigate the platform?",
-  "What is a Legacy Contact?",
-  "How does the Legacy Continuation Fee work?",
-  "What happens to my vault after I pass?",
-  "How does White Glove work?",
-  "What's the difference between plans?",
-  "How do I set up 2FA?",
-  "How do attachments reach my File Cabinet?",
-  "What is the Weapons Locker?",
-  "How do Pet Records work?",
-];
+const SUGGESTIONS = CARLOS_SUGGESTIONS;
 
 /* ── Page-mode side rail: popular questions (each fires the matcher) ─── */
 type IconCmp = React.ComponentType<{ size?: number; className?: string }>;
 const POPULAR: { q: string; Icon: IconCmp; tone: string }[] = [
   { q: "How do I navigate the platform?",        Icon: Compass,    tone: "sky"    },
   { q: "What is a Legacy Contact?",              Icon: Users,      tone: "violet" },
-  { q: "How does the Legacy Continuation Fee work?", Icon: DollarSign, tone: "mint" },
+  { q: "How does the Activate Legacy Access fee work?", Icon: DollarSign, tone: "mint" },
   { q: "How do I set up 2FA?",                   Icon: Shield,     tone: "good"   },
   { q: "What's the difference between plans?",   Icon: Layers,     tone: "sky"    },
   { q: "How does White Glove work?",             Icon: Star,       tone: "violet" },
@@ -532,7 +356,7 @@ const AI_CSS = `
    MAIN COMPONENT
 ═══════════════════════════════════════════════════════════════════ */
 export function AIAgent({ pageMode = false }: { pageMode?: boolean }) {
-  useEffect(() => { void loadLivePlans(); }, []);
+  useEffect(() => { void loadLiveContext(); }, []);
   const { support: platformSupport } = usePlatform();
   const [open, setOpen] = useState(pageMode);
   const [minimized, setMinimized] = useState(false);
