@@ -506,7 +506,7 @@ const AI_CSS = `
 
 /* input bar */
 .fpd-ai .inbar{display:flex;gap:9px;padding:14px 16px;flex-shrink:0;border-top:1px solid rgba(255,255,255,0.08);background:linear-gradient(180deg,#0C1322,#0A0F1A);}
-.fpd-ai .inbar input{flex:1;background:#0F1624;border:1px solid rgba(255,255,255,0.08);border-radius:16px;padding:10px 14px;font-size:16px;color:${TEXT};outline:none;font-family:var(--font-body);transition:border-color .18s,box-shadow .18s;}
+.fpd-ai .inbar input{flex:1;min-width:0;background:#0F1624;border:1px solid rgba(255,255,255,0.08);border-radius:16px;padding:10px 14px;font-size:16px;color:${TEXT};outline:none;font-family:var(--font-body);transition:border-color .18s,box-shadow .18s;}
 .fpd-ai .inbar input::placeholder{color:${FAINT};}
 .fpd-ai .inbar input:focus{border-color:rgba(91,110,225,0.5);box-shadow:0 0 0 3px rgba(91,110,225,0.12);}
 .fpd-ai .send{width:40px;height:40px;flex-shrink:0;border-radius:16px;display:inline-flex;align-items:center;justify-content:center;border:none;transition:filter .18s,transform .18s;}

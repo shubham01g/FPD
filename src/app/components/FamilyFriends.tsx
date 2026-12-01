@@ -446,6 +446,7 @@ const FF_CSS = `
 /* group summary — clickable filter tiles */
 .fpd-ff .gstat-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;}
 @media (max-width:900px){.fpd-ff .gstat-grid{grid-template-columns:1fr 1fr;}}
+@media (max-width:430px){.fpd-ff .gstat-grid{grid-template-columns:1fr;}}
 .fpd-ff .gstat{display:flex;align-items:center;gap:14px;padding:20px 18px;border-radius:18px;background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.065);text-align:left;cursor:pointer;transition:background .15s,border-color .15s,transform .15s;}
 .fpd-ff .gstat:hover{background:#101728;transform:translateY(-1px);}
 .fpd-ff .gstat-ico{width:44px;height:44px;border-radius:14px;display:flex;align-items:center;justify-content:center;flex-shrink:0;box-shadow:inset 0 1px 0 rgba(255,255,255,0.08);}

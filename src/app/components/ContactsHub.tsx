@@ -815,7 +815,11 @@ const CONTACTS_CSS = `
 .fpd-contacts .info-banner p{color:${MUTED};font-size:15px;line-height:1.7;}
 
 /* section */
-.fpd-contacts .section-hd{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid rgba(255,255,255,0.08);}
+.fpd-contacts .section-hd{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px 16px;padding:16px 20px;border-bottom:1px solid rgba(255,255,255,0.08);}
+.fpd-contacts .section-hd .btn-ghost{white-space:nowrap;}
+/* Phones: title block and buttons each take a full row; the buttons share it
+   (and wrap if "Add Emergency Contact" still doesn't fit beside "Import"). */
+@media (max-width:640px){.fpd-contacts .section-hd > div{min-width:0;} .fpd-contacts .section-hd > div:last-child{width:100%;flex-wrap:wrap;} .fpd-contacts .section-hd > div:last-child .btn-ghost{flex:1 1 auto;justify-content:center;}}
 .fpd-contacts .section-ico{width:38px;height:38px;border-radius:16px;display:flex;align-items:center;justify-content:center;flex-shrink:0;}
 .fpd-contacts .section-title{font-family:var(--font-display);font-size:19px;color:${TEXT};}
 .fpd-contacts .section-count{padding:2px 8px;border-radius:99px;font-size:14px;font-weight:700;font-family:var(--font-mono);}

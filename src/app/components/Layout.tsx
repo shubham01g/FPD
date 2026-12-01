@@ -171,9 +171,14 @@ const SHELL_CSS = `
 @media (max-width:640px){
   /* A 64px bar with an eight-item right cluster leaves the title ~120px.  */
   .fpd-shell .fpd-topbar{height:calc(56px + env(safe-area-inset-top));padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right));gap:10px;}
-  .fpd-shell .fpd-title{font-size:18px;}
-  .fpd-shell .fpd-crumb{font-size:12.5px;}
-  .fpd-shell .fpd-crumb > span:first-child, .fpd-shell .fpd-crumb > svg{display:none;}
+  /* The crumb only repeated the page name here, and the one-line title was
+     cut to "File Cabin…" between the buttons. Title alone, up to two lines. */
+  .fpd-shell .fpd-crumb{display:none;}
+  .fpd-shell .fpd-title{font-size:16.5px;line-height:1.2;white-space:normal !important;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere;}
+  .fpd-shell .fpd-lead{gap:8px;}
+  /* Tab switchers (.seg) are copied into each page's own styles and several
+     don't wrap, so a 5-tab one pushed the whole page sideways. */
+  .fpd-shell .fpd-main .seg{flex-wrap:wrap;max-width:100%;}
   /* 34px is below the 44px minimum touch target. */
   .fpd-shell .fpd-iconbtn{width:44px;height:44px;}
   .fpd-shell .fpd-install{height:44px;padding:0 12px;}
@@ -321,7 +326,10 @@ export function Layout({ currentPage, onNavigate, onBack, onGoAdmin, onSignOut, 
         aria-hidden={isMobile && !mobileOpen}
         className={`fpd-drawer flex flex-col flex-shrink-0${isMobile ? " is-overlay" : ""}`}
         style={{
-        width: SIDEBAR_W, background: SIDEBAR, borderRight: `1px solid ${BORDER}`,
+        /* Phones: the drawer overlays the page, so it can be wider than the
+           desktop column; at 264px "Messages to Loved Ones", "Pet Emergency
+           Contacts" and "Activate Legacy Access" were cut off with "…". */
+        width: isMobile ? "min(300px, 86vw)" : SIDEBAR_W, background: SIDEBAR, borderRight: `1px solid ${BORDER}`,
         outline: "none",
         transition: "width 0.22s cubic-bezier(.4,0,.2,1), transform 0.25s cubic-bezier(.4,0,.2,1)",
         ...(isMobile ? {
@@ -456,7 +464,7 @@ export function Layout({ currentPage, onNavigate, onBack, onGoAdmin, onSignOut, 
           padding: "0 22px", background: "rgba(7,10,18,0.82)",
           borderBottom: `1px solid ${BORDER}`, backdropFilter: "blur(12px)",
         }}>
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="fpd-lead flex items-center gap-3 min-w-0">
             <button ref={menuBtnRef}
               onClick={() => isMobile ? setMobileOpen(o => !o) : setCollapsed(c => !c)}
               title={isMobile ? "Menu" : collapsed ? "Expand sidebar" : "Collapse sidebar"}
