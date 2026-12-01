@@ -271,7 +271,7 @@ export function VitalClone() {
   };
 
   const openWithoutSignIn = () => {
-    const origin = status?.origin ?? "https://vital-clone.vercel.app";
+    const origin = status?.origin ?? "https://vitalclone.ai";
     window.open(`${origin}/signin`, "_blank", "noopener,noreferrer");
   };
 

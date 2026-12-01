@@ -133,7 +133,7 @@ settings.put("/:section", async (c) => {
     const blank = raw === undefined || raw === null || (typeof raw === "string" && raw.trim() === "");
     const link = blank ? null : parsePartnerUrl(raw);
     if (!blank && !link) {
-      return c.json({ error: "That isn't a Vital Clone partner link. Paste it exactly as Vital Clone shows it, like https://vital-clone.vercel.app/r/final-pass-down." }, 400);
+      return c.json({ error: "That isn't a Vital Clone partner link. Paste it exactly as Vital Clone shows it, like https://vitalclone.ai/r/final-pass-down." }, 400);
     }
     stored = { partnerUrl: link ? link.url : "" };
   }

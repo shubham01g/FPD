@@ -14,7 +14,7 @@
 // VITAL_CLONE_CONSENT_VERSION, which asks every member to accept again.
 
 /** Used when no partner link is saved yet: sign-in still works, without partner credit. */
-export const DEFAULT_VITAL_CLONE_ORIGIN = "https://vital-clone.vercel.app";
+export const DEFAULT_VITAL_CLONE_ORIGIN = "https://vitalclone.ai";
 
 // Same shape Vital Clone accepts for a partner slug (its src/utils/referral.ts).
 const SLUG_RE = /^[A-Za-z0-9_-]{3,64}$/;
