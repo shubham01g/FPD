@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Eye, EyeOff, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
-import fpdFullLogo from "../../imports/FPD_full_logo.png";
+import { FpdLogo } from "./FpdLogo";
 import { signInWithPassword, signOut, requestPasswordReset } from "../services/auth";
 import {
   type TwoFAMethod,
@@ -160,7 +160,7 @@ export function UserLogin({ onLogin, onGoSignup, onBackToSite, notice }: UserLog
 
         <div className="relative">
           <div className="mb-16">
-            <img src={fpdFullLogo} alt="Final Pass Down — My Life, My Wishes, My Way" style={{ height:64, width:97, flexShrink:0, borderRadius:12, objectFit:"contain", boxShadow:"0 0 20px rgba(91,167,214,0.3)", display:"block", marginBottom:10 }}/>
+            <FpdLogo width={240} glow style={{ marginBottom:14 }}/>
             <div style={{ color:"#34456A", fontSize:11, letterSpacing:"0.15em", ...MONO }}>YOUR DIGITAL LEGACY VAULT</div>
           </div>
           <h1 style={{ fontFamily:"var(--font-display)", fontSize:"clamp(2.5rem,5vw,3.8rem)", color:"#E8EDF5", lineHeight:1.15, marginBottom:20 }}>
@@ -219,7 +219,7 @@ export function UserLogin({ onLogin, onGoSignup, onBackToSite, notice }: UserLog
         ) : (
         <div className="w-full max-w-md">
           <div className="mb-10 lg:hidden">
-            <img src={fpdFullLogo} alt="Final Pass Down — My Life, My Wishes, My Way" style={{ height:48, width:73, flexShrink:0, borderRadius:9, objectFit:"contain", display:"block", marginBottom:6 }}/>
+            <FpdLogo width={200} style={{ marginBottom:8 }}/>
           </div>
 
           <div className="mb-8">

@@ -12,7 +12,7 @@ import {
   ArrowRight, ArrowLeft, CheckCircle, ChevronRight, Globe,
   Shield, Building, Layers, Award, Zap,
 } from "lucide-react";
-import fpdFullLogo from "../../imports/FPD_full_logo.png";
+import { FpdLogo } from "./FpdLogo";
 import { toast } from "sonner";
 import { FPD_EMAIL } from "../utils/fpdEmails";
 
@@ -180,7 +180,7 @@ export function WhiteLabelOnboarding() {
         style={{ background:"rgba(10,10,15,0.98)", borderColor:"rgba(91,110,225,0.16)", backdropFilter:"blur(16px)" }}>
         <div className="max-w-3xl mx-auto flex items-center justify-between">
           <div>
-            <img src={fpdFullLogo} alt="Final Pass Down — My Life, My Wishes, My Way" style={{ height:36, width:55, flexShrink:0, borderRadius:7, objectFit:"contain", display:"block", marginBottom:3 }}/>
+            <FpdLogo variant="inline" height={46} style={{ marginBottom:6 }}/>
             <div style={{ color:"#4A5A7A", fontSize:11, ...MONO }}>WHITE LABEL — RESELLER APPLICATION</div>
           </div>
           <StepTracker step={step}/>

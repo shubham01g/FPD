@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AlertCircle, ArrowDown, Check, CheckCircle2, ExternalLink, Loader2, Lock, LogOut, ShieldCheck } from "lucide-react";
-import fpdFullLogo from "../../imports/FPD_full_logo.png";
+import { FpdLogo } from "./FpdLogo";
 import {
   acceptLegalConsent,
   getLegalConsentStatus,
@@ -68,7 +68,6 @@ const CSS = `
 .fpd-consent{min-height:100%;display:flex;justify-content:center;padding:32px 16px 40px;background:radial-gradient(1200px 600px at 50% -10%,rgba(91,110,225,0.16),transparent 60%),#070A12;font-family:var(--font-body);color:${SOFT};}
 .fpd-consent .card{width:100%;max-width:760px;background:linear-gradient(180deg,#0F1626,#0B111E);border:1px solid rgba(127,143,240,0.16);border-radius:24px;box-shadow:0 40px 100px -40px rgba(0,0,0,0.8);padding:30px 32px 26px;}
 .fpd-consent .head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:22px;}
-.fpd-consent .head img{height:44px;width:67px;object-fit:contain;border-radius:9px;}
 .fpd-consent .pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#9FB0FF;padding:6px 11px;border-radius:999px;background:rgba(127,143,240,0.1);border:1px solid rgba(127,143,240,0.2);}
 .fpd-consent h1{font-family:var(--font-display);color:${TEXT};font-size:clamp(1.6rem,3.6vw,2.15rem);line-height:1.2;margin:0 0 8px;font-weight:700;}
 .fpd-consent .intro{font-size:16px;line-height:1.65;color:${MUTED};margin:0 0 18px;}
@@ -128,7 +127,7 @@ function Shell({ email, onSignOut, children }: { email?: string | null; onSignOu
       <div style={{ width: "100%", maxWidth: 760 }}>
         <div className="card">
           <div className="head">
-            <img src={fpdFullLogo} alt="Final Pass Down"/>
+            <FpdLogo variant="inline" height={50}/>
             <span className="pill"><ShieldCheck size={13}/> Secure setup</span>
           </div>
           {children}

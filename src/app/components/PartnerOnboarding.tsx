@@ -13,7 +13,7 @@ import {
   Settings, LogOut, ChevronRight, Activity, Calendar, Award,
   Send, Building, Mail, Phone, Handshake, Shield, Zap, Star
 } from "lucide-react";
-import fpdFullLogo from "../../imports/FPD_full_logo.png";
+import { FpdLogo } from "./FpdLogo";
 import { toast } from "sonner";
 import { FPD_EMAIL } from "../utils/fpdEmails";
 import { money, usePlatform } from "../services/platform";
@@ -137,7 +137,7 @@ function WizardOnboarding({ onComplete }: { onComplete: () => void }) {
         style={{ background:"rgba(10,10,15,0.98)", borderColor:"rgba(91,110,225,0.16)", backdropFilter:"blur(16px)" }}>
         <div className="max-w-3xl mx-auto flex items-center justify-between">
           <div>
-            <img src={fpdFullLogo} alt="Final Pass Down — My Life, My Wishes, My Way" style={{ height:36, width:55, flexShrink:0, borderRadius:7, objectFit:"contain", display:"block", marginBottom:3 }}/>
+            <FpdLogo variant="inline" height={46} style={{ marginBottom:6 }}/>
             <div style={{ color:"#4A5A7A", fontSize:11, ...MONO }}>PARTNER PORTAL — ONBOARDING</div>
           </div>
           <StepTracker step={step}/>
@@ -380,7 +380,7 @@ function PartnerDashboard({ data, onSignOut }: { data: PartnerData; onSignOut: (
     <div className="min-h-screen" style={{ background:"#070A12" }}>
       <div className="px-6 py-4 border-b flex items-center justify-between" style={{ borderColor:"rgba(91,110,225,0.16)" }}>
         <div>
-          <img src={fpdFullLogo} alt="Final Pass Down" style={{ height:36, width:55, objectFit:"contain", display:"block", marginBottom:3 }}/>
+          <FpdLogo variant="inline" height={46} style={{ marginBottom:6 }}/>
           <div style={{ color:"#8A9AB8", fontSize:11, ...MONO }}>PARTNER DASHBOARD · {p.organization_name.toUpperCase()}</div>
         </div>
         <button onClick={onSignOut} className="flex items-center gap-2 px-3 py-2 rounded-xl" style={{ color:"#8A9AB8" }}><LogOut size={14}/> Sign out</button>

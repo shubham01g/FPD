@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import { Link } from "react-router";
 import { ArrowLeft, ArrowDown, FileText, Mail, Printer } from "lucide-react";
-import fpdFullLogo from "../../../imports/FPD_full_logo.png";
+import { FpdLogo } from "../FpdLogo";
 import { LEGAL_DOCS, type LegalBlock, type LegalDoc } from "../../legal";
 
 /* One page for every legal document (/terms, /privacy, /refund-policy,
@@ -14,7 +14,6 @@ const CSS = `
 .fpd-legal{min-height:100%;background:${BG};color:${SOFT};font-family:var(--font-body);}
 .fpd-legal a{color:${ACCENT};text-decoration:underline;text-underline-offset:3px;word-break:break-word;}
 .fpd-legal .top{position:sticky;top:0;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px;background:rgba(7,10,18,0.9);backdrop-filter:blur(12px);border-bottom:1px solid rgba(127,143,240,0.12);}
-.fpd-legal .top img{height:40px;width:61px;object-fit:contain;border-radius:8px;display:block;}
 .fpd-legal .back{display:inline-flex;align-items:center;gap:6px;color:${MUTED};font-size:14.5px;background:none;border:none;cursor:pointer;text-decoration:none;}
 .fpd-legal .back:hover{color:${TEXT};}
 .fpd-legal .tabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:0 20px;max-width:1180px;margin:22px auto 0;}
@@ -210,7 +209,7 @@ export function LegalPage({ doc }: { doc: LegalDoc }) {
     <div className="fpd-legal" ref={rootRef}>
       <style dangerouslySetInnerHTML={{ __html: CSS }}/>
       <header className="top">
-        <Link to="/" aria-label="Final Pass Down home"><img src={fpdFullLogo} alt="Final Pass Down"/></Link>
+        <Link to="/" aria-label="Final Pass Down home"><FpdLogo variant="inline" height={48}/></Link>
         <Link className="back" to="/"><ArrowLeft size={15}/> Back to Final Pass Down</Link>
       </header>
 

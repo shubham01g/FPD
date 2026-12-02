@@ -4,7 +4,7 @@
  * delivery email is the only key. Reads GET /public/message/:token.
  */
 import React, { useEffect, useState } from "react";
-import fpdFullLogo from "../../imports/FPD_full_logo.png";
+import { FpdLogo } from "./FpdLogo";
 import { publicApi, PublicApiError } from "../services/publicApi";
 
 interface Delivered {
@@ -29,7 +29,7 @@ export function LovedOneMessagePage({ token }: { token: string }) {
   return (
     <div style={{ minHeight: "100%", background: "#070A12", color: "#E8EDF5", fontFamily: "var(--font-body)", padding: "32px 16px" }}>
       <div style={{ maxWidth: 680, margin: "0 auto" }}>
-        <img src={fpdFullLogo} alt="Final Pass Down" style={{ height: 48, width: 73, objectFit: "contain", marginBottom: 24 }}/>
+        <FpdLogo width={220} glow style={{ marginBottom: 28 }}/>
         {problem && <p style={{ color: "#A3ADC9", fontSize: 17 }}>{problem}</p>}
         {!problem && !msg && <p style={{ color: "#A3ADC9" }}>Opening your message…</p>}
         {msg && (

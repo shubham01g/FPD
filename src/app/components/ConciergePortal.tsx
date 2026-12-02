@@ -21,7 +21,7 @@ import {
   FileText, Users, Shield, Upload, AlertCircle, ExternalLink, RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
-import fpdFullLogo from "../../imports/FPD_full_logo.png";
+import { FpdLogo } from "./FpdLogo";
 import { type ConciergeEmployee, ROLE_LABELS, ROLE_COLORS } from "../services/conciergeStaff";
 import { TwoFactorSettingsCard } from "./twofa/TwoFactorSettingsCard";
 import { changePassword } from "../services/auth";
@@ -480,8 +480,8 @@ export function ConciergePortal({ employee, onSignOut }: { employee: ConciergeEm
     <div className="flex h-screen overflow-hidden" style={{ fontFamily:"var(--font-body)" }}>
       <aside className="w-56 flex flex-col flex-shrink-0" style={{ background:"#060B16", borderRight:"1px solid rgba(91,167,214,0.12)" }}>
         <div className="px-4 py-4 border-b" style={{ borderColor:"rgba(91,167,214,0.12)" }}>
-          <img src={fpdFullLogo} alt="Final Pass Down" style={{ height:32, width:49, borderRadius:6, objectFit:"contain", display:"block", marginBottom:4 }}/>
-          <div style={{ color:"#34456A", fontSize:9, letterSpacing:"0.12em", ...MONO }}>CONCIERGE PORTAL</div>
+          <FpdLogo width={190} glow style={{ marginBottom:8 }}/>
+          <div style={{ color:"#34456A", fontSize:10.5, letterSpacing:"0.12em", ...MONO }}>CONCIERGE PORTAL</div>
         </div>
         <div className="mx-2 my-2 px-3 py-2.5 rounded-2xl" style={{ background:`${roleColor}15`, border:`1px solid ${roleColor}30` }}>
           <div className="flex items-center gap-2">
