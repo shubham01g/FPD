@@ -8,7 +8,7 @@ import {
   ShieldCheck, ChevronRight, ArrowLeft, X, Menu, Activity, PawPrint, Gem, Zap, ShieldAlert, Calendar, ReceiptText, Umbrella
 } from "lucide-react";
 import fpdSquareLogo from "../../imports/FPD_mark_square.png";
-import fpdFullLogo from "../../imports/FPD_full_logo.png";
+import { FpdLogo } from "./FpdLogo";
 import { VaultClone } from "./VaultClone";
 import { InstallApp } from "./InstallApp";
 import { OfflineBanner } from "./OfflineBanner";
@@ -342,7 +342,7 @@ export function Layout({ currentPage, onNavigate, onBack, onGoAdmin, onSignOut, 
       }}>
         {/* Brand */}
         <div className="flex flex-shrink-0" style={{
-          height: 64, padding: collapsed ? 0 : "0 16px",
+          minHeight: 64, padding: collapsed ? "8px 0" : "14px 16px",
           alignItems: "center",
           justifyContent: collapsed ? "center" : "flex-start",
           borderBottom: `1px solid ${BORDER}`,
@@ -350,7 +350,7 @@ export function Layout({ currentPage, onNavigate, onBack, onGoAdmin, onSignOut, 
           {collapsed ? (
             /* Collapsed rail — whole logo in a square, never cropped/distorted */
             <div style={{
-              width: 42, height: 42, borderRadius: 11, flexShrink: 0,
+              width: 52, height: 52, borderRadius: 12, flexShrink: 0,
               background: "rgba(91,110,225,0.14)", border: `1px solid ${BORDER}`,
               display: "flex", alignItems: "center", justifyContent: "center",
               boxShadow: "0 0 18px rgba(91,110,225,0.35)",
@@ -359,11 +359,8 @@ export function Layout({ currentPage, onNavigate, onBack, onGoAdmin, onSignOut, 
                 style={{ width: "100%", height: "100%", objectFit: "contain", borderRadius: 10 }}/>
             </div>
           ) : (
-            /* Expanded — the full logo lockup (wordmark + tagline baked in) */
-            <div style={{ overflow: "hidden" }}>
-              <img src={fpdFullLogo} alt="Final Pass Down — My Life, My Wishes, My Way"
-                style={{ height: 46, width: 70, flexShrink: 0, objectFit: "contain", display: "block", borderRadius: 8, filter: "drop-shadow(0 0 14px rgba(91,110,225,0.35))" }}/>
-            </div>
+            /* Expanded — the full logo lockup, tagline as readable live text */
+            <FpdLogo width={220} glow/>
           )}
         </div>
 

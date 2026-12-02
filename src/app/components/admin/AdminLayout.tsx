@@ -5,7 +5,7 @@ import {
   Shield, ChevronRight, UserCheck, PanelLeft, PanelLeftClose, CreditCard
 } from "lucide-react";
 import fpdSquareLogo from "../../../imports/FPD_mark_square.png";
-import fpdFullLogo from "../../../imports/FPD_full_logo.png";
+import { FpdLogo } from "../FpdLogo";
 import { AdminAIAgent } from "../AdminAIAgent";
 import { useAuth } from "../../context/AuthContext";
 
@@ -141,13 +141,13 @@ export function AdminLayout({ currentPage, onNavigate, canOpen = () => true, onS
       }}>
         {/* Brand */}
         <div className="flex flex-shrink-0" style={{
-          height: 64, padding: collapsed ? 0 : "0 16px",
+          minHeight: 64, padding: collapsed ? "8px 0" : "14px 16px",
           alignItems: "center", justifyContent: collapsed ? "center" : "flex-start",
           borderBottom: `1px solid ${BORDER}`,
         }}>
           {collapsed ? (
             <div style={{
-              width: 42, height: 42, borderRadius: 11, flexShrink: 0,
+              width: 52, height: 52, borderRadius: 12, flexShrink: 0,
               background: "rgba(91,110,225,0.14)", border: `1px solid ${BORDER}`,
               display: "flex", alignItems: "center", justifyContent: "center",
               boxShadow: "0 0 18px rgba(91,110,225,0.35)",
@@ -155,10 +155,9 @@ export function AdminLayout({ currentPage, onNavigate, canOpen = () => true, onS
               <img src={fpdSquareLogo} alt="Final Pass Down" style={{ width: "100%", height: "100%", objectFit: "contain", borderRadius: 10 }}/>
             </div>
           ) : (
-            <div style={{ overflow: "hidden" }}>
-              <img src={fpdFullLogo} alt="Final Pass Down — My Life, My Wishes, My Way"
-                style={{ height: 42, width: 64, flexShrink: 0, objectFit: "contain", display: "block", borderRadius: 7, filter: "drop-shadow(0 0 14px rgba(91,110,225,0.35))" }}/>
-              <div style={{ fontSize: 11.5, color: FAINT, fontFamily: "var(--font-mono)", letterSpacing: "0.08em", whiteSpace: "nowrap", marginTop: 4, paddingLeft: 2 }}>
+            <div>
+              <FpdLogo width={210} glow/>
+              <div style={{ fontSize: 11.5, color: FAINT, fontFamily: "var(--font-mono)", letterSpacing: "0.08em", whiteSpace: "nowrap", marginTop: 8, paddingLeft: 2 }}>
                 ADMIN PORTAL · RESTRICTED
               </div>
             </div>

@@ -1,6 +1,6 @@
 ﻿import React, { useState } from "react";
 import { Eye, EyeOff, Star, AlertCircle, Shield, Lock } from "lucide-react";
-import fpdFullLogo from "../../imports/FPD_full_logo.png";
+import { FpdLogo } from "./FpdLogo";
 import { supabase } from "../services/supabase";
 import { signOut } from "../services/auth";
 import { getMyConciergeProfile, touchConciergeLogin, type ConciergeEmployee } from "../services/conciergeStaff";
@@ -150,7 +150,7 @@ export function ConciergeLogin({ onLogin, onBackToSite }: ConciergeLoginProps) {
 
         <div className="relative">
           <div className="mb-16">
-            <img src={fpdFullLogo} alt="Final Pass Down — My Life, My Wishes, My Way" style={{ height:64, width:97, flexShrink:0, borderRadius:12, objectFit:"contain", boxShadow:"0 0 20px rgba(91,167,214,0.25)", display:"block", marginBottom:10 }}/>
+            <FpdLogo width={240} glow style={{ marginBottom:14 }}/>
             <div style={{ color:"#34456A", fontSize:11, letterSpacing:"0.15em", ...MONO }}>CONCIERGE STAFF PORTAL</div>
           </div>
 
@@ -194,7 +194,7 @@ export function ConciergeLogin({ onLogin, onBackToSite }: ConciergeLoginProps) {
         <div className="w-full max-w-md">
           {/* Mobile logo */}
           <div className="mb-10 lg:hidden">
-            <img src={fpdFullLogo} alt="Final Pass Down — My Life, My Wishes, My Way" style={{ height:48, width:73, flexShrink:0, borderRadius:9, objectFit:"contain", display:"block", marginBottom:6 }}/>
+            <FpdLogo width={200} style={{ marginBottom:8 }}/>
             <div style={{ ...DISPLAY, color:"#D68FA8", fontSize:15, fontWeight:700, letterSpacing:"0.06em" }}>CONCIERGE PORTAL</div>
           </div>
 

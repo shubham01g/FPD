@@ -12,7 +12,7 @@
  */
 import React, { useEffect, useState } from "react";
 import { AlertCircle, CheckCircle, Eye, EyeOff } from "lucide-react";
-import fpdFullLogo from "../../imports/FPD_full_logo.png";
+import { FpdLogo } from "./FpdLogo";
 import { supabase } from "../services/supabase";
 import { getNativeChallengeState, challengeFactor, verifyChallenge, verifyFactor } from "../services/twoFactor";
 import { TwoFactorChallenge } from "./twofa/TwoFactorChallenge";
@@ -135,7 +135,7 @@ export function ResetPasswordPage({ onDone, onBackToLogin }: { onDone: () => voi
   return (
     <div className="min-h-screen flex items-center justify-center px-6 py-12" style={{ background: "#030710", fontFamily: "var(--font-body)" }}>
       <div className="w-full max-w-md">
-        <img src={fpdFullLogo} alt="Final Pass Down" style={{ height: 48, width: 73, objectFit: "contain", borderRadius: 9, marginBottom: 24 }}/>
+        <FpdLogo width={220} glow style={{ marginBottom: 28 }}/>
 
         {stage.kind === "checking" && <p style={{ color: "#6B7FA8", fontSize: 17.5 }}>Checking your reset link…</p>}
 

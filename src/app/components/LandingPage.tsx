@@ -16,7 +16,7 @@ import {
   BarChart3, Layers, ShieldAlert, BookOpen, Download, Share, SquarePlus,
   MessageSquare, Send, Info, LifeBuoy, Wrench, Briefcase, ShieldCheck,
 } from "lucide-react";
-import fpdFullLogo from "../../imports/FPD_full_logo.png";
+import { FpdLogo } from "./FpdLogo";
 import { usePwaInstall } from "../hooks/usePwaInstall";
 import { FPD_EMAIL, FPD_EMAIL_DIRECTORY } from "../utils/fpdEmails";
 
@@ -187,7 +187,7 @@ function TopNav({ onStart, onSignIn, page, onNavigate }: { onStart: () => void; 
           the menu and the row falls back to a spacer + small gaps. */}
       <div className="max-w-[1440px] mx-auto flex items-center gap-1 xl:gap-0 xl:justify-between px-6 py-3.5">
         <button onClick={() => go("home")} className="flex items-center flex-shrink-0">
-          <img src={fpdFullLogo} alt="Final Pass Down — My Life, My Wishes, My Way" style={{ height: 40, width: 61, flexShrink: 0, borderRadius: 7, objectFit: "contain" }} />
+          <FpdLogo variant="inline" height={52} />
         </button>
         {NAV_LINKS.map(([l, id]) => (
           <button key={l} onClick={() => go(id)} className={`fpd-shine hidden xl:block ${NAV_ITEM} ${page === id ? "fpd-underline-on" : ""}`}
@@ -1487,7 +1487,7 @@ function Footer({ onStart, onNavigate, onAdminLogin, onPartnerPortal, onConcierg
         <div className="grid md:grid-cols-2 lg:grid-cols-7 gap-10 mb-12">
           <div className="lg:col-span-2">
             <div className="flex items-center mb-4">
-              <img src={fpdFullLogo} alt="Final Pass Down — My Life, My Wishes, My Way" style={{ height: 52, width: 79, flexShrink: 0, borderRadius: 10, objectFit: "contain" }} />
+              <FpdLogo width={220} glow />
             </div>
             <p style={{ color: MUTED, fontSize: 16, lineHeight: 1.7, maxWidth: 300, marginBottom: 12 }}>
               The secure digital vault for everything that matters — prepared by you, passed down to those you love.

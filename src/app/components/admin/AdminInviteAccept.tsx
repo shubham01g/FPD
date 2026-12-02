@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Crown, Eye, EyeOff, Lock, AlertTriangle, CheckCircle, Loader2 } from "lucide-react";
-import fpdFullLogo from "../../../imports/FPD_full_logo.png";
+import { FpdLogo } from "../FpdLogo";
 import { publicApi } from "../../services/publicApi";
 import { useAdminFetch } from "../../hooks/useAdminFetch";
 import { ROLE_PRESETS, type AdminRole } from "./AdminRoles";
@@ -20,7 +20,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     <div style={{ minHeight: "100vh", background: "#070A12", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
       <div style={{ width: "100%", maxWidth: 440 }}>
         <div style={{ display: "flex", justifyContent: "center", marginBottom: 20 }}>
-          <img src={fpdFullLogo} alt="Final Pass Down" style={{ height: 54, objectFit: "contain", borderRadius: 8 }}/>
+          <FpdLogo width={220} glow/>
         </div>
         <div style={{ background: "#101728", borderRadius: 20, padding: "30px 28px", border: "1px solid rgba(91,110,225,0.18)" }}>
           {children}
