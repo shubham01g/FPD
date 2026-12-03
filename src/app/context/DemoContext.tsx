@@ -115,6 +115,8 @@ export interface UserProfile {
   /* Demographics (migration 020) — feed the admin Analytics tab. Blank for
      any account that hasn't filled them in; editable in Account Settings. */
   gender: string; birthdate: string; country: string; referralSource: string;
+  /* Optional (migration 20261203140001): Analytics › Top States / Cities / Relationship. */
+  state: string; city: string; relationshipStatus: string;
 }
 
 /* Fallback only; the real allowances are read from subscription_plans. */
@@ -126,6 +128,7 @@ const EMPTY_USER: UserProfile = {
   name: "", email: "", phone: "", plan: "foundation", storageUsed: 0, storageLimit: 50, avatar: "", photoUrl: "",
   deceasedAt: null, suspended: false, planStatus: "active",
   gender: "", birthdate: "", country: "", referralSource: "",
+  state: "", city: "", relationshipStatus: "",
 };
 
 const EMPTY_FUNERAL_PLAN: FuneralPlan = {
@@ -405,6 +408,7 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
           planStatus: userRes.data.plan_status,
           gender: userRes.data.gender ?? "", birthdate: userRes.data.birthdate ?? "",
           country: userRes.data.country ?? "", referralSource: userRes.data.referral_source ?? "",
+          state: userRes.data.state ?? "", city: userRes.data.city ?? "", relationshipStatus: userRes.data.relationship_status ?? "",
         });
       }
       setDocs((docsRes.data ?? []).map(rowToDoc));
@@ -455,6 +459,9 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
     if (data.birthdate !== undefined) row.birthdate = data.birthdate || null;
     if (data.country !== undefined) row.country = data.country || null;
     if (data.referralSource !== undefined) row.referral_source = data.referralSource || null;
+    if (data.state !== undefined) row.state = data.state.trim().slice(0, 80) || null;
+    if (data.city !== undefined) row.city = data.city.trim().slice(0, 120) || null;
+    if (data.relationshipStatus !== undefined) row.relationship_status = (data.relationshipStatus as DBUser["relationship_status"]) || null;
     if (data.photoUrl !== undefined) row.avatar_url = data.photoUrl || null;
     const { error } = await db.updateUser(uid, row);
     if (error) { toast.error("Could not save profile", { id: tid }); return; }

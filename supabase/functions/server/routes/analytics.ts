@@ -1,11 +1,12 @@
 // Backs the Command Center overview/analytics tabs in MasterAdmin.tsx.
 // Only computes metrics the schema actually supports (users, plans, payments,
 // storage_usage; gender/birthdate/country/device_type/referral_source on
-// public.users since migration 020; DAU/MAU/session-length/feature-adoption
-// from public.app_events since migration 021). Geography (state/city) and
-// satisfaction (NPS) still have no backing column or table anywhere, so
-// those panels remain "NotCollected" in MasterAdmin.tsx — NPS needs an
-// actual survey feature built from scratch, not covered here.
+// public.users since migration 020; state/city/relationship_status since
+// 20261203140001; DAU/MAU/session-length/feature-adoption from
+// public.app_events since migration 021). Every list is read to the end
+// (lib/fetchAll.ts): PostgREST stops at 1,000 rows, which used to cap totals.
+// Satisfaction (NPS) and support tickets have no table, so those panels stay
+// "NotCollected" in MasterAdmin.tsx.
 import { Hono } from "npm:hono";
 import { fetchAll } from "../lib/fetchAll.ts";
 import { adminClient } from "../lib/supabaseAdmin.ts";
@@ -26,7 +27,9 @@ analytics.get("/overview", async (c) => {
     { data: products, error: productsErr },
   ] = await Promise.all([
     db.from("users").select("id", { count: "exact", head: true }),
-    db.from("users").select("plan, plan_status"),
+    fetchAll<{ plan: string; plan_status: string }>((from, to) =>
+      db.from("users").select("id, plan, plan_status").order("id").range(from, to))
+      .then((data) => ({ data, error: null }), (e: Error) => ({ data: null, error: { message: e.message } })),
     db.from("subscription_plans").select("id, price_monthly, price_annual"),
     // Every succeeded payment in the current Stripe mode (test payments made
     // while setting up must not show as revenue), read in pages.
@@ -75,8 +78,15 @@ analytics.get("/overview", async (c) => {
     totalRevenue += Number(p.amount_usd);
   }
 
+  // Month-over-month growth: accounts now vs accounts that existed when this
+  // month began.
+  const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
+  const { count: atMonthStart } = await db.from("users").select("id", { count: "exact", head: true }).lt("created_at", monthStart.toISOString());
+  const userGrowthPct = atMonthStart ? Math.round((((totalUsers ?? 0) - atMonthStart) / atMonthStart) * 1000) / 10 : null;
+
   return c.json({
     totalUsers,
+    userGrowthPct,
     usersByPlan,
     mrr: Math.round(mrr * 100) / 100,
     totalRevenue: Math.round(totalRevenue * 100) / 100,
@@ -123,7 +133,10 @@ analytics.get("/revenue-trend", async (c) => {
       db.from("payments").select("amount_usd, type, status, created_at").eq("status", "succeeded").eq("livemode", isLivemode())
         .gte("created_at", since).order("created_at").order("id").range(from, to))
       .then((data) => ({ data, error: null }), (e: Error) => ({ data: null, error: { message: e.message } })),
-    db.from("payouts").select("amount, payout_type, status, processed_at").eq("status", "paid").gte("processed_at", since),
+    fetchAll<{ amount: number; payout_type: string; status: string; processed_at: string | null }>((from, to) =>
+      db.from("payouts").select("id, amount, payout_type, status, processed_at").eq("status", "paid").gte("processed_at", since)
+        .order("processed_at").order("id").range(from, to))
+      .then((data) => ({ data, error: null }), (e: Error) => ({ data: null, error: { message: e.message } })),
   ]);
 
   if (paymentsErr) return c.json({ error: paymentsErr.message }, 500);
@@ -162,7 +175,10 @@ analytics.get("/storage", async (c) => {
 
   const [{ data: plans, error: plansErr }, { data: usage, error: usageErr }, { data: setting }] = await Promise.all([
     db.from("subscription_plans").select("id, name, storage_gb"),
-    db.from("storage_usage").select("user_id, used_bytes, overage_bytes, plan_limit_gb, billing_period, users(plan)").eq("billing_period", period),
+    fetchAll<Record<string, unknown>>((from, to) =>
+      db.from("storage_usage").select("user_id, used_bytes, overage_bytes, plan_limit_gb, billing_period, users(plan)").eq("billing_period", period)
+        .order("user_id").range(from, to))
+      .then((data) => ({ data, error: null }), (e: Error) => ({ data: null, error: { message: e.message } })),
     db.from("admin_settings").select("value").eq("key", "overage_rate_per_gb").maybeSingle(),
   ]);
 
@@ -198,6 +214,11 @@ analytics.get("/storage", async (c) => {
   return c.json({
     perPlan,
     totals: {
+      // Bytes too: whole GB showed "0 GB" while the platform is small.
+      totalStorageBytes: totalBytes,
+      totalOverageBytes,
+      usersWithOverage: rows.filter((r) => Number(r.overage_bytes) > 0).length,
+      usersMeasured: userCount,
       totalStorageGb: Math.round(totalBytes / GB),
       totalOverageGb: Math.round(totalOverageBytes / GB),
       avgPerUserGb: userCount ? Math.round((totalBytes / userCount / GB) * 10) / 10 : 0,
@@ -214,23 +235,48 @@ analytics.get("/storage", async (c) => {
 analytics.get("/demographics", async (c) => {
   const db = adminClient();
 
-  const { data: rows, error } = await db
-    .from("users")
-    .select("gender, birthdate, country, device_type, referral_source");
+  type DemoRow = { gender: string | null; birthdate: string | null; country: string | null; device_type: string | null;
+    referral_source: string | null; state: string | null; city: string | null; relationship_status: string | null; plan: string | null };
+  let rows: DemoRow[];
+  try {
+    rows = await fetchAll<DemoRow>((from, to) => db.from("users")
+      .select("id, gender, birthdate, country, device_type, referral_source, state, city, relationship_status, plan")
+      .eq("is_admin", false).order("id").range(from, to));
+  } catch (err) {
+    return c.json({ error: (err as Error).message }, 500);
+  }
 
-  if (error) return c.json({ error: error.message }, 500);
-
-  const count = (field: "gender" | "country" | "device_type" | "referral_source") => {
+  type Field = "gender" | "country" | "device_type" | "referral_source" | "relationship_status";
+  const count = (field: Field) => {
     const out: Record<string, number> = {};
-    for (const r of rows ?? []) {
+    for (const r of rows) {
       const v = r[field];
       if (!v) continue;
       out[v] = (out[v] ?? 0) + 1;
     }
     return out;
   };
+  // Free text: grouped case- and space-insensitively, shown with the most
+  // common spelling. Top 10.
+  const top = (pick: (r: DemoRow) => string | null, limit = 10) => {
+    const groups = new Map<string, { label: string; n: number; spellings: Map<string, number> }>();
+    let reported = 0;
+    for (const r of rows) {
+      const raw = pick(r)?.trim().replace(/\s+/g, " ");
+      if (!raw) continue;
+      reported++;
+      const key = raw.toLowerCase();
+      const g = groups.get(key) ?? { label: raw, n: 0, spellings: new Map() };
+      g.n++; g.spellings.set(raw, (g.spellings.get(raw) ?? 0) + 1);
+      groups.set(key, g);
+    }
+    const list = [...groups.values()].map((g) => ({
+      label: [...g.spellings.entries()].sort((x, y) => y[1] - x[1])[0][0], count: g.n,
+    })).sort((x, y) => y.count - x.count).slice(0, limit);
+    return { top: list, reported };
+  };
 
-  const AGE_BUCKETS = ["18-24", "25-34", "35-44", "45-54", "55-64", "65+"] as const;
+  const AGE_BUCKETS = ["18-24", "25-34", "35-44", "45-54", "55-64", "65-74", "75+"] as const;
   function ageBucket(birthdate: string): typeof AGE_BUCKETS[number] | null {
     const dob = new Date(birthdate);
     if (Number.isNaN(dob.getTime())) return null;
@@ -244,28 +290,54 @@ analytics.get("/demographics", async (c) => {
     if (age <= 44) return "35-44";
     if (age <= 54) return "45-54";
     if (age <= 64) return "55-64";
-    return "65+";
+    if (age <= 74) return "65-74";
+    return "75+";
+  }
+  function ageOf(birthdate: string): number | null {
+    const dob = new Date(birthdate);
+    if (Number.isNaN(dob.getTime())) return null;
+    const now = new Date();
+    let age = now.getFullYear() - dob.getFullYear();
+    if (now.getMonth() < dob.getMonth() || (now.getMonth() === dob.getMonth() && now.getDate() < dob.getDate())) age--;
+    return age >= 18 && age < 120 ? age : null;
   }
 
   const ageDistribution: Record<string, number> = {};
-  let ageReported = 0;
-  for (const r of rows ?? []) {
+  // Most common plan in each age group (the Figma age table's "Avg Plan").
+  const planByAge: Record<string, Record<string, number>> = {};
+  const ages: number[] = [];
+  for (const r of rows) {
     if (!r.birthdate) continue;
     const bucket = ageBucket(r.birthdate);
-    if (!bucket) continue;
+    const age = ageOf(r.birthdate);
+    if (!bucket || age === null) continue;
     ageDistribution[bucket] = (ageDistribution[bucket] ?? 0) + 1;
-    ageReported++;
+    ages.push(age);
+    if (r.plan) { planByAge[bucket] ??= {}; planByAge[bucket][r.plan] = (planByAge[bucket][r.plan] ?? 0) + 1; }
   }
+  ages.sort((x, y) => x - y);
+  const medianAge = ages.length
+    ? (ages.length % 2 ? ages[(ages.length - 1) / 2] : Math.round(((ages[ages.length / 2 - 1] + ages[ages.length / 2]) / 2) * 10) / 10)
+    : null;
+  const topPlanByAge = Object.fromEntries(Object.entries(planByAge).map(([b, plans]) =>
+    [b, Object.entries(plans).sort((x, y) => y[1] - x[1])[0][0]]));
 
-  const totalUsers = (rows ?? []).length;
+  const totalUsers = rows.length;
+  // US accounts: the country field stores "United States" (Account Settings),
+  // older rows may hold a code.
+  const isUS = (country: string | null) => !!country && /^(united states|us|usa|u\.s\.a?\.?)$/i.test(country.trim());
 
   return c.json({
     totalUsers,
-    gender: { counts: count("gender"), reported: (rows ?? []).filter((r) => r.gender).length },
-    age: { counts: ageDistribution, reported: ageReported },
-    country: { counts: count("country"), reported: (rows ?? []).filter((r) => r.country).length },
-    device: { counts: count("device_type"), reported: (rows ?? []).filter((r) => r.device_type).length },
-    referralSource: { counts: count("referral_source"), reported: (rows ?? []).filter((r) => r.referral_source).length },
+    gender: { counts: count("gender"), reported: rows.filter((r) => r.gender).length },
+    age: { counts: ageDistribution, reported: ages.length, median: medianAge, topPlan: topPlanByAge },
+    country: { counts: count("country"), reported: rows.filter((r) => r.country).length },
+    usShare: { us: rows.filter((r) => isUS(r.country)).length, reported: rows.filter((r) => r.country).length },
+    device: { counts: count("device_type"), reported: rows.filter((r) => r.device_type).length },
+    referralSource: { counts: count("referral_source"), reported: rows.filter((r) => r.referral_source).length },
+    relationship: { counts: count("relationship_status"), reported: rows.filter((r) => r.relationship_status).length },
+    states: top((r) => r.state),
+    cities: top((r) => r.city ? (r.state ? `${r.city.trim()}, ${r.state.trim()}` : r.city) : null),
   });
 });
 
@@ -321,14 +393,151 @@ analytics.get("/engagement", async (c) => {
     featureAdoption[path] = totalUsers ? Math.round((users.size / totalUsers) * 1000) / 10 : 0;
   }
 
+  // Average daily / monthly active members for the last six months (SQL,
+  // migration 20261203140001), for the Monthly Engagement bars.
+  const { data: monthly, error: monthlyErr } = await db.rpc("admin_engagement_monthly", { p_months: 6 });
+  if (monthlyErr) return c.json({ error: monthlyErr.message }, 500);
+
   return c.json({
     totalUsers,
+    monthly: ((monthly ?? []) as { month: string; avg_dau: number | string; mau: number | string }[])
+      .map((m) => ({ month: m.month, avgDau: Number(m.avg_dau), mau: Number(m.mau) })),
     dau: dau.size,
     mau: mau.size,
     avgSessionSeconds,
     sessionCount: sessions.size,
     featureAdoption,
   });
+});
+
+// GET /admin/analytics/health — the Figma panels that need subscription
+// history and per-member counts: churn, growth vs churn, retention, vault
+// completion and the Platform Health tiles. Paid plan subscriptions only
+// (no comps, no test-mode rows) for churn, retention, ARPU and LTV.
+analytics.get("/health", async (c) => {
+  const db = adminClient();
+  type Sub = { id: string; plan_id: string | null; interval: string | null; status: string; created_at: string; canceled_at: string | null; ended_at: string | null };
+  const count = async (q: PromiseLike<{ count: number | null; error: { message: string } | null }>) => {
+    const { count: n, error } = await q;
+    if (error) throw new Error(error.message);
+    return n ?? 0;
+  };
+  try {
+    const now = new Date();
+    const monthStarts: Date[] = [];
+    for (let i = 5; i >= 0; i--) monthStarts.push(new Date(now.getFullYear(), now.getMonth() - i, 1));
+
+    const [subs, plans, completion, members, feesPaid, wgClients, verifiedContacts, vaultDocs, twoFactor, signupsByMonth, usage] = await Promise.all([
+      fetchAll<Sub>((from, to) => db.from("subscriptions")
+        .select("id, plan_id, interval, status, created_at, canceled_at, ended_at")
+        .eq("product_line", "plan").eq("livemode", isLivemode()).not("id", "like", "comp_%")
+        .order("created_at").order("id").range(from, to)),
+      db.from("subscription_plans").select("id, price_monthly, price_annual").then(({ data, error }) => { if (error) throw new Error(error.message); return data ?? []; }),
+      db.rpc("admin_vault_completion").then(({ data, error }) => { if (error) throw new Error(error.message); return (data ?? []) as { filled: number; members: number | string }[]; }),
+      count(db.from("users").select("id", { count: "exact", head: true }).eq("is_admin", false)),
+      count(db.from("legacy_continuation_fees").select("id", { count: "exact", head: true }).eq("status", "paid")),
+      count(db.from("wg_clients").select("id", { count: "exact", head: true }).in("status", ["intake", "active"])),
+      count(db.from("contacts").select("id", { count: "exact", head: true }).not("id_verified_at", "is", null)),
+      count(db.from("vault_documents").select("id", { count: "exact", head: true })),
+      count(db.from("account_2fa_settings").select("user_id", { count: "exact", head: true }).eq("enabled", true)),
+      Promise.all(monthStarts.map((start, i) => {
+        const end = i < monthStarts.length - 1 ? monthStarts[i + 1] : new Date(now.getFullYear(), now.getMonth() + 1, 1);
+        return count(db.from("users").select("id", { count: "exact", head: true })
+          .gte("created_at", start.toISOString()).lt("created_at", end.toISOString()));
+      })),
+      fetchAll<{ overage_bytes: number }>((from, to) => db.from("storage_usage").select("user_id, overage_bytes")
+        .eq("billing_period", now.toISOString().slice(0, 7)).order("user_id").range(from, to)),
+    ]);
+
+    const t = (iso: string | null) => (iso ? Date.parse(iso) : NaN);
+    // When a subscription stopped: ended_at, or canceled_at once it is canceled.
+    const endOf = (s: Sub) => (s.ended_at ? t(s.ended_at) : s.status === "canceled" && s.canceled_at ? t(s.canceled_at) : NaN);
+    const live = (s: Sub, at: number) => t(s.created_at) <= at && !(endOf(s) <= at);
+
+    // Monthly churn: of the paid plans live 30 days ago, the share that ended since.
+    const windowStart = now.getTime() - 30 * 86_400_000;
+    const atStart = subs.filter((s) => live(s, windowStart));
+    const churned = atStart.filter((s) => endOf(s) > windowStart && endOf(s) <= now.getTime()).length;
+    const monthlyChurn = atStart.length ? churned / atStart.length : null;
+    const annualChurn = monthlyChurn === null ? null : 1 - Math.pow(1 - monthlyChurn, 12);
+
+    // Growth vs churn, by calendar month.
+    const months = monthStarts.map((start, i) => {
+      const end = i < monthStarts.length - 1 ? monthStarts[i + 1].getTime() : now.getTime() + 1;
+      return {
+        month: start.toISOString().slice(0, 7),
+        signups: signupsByMonth[i],
+        cancellations: subs.filter((s) => endOf(s) >= start.getTime() && endOf(s) < end).length,
+      };
+    });
+
+    // Retention: of the paid plans started at least k months ago, the share still live k months in.
+    const retention = [1, 2, 3, 6, 12].map((k) => {
+      const eligible = subs.filter((s) => {
+        const start = new Date(s.created_at); start.setMonth(start.getMonth() + k);
+        return start.getTime() <= now.getTime();
+      });
+      const kept = eligible.filter((s) => {
+        const mark = new Date(s.created_at); mark.setMonth(mark.getMonth() + k);
+        return !(endOf(s) <= mark.getTime());
+      }).length;
+      return { months: k, eligible: eligible.length, retained: kept, rate: eligible.length ? kept / eligible.length : null };
+    });
+
+    // ARPU from what live paid plans are worth a month; LTV = ARPU ÷ monthly churn.
+    const planById = new Map(plans.map((p) => [p.id, p]));
+    const paying = subs.filter((s) => ["active", "past_due"].includes(s.status));
+    const mrr = paying.reduce((sum, s) => {
+      const p = s.plan_id ? planById.get(s.plan_id) : undefined;
+      return sum + (p ? (s.interval === "year" ? Number(p.price_annual) / 12 : Number(p.price_monthly)) : 0);
+    }, 0);
+    const arpu = paying.length ? mrr / paying.length : null;
+    const ltv = arpu !== null && monthlyChurn ? arpu / monthlyChurn : null;
+
+    // Vault completion: ten core areas → score buckets.
+    const DOMAINS = 10;
+    const buckets = [
+      { label: "0–20%", min: 0, max: 20 }, { label: "21–40%", min: 21, max: 40 }, { label: "41–60%", min: 41, max: 60 },
+      { label: "61–80%", min: 61, max: 80 }, { label: "81–100%", min: 81, max: 100 },
+    ].map((b) => ({ ...b, members: 0 }));
+    let scored = 0; let complete = 0; let started = 0;
+    for (const row of completion) {
+      const n = Number(row.members);
+      const pct = Math.round((row.filled / DOMAINS) * 100);
+      scored += n;
+      if (row.filled === DOMAINS) complete += n;
+      if (row.filled >= 1 && pct <= 20) started += n;
+      const b = buckets.find((x) => pct >= x.min && pct <= x.max);
+      if (b) b.members += n;
+    }
+
+    const round = (x: number | null, d = 1) => (x === null ? null : Math.round(x * 10 ** d) / 10 ** d);
+    return c.json({
+      churn: { monthlyPct: round(monthlyChurn === null ? null : monthlyChurn * 100), annualPct: round(annualChurn === null ? null : annualChurn * 100), liveAtStart: atStart.length, churned },
+      growth: months,
+      retention: retention.map((r) => ({ ...r, ratePct: round(r.rate === null ? null : r.rate * 100) })),
+      vaultCompletion: {
+        domains: DOMAINS, members: scored,
+        buckets: buckets.map(({ label, members: m }) => ({ label, members: m })),
+        completePct: scored ? round((complete / scored) * 100) : null,
+        justStartedPct: scored ? round((started / scored) * 100) : null,
+      },
+      tiles: {
+        members,
+        payingSubscribers: paying.length,
+        arpu: round(arpu, 2),
+        ltv: round(ltv, 2),
+        continuationFeePct: members ? round((feesPaid / members) * 100) : null,
+        whiteGloveClients: wgClients,
+        verifiedIdContacts: verifiedContacts,
+        avgVaultDocs: members ? round(vaultDocs / members) : null,
+        storageOveragePct: usage.length ? round((usage.filter((u) => Number(u.overage_bytes) > 0).length / usage.length) * 100) : null,
+        twoFactorPct: members ? round((twoFactor / members) * 100) : null,
+      },
+    });
+  } catch (err) {
+    return c.json({ error: (err as Error).message }, 500);
+  }
 });
 
 export default analytics;

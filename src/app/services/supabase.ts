@@ -102,6 +102,10 @@ export interface DBUser {
   country?: string | null;
   device_type?: "mobile"|"tablet"|"desktop" | null;
   referral_source?: string | null;
+  /* Optional, migration 20261203140001 (admin Analytics geography / relationship). */
+  state?: string | null;
+  city?: string | null;
+  relationship_status?: "married_partnered"|"single"|"divorced_separated"|"widowed"|"prefer_not_to_say" | null;
 }
 
 export interface DBDocument {

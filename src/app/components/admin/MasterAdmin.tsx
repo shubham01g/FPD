@@ -100,6 +100,13 @@ function prettyPageLabel(pageId: string): string {
   return pageId.split("-").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 }
 
+function formatBytesShort(n: number): string {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let v = n; let i = 0;
+  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+  return `${i === 0 ? v : Math.round(v * 10) / 10} ${units[i]}`;
+}
+
 function formatDuration(totalSeconds: number): string {
   if (totalSeconds < 60) return `${totalSeconds}s`;
   const mins = Math.floor(totalSeconds / 60);
@@ -208,6 +215,54 @@ function VertBar({ label, pct, color, topLabel }: { label:string; pct:number; co
     </div>
   );
 }
+
+/* One proportional strip under a breakdown (the Figma "stacked strip"). */
+function StackedStrip({ counts, colors, labelMap }: { counts: Record<string, number>; colors: string[]; labelMap?: Record<string, string> }) {
+  const entries = Object.entries(counts).filter(([, n]) => n > 0).sort((x, y) => y[1] - x[1]);
+  const sum = entries.reduce((s, [, n]) => s + n, 0);
+  if (!sum) return null;
+  return (
+    <div className="flex gap-0.5 h-3 rounded-full overflow-hidden mt-4" role="img"
+      aria-label={entries.map(([k, n]) => `${labelMap?.[k] ?? k} ${Math.round((n / sum) * 100)}%`).join(", ")}>
+      {entries.map(([k, n], i) => (
+        <div key={k} style={{ flex:n, background:colors[i % colors.length] }} title={`${labelMap?.[k] ?? k} · ${n}`}/>
+      ))}
+    </div>
+  );
+}
+
+/* A top-10 list (states, cities): ranked bars, or a numbered list. */
+function RankedBars({ rows, reported, total, color, list, what, howEmpty }: {
+  rows: { label: string; count: number }[]; reported: number; total: number; color: string; list?: boolean; what: string; howEmpty: string;
+}) {
+  if (reported === 0) return <NotCollected what={what} how={howEmpty}/>;
+  const max = Math.max(1, ...rows.map(r => r.count));
+  return (
+    <>
+      <div className={list ? "space-y-2" : "space-y-3"}>
+        {rows.map((r, i) => list ? (
+          <div key={r.label} className="flex items-center gap-3">
+            <span style={{ color:"#6B7FA8", fontSize:13, fontFamily:"var(--font-mono)", width:20 }}>{i + 1}</span>
+            <span style={{ color:"#E8EDF5", fontSize:15, flex:1, minWidth:0, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{r.label}</span>
+            <span style={{ color, fontSize:14, fontFamily:"var(--font-mono)", fontWeight:700 }}>{r.count}</span>
+          </div>
+        ) : (
+          <HorizBar key={r.label} label={`${i + 1}. ${r.label}`} pct={(r.count / max) * 100}
+            value={`${Math.round((r.count / reported) * 1000) / 10}% · ${r.count}`} color={color}/>
+        ))}
+      </div>
+      <div style={{ color:"#6B7FA8", fontSize:13, marginTop:12 }}>{reported} of {total} accounts reported</div>
+    </>
+  );
+}
+
+const RELATIONSHIP_LABELS: Record<string, string> = {
+  married_partnered:"Married / Partnered", single:"Single", divorced_separated:"Divorced / Separated",
+  widowed:"Widowed", prefer_not_to_say:"Prefer not to say",
+};
+const REFERRAL_LABELS: Record<string, string> = {
+  search:"Search engine", social:"Social media", friend:"Friend or family", advisor:"Financial / legal advisor", ad:"Online ad", other:"Other",
+};
 
 const WAIVE_REASONS = [
   { id:"white_glove",  label:"White Glove Service client" },
@@ -480,9 +535,10 @@ interface TopMetric {
  * previous month to compare against — a metric with no prior period shows its
  * current value and no delta rather than an invented percentage. */
 function buildTopMetrics(
-  overview: { totalUsers: number; mrr: number } | null,
+  overview: { totalUsers: number; mrr: number; userGrowthPct?: number | null } | null,
   trend: { month: string; mrr: number; overage: number; affiliates: number }[],
   avgStorageGb: number | null,
+  churn: { monthlyPct: number | null; churned: number; liveAtStart: number } | null,
 ): TopMetric[] {
   const cur = trend[trend.length - 1];
   const prev = trend[trend.length - 2];
@@ -494,8 +550,9 @@ function buildTopMetrics(
 
   return [
     { label:"Total Users", value: overview ? overview.totalUsers.toLocaleString() : "—",
+      change: overview?.userGrowthPct ?? undefined,
       color:"#6E90C9", tone:"accent", icon:<Users size={16}/>,
-      note:"No signup history — growth % not available" },
+      note:"Change since the start of this month" },
     { label:"Monthly Recurring Revenue", value: overview ? money(overview.mrr) : "—",
       color:"#D99A6B", tone:"warn", icon:<DollarSign size={16}/>,
       note:"Paid card subscriptions · yearly ÷ 12 · comps excluded" },
@@ -508,8 +565,8 @@ function buildTopMetrics(
     { label:"Avg Storage/User", value: avgStorageGb != null ? `${avgStorageGb} GB` : "—",
       color:"#6E90C9", tone:"sky", icon:<HardDrive size={16}/>,
       note:"Current billing period" },
-    { label:"Churn Rate", value:"—", color:"#FC8181", lowerBetter:true, tone:"critical", icon:<TrendingDown size={16}/>,
-      note:"Not tracked — plan_status has no history" },
+    { label:"Churn Rate", value: churn?.monthlyPct != null ? `${churn.monthlyPct}%` : "—", color:"#FC8181", lowerBetter:true, tone:"critical", icon:<TrendingDown size={16}/>,
+      note: churn ? (churn.liveAtStart ? `Paid plans ended in the last 30 days (${churn.churned} of ${churn.liveAtStart})` : "No paid plans 30 days ago to measure against") : "Last 30 days, paid plans" },
   ];
 }
 
@@ -1017,7 +1074,7 @@ export function MasterAdmin({ onNavigate }: { onNavigate?: (page: AdminPageId) =
     ADMIN_LIVE_POLL_MS,
   );
   const { data: overviewData } = useAdminFetch(
-    () => adminApi.get<{ totalUsers: number; usersByPlan: Record<string, number>; mrr: number; totalRevenue: number; revenueByType: Record<string, number> }>("/analytics/overview"),
+    () => adminApi.get<{ totalUsers: number; userGrowthPct: number | null; usersByPlan: Record<string, number>; mrr: number; totalRevenue: number; revenueByType: Record<string, number> }>("/analytics/overview"),
     [],
     ADMIN_LIVE_POLL_MS,
   );
@@ -1036,7 +1093,7 @@ export function MasterAdmin({ onNavigate }: { onNavigate?: (page: AdminPageId) =
   const auditPages = Math.max(1, Math.ceil((auditData?.total ?? 0) / AUDIT_PAGE));
   const auditActions = useAuditDelete(refetchAudit, auditData?.total ?? 0);
   const { data: storageData } = useAdminFetch(
-    () => adminApi.get<{ perPlan: { plan: string; planName: string; avgUsedGb: number; limitGb: number }[]; totals: { totalStorageGb: number; totalOverageGb: number; avgPerUserGb: number; overageRatePerGb: number | null } }>("/analytics/storage"),
+    () => adminApi.get<{ perPlan: { plan: string; planName: string; avgUsedGb: number; limitGb: number }[]; totals: { totalStorageBytes?: number; totalOverageBytes?: number; totalStorageGb: number; totalOverageGb: number; avgPerUserGb: number; overageRatePerGb: number | null } }>("/analytics/storage"),
     [],
     ADMIN_LIVE_POLL_MS,
   );
@@ -1044,10 +1101,14 @@ export function MasterAdmin({ onNavigate }: { onNavigate?: (page: AdminPageId) =
     () => adminApi.get<{
       totalUsers: number;
       gender: { counts: Record<string, number>; reported: number };
-      age: { counts: Record<string, number>; reported: number };
+      age: { counts: Record<string, number>; reported: number; median: number | null; topPlan: Record<string, string> };
       country: { counts: Record<string, number>; reported: number };
+      usShare: { us: number; reported: number };
       device: { counts: Record<string, number>; reported: number };
       referralSource: { counts: Record<string, number>; reported: number };
+      relationship: { counts: Record<string, number>; reported: number };
+      states: { top: { label: string; count: number }[]; reported: number };
+      cities: { top: { label: string; count: number }[]; reported: number };
     }>("/analytics/demographics"),
     [],
     ADMIN_LIVE_POLL_MS,
@@ -1057,7 +1118,21 @@ export function MasterAdmin({ onNavigate }: { onNavigate?: (page: AdminPageId) =
       totalUsers: number; dau: number; mau: number;
       avgSessionSeconds: number; sessionCount: number;
       featureAdoption: Record<string, number>;
+      monthly: { month: string; avgDau: number; mau: number }[];
     }>("/analytics/engagement"),
+    [],
+    ADMIN_LIVE_POLL_MS,
+  );
+  // Churn, growth vs churn, retention, vault completion, health tiles.
+  const { data: healthData, error: healthError } = useAdminFetch(
+    () => adminApi.get<{
+      churn: { monthlyPct: number | null; annualPct: number | null; liveAtStart: number; churned: number };
+      growth: { month: string; signups: number; cancellations: number }[];
+      retention: { months: number; eligible: number; retained: number; ratePct: number | null }[];
+      vaultCompletion: { domains: number; members: number; buckets: { label: string; members: number }[]; completePct: number | null; justStartedPct: number | null };
+      tiles: { members: number; payingSubscribers: number; arpu: number | null; ltv: number | null; continuationFeePct: number | null;
+        whiteGloveClients: number; verifiedIdContacts: number; avgVaultDocs: number | null; storageOveragePct: number | null; twoFactorPct: number | null };
+    }>("/analytics/health"),
     [],
     ADMIN_LIVE_POLL_MS,
   );
@@ -1066,6 +1141,7 @@ export function MasterAdmin({ onNavigate }: { onNavigate?: (page: AdminPageId) =
     overviewData,
     revenueTrendData?.trend ?? [],
     storageData?.totals.avgPerUserGb ?? null,
+    healthData?.churn ?? null,
   );
 
   const allTabs: { id: AdminTab; label: string; icon: React.ReactNode }[] = [
@@ -1188,131 +1264,162 @@ export function MasterAdmin({ onNavigate }: { onNavigate?: (page: AdminPageId) =
       </div>
 
       {/* ══════════════════════════════════════════════
-          ANALYTICS TAB
-          Only three things on this screen have a column behind them:
-          headcount, plan mix and storage. Everything the original design
-          charted — gender, age, geography, device, acquisition, engagement,
-          retention, NPS, feature adoption, vault completion — has no field
-          anywhere in the schema and nothing collecting it, so each panel
-          states that plainly instead of rendering a seeded stand-in.
+          ANALYTICS TAB — the Figma design's panels, in its order, every
+          number live: /analytics/demographics, /engagement, /health. A panel
+          nobody has answered yet says so instead of showing a stand-in.
+          NPS and support tickets have no source and stay "not collected".
           ══════════════════════════════════════════════ */}
       {tab === "analytics" && (() => {
-        const usersByPlan = overviewData?.usersByPlan ?? {};
-        const planRows = PLANS
-          .map((p, i) => ({ ...p, count: usersByPlan[p.id] ?? 0, chart: PLAN_COLORS[i % PLAN_COLORS.length] }))
-          .filter(p => p.count > 0);
-        const planTotal = planRows.reduce((sum, p) => sum + p.count, 0);
-        const totals = storageData?.totals;
+        const demo = demographicsData;
+        const health = healthData;
+        const total = demo?.totalUsers ?? 0;
+        const pctOf = (n: number, d: number) => d ? `${Math.round((n / d) * 1000) / 10}%` : "—";
+        const g = demo?.gender;
+        const deviceCounts = demo?.device.counts ?? {};
+        const deviceReported = demo?.device.reported ?? 0;
+        const AGE_ORDER = ["18-24","25-34","35-44","45-54","55-64","65-74","75+"];
+        const ageMax = Math.max(1, ...AGE_ORDER.map(k => demo?.age.counts[k] ?? 0));
+        const monthly = engagementData?.monthly ?? [];
+        const dauMax = Math.max(1, ...monthly.map(m => m.avgDau));
+        const avgDau = monthly.length ? Math.round((monthly.reduce((s, m) => s + m.avgDau, 0) / monthly.length) * 10) / 10 : null;
+        const vc = health?.vaultCompletion;
+        const tiles = health?.tiles;
+        const money = (n: number | null | undefined) => n == null ? "—" : `$${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        const pctVal = (n: number | null | undefined) => n == null ? "—" : `${n}%`;
         return (
         <div className="space-y-6">
 
-          <div className="px-4 py-3 rounded-2xl flex items-start gap-3" style={{ background:"rgba(246,173,85,0.06)", border:"1px solid rgba(246,173,85,0.2)" }}>
-            <AlertTriangle size={15} color="#F6AD55" style={{ flexShrink:0, marginTop:2 }}/>
-            <div style={{ color:"#D7C3A6", fontSize:14.5, lineHeight:1.6 }}>
-              Gender, age, country, device and referral source are collected at signup and in
-              Account Settings (migration 020); page views and session activity are now tracked
-              across every screen (migration 021) — panels below fill in as accounts use the app.
-              Relationship status, geography (state/city), vault completion score, subscription
-              retention history and NPS survey responses are still not available — none of those
-              have a backing column, history table, or (for NPS) a survey feature built yet.
-            </div>
+          <div style={{ color:"#8A9AB8", fontSize:14 }}>
+            Live platform data. Optional profile answers (gender, birth date, country, state, city, relationship, how they found us) fill their panels as members add them in Account Settings; each panel says how many answered.
           </div>
 
-          {/* ── What the schema can actually answer ── */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <StatChip label="Total Users" value={overviewData ? overviewData.totalUsers.toLocaleString() : "—"} sub="All accounts" color="#E8EDF5"/>
-            <StatChip label="Plans in Use" value={planRows.length} sub="Paid plans with at least one account" color="#6E90C9"/>
-            <StatChip label="Total Data Stored" value={totals ? `${totals.totalStorageGb.toLocaleString()} GB` : "—"} sub="Current billing period" color="#6FAE8B"/>
-            <StatChip label="Avg per User" value={totals ? `${totals.avgPerUserGb} GB` : "—"} sub="Current billing period" color="#D99A6B"/>
+          {/* ── Headline chips ── */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            <StatChip label="Total Users" value={demo ? total.toLocaleString() : "—"} sub="Member accounts" color="#E8EDF5"/>
+            <StatChip label="Female" value={g ? pctOf(g.counts.female ?? 0, g.reported) : "—"} sub={g ? `of ${g.reported} who answered` : undefined} color="#D99A6B"/>
+            <StatChip label="Male" value={g ? pctOf(g.counts.male ?? 0, g.reported) : "—"} sub={g ? `of ${g.reported} who answered` : undefined} color="#6E90C9"/>
+            <StatChip label="Median Age" value={demo?.age.median ?? "—"} sub={demo ? `${demo.age.reported} birth dates` : undefined} color="#6FAE8B"/>
+            <StatChip label="US Users" value={demo ? pctOf(demo.usShare.us, demo.usShare.reported) : "—"} sub={demo ? `of ${demo.usShare.reported} with a country` : undefined} color="#7E6BD8"/>
+            <StatChip label="NPS" value="—" sub="Not collected yet" color="#8A9AB8"/>
           </div>
-
-          <Card>
-            <SectionHead title="Plan Mix" sub={planTotal ? `${planTotal.toLocaleString()} accounts on a plan` : undefined}/>
-            {planRows.length === 0 ? (
-              <div style={{ color:"#8A9AB8", fontSize:15, padding:"20px 0" }}>No accounts on a plan yet.</div>
-            ) : (
-              <>
-                <div className="space-y-3 mt-2">
-                  {planRows.map(p => (
-                    <HorizBar key={p.id} label={p.name} pct={(p.count/planTotal)*100}
-                      value={`${Math.round((p.count/planTotal)*1000)/10}% · ${p.count.toLocaleString()}`} color={p.chart}/>
-                  ))}
-                </div>
-                <div className="flex gap-1 h-4 rounded-full overflow-hidden mt-4">
-                  {planRows.map(p => (
-                    <div key={p.id} style={{ flex:p.count, background:p.chart }} title={`${p.name} · ${p.count}`}/>
-                  ))}
-                </div>
-              </>
-            )}
-          </Card>
 
           {/* ── Gender / Relationship ── */}
           <div className="grid md:grid-cols-2 gap-5">
             <Card>
               <SectionHead title="Gender Distribution"/>
               <DemographicBars
-                counts={demographicsData?.gender.counts ?? {}} reported={demographicsData?.gender.reported ?? 0}
-                totalUsers={demographicsData?.totalUsers ?? 0} colors={PLAN_COLORS}
-                labelMap={{ female:"Female", male:"Male", nonbinary:"Non-binary" }}
-                what="Gender" howEmpty="No account has answered the optional gender field at signup or in Account Settings yet."/>
+                counts={g?.counts ?? {}} reported={g?.reported ?? 0}
+                totalUsers={total} colors={PLAN_COLORS}
+                labelMap={{ female:"Female", male:"Male", nonbinary:"Non-binary", prefer_not_to_say:"Prefer not to say" }}
+                what="Gender" howEmpty="No member has answered the optional gender field at signup or in Account Settings yet."/>
+              <StackedStrip counts={g?.counts ?? {}} colors={PLAN_COLORS} labelMap={{ female:"Female", male:"Male", nonbinary:"Non-binary", prefer_not_to_say:"Prefer not to say" }}/>
             </Card>
             <Card>
               <SectionHead title="Relationship Status"/>
-              <NotCollected what="Relationship status" how="Not captured at signup or anywhere in the profile screens."/>
+              <DemographicBars
+                counts={demo?.relationship.counts ?? {}} reported={demo?.relationship.reported ?? 0}
+                totalUsers={total} colors={PLAN_COLORS} labelMap={RELATIONSHIP_LABELS}
+                order={Object.keys(RELATIONSHIP_LABELS)}
+                what="Relationship status" howEmpty="Members can now add it in Account Settings › About You; no one has yet."/>
             </Card>
           </div>
 
+          {/* ── Age ── */}
           <Card>
-            <SectionHead title="Age Distribution"/>
-            <DemographicBars
-              counts={demographicsData?.age.counts ?? {}} reported={demographicsData?.age.reported ?? 0}
-              totalUsers={demographicsData?.totalUsers ?? 0} colors={PLAN_COLORS}
-              order={["18-24","25-34","35-44","45-54","55-64","65+"]}
-              what="Date of birth" howEmpty="No account has entered a date of birth at signup or in Account Settings yet."/>
+            <SectionHead title="Age Distribution" sub={demo?.age.reported ? `${demo.age.reported} members gave a birth date` : undefined}/>
+            {!demo || demo.age.reported === 0 ? (
+              <NotCollected what="Date of birth" how="No member has entered a date of birth at signup or in Account Settings yet."/>
+            ) : (
+              <div className="grid lg:grid-cols-2 gap-6">
+                <div style={{ display:"flex", gap:8, alignItems:"flex-end" }}>
+                  {AGE_ORDER.map((k, i) => (
+                    <VertBar key={k} label={k} pct={((demo.age.counts[k] ?? 0) / ageMax) * 100} color={PLAN_COLORS[i % PLAN_COLORS.length]}
+                      topLabel={String(demo.age.counts[k] ?? 0)}/>
+                  ))}
+                </div>
+                <table style={{ width:"100%", borderCollapse:"collapse" }}>
+                  <thead>
+                    <tr>{["Age","Share","Users","Most common plan"].map(h => (
+                      <th key={h} style={{ textAlign:"left", color:"#8A9AB8", fontSize:12.5, ...MONO, padding:"6px 8px", fontWeight:600 }}>{h}</th>
+                    ))}</tr>
+                  </thead>
+                  <tbody>
+                    {AGE_ORDER.map(k => (
+                      <tr key={k} style={{ borderTop:"1px solid rgba(91,110,225,0.08)" }}>
+                        <td style={{ padding:"6px 8px", color:"#E8EDF5", fontSize:14.5 }}>{k}</td>
+                        <td style={{ padding:"6px 8px", color:"#AEB9F5", fontSize:14, ...MONO }}>{pctOf(demo.age.counts[k] ?? 0, demo.age.reported)}</td>
+                        <td style={{ padding:"6px 8px", color:"#8A9AB8", fontSize:14, ...MONO }}>{(demo.age.counts[k] ?? 0).toLocaleString()}</td>
+                        <td style={{ padding:"6px 8px", color:"#8A9AB8", fontSize:14 }}>{PLANS.find(p => p.id === demo.age.topPlan[k])?.name ?? demo.age.topPlan[k] ?? "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </Card>
 
-          <div className="grid md:grid-cols-2 gap-5">
+          {/* ── Geography ── */}
+          <div className="grid lg:grid-cols-3 gap-5">
             <Card>
-              <SectionHead title="Geography — States & Cities"/>
-              <NotCollected what="Account location" how="No billing or mailing address is stored on the users table."/>
+              <SectionHead title="Top 10 States"/>
+              <RankedBars rows={demo?.states.top ?? []} reported={demo?.states.reported ?? 0} total={total} color="#6E90C9"
+                what="State" howEmpty="Members can now add their state in Account Settings › About You; no one has yet."/>
             </Card>
             <Card>
               <SectionHead title="Country Distribution"/>
               <DemographicBars
-                counts={demographicsData?.country.counts ?? {}} reported={demographicsData?.country.reported ?? 0}
-                totalUsers={demographicsData?.totalUsers ?? 0} colors={PLAN_COLORS}
-                what="Country" howEmpty="No account has selected a country at signup or in Account Settings yet."/>
+                counts={demo?.country.counts ?? {}} reported={demo?.country.reported ?? 0}
+                totalUsers={total} colors={PLAN_COLORS}
+                what="Country" howEmpty="No member has selected a country at signup or in Account Settings yet."/>
+              <StackedStrip counts={demo?.country.counts ?? {}} colors={PLAN_COLORS}/>
+            </Card>
+            <Card>
+              <SectionHead title="Top 10 Cities"/>
+              <RankedBars rows={demo?.cities.top ?? []} reported={demo?.cities.reported ?? 0} total={total} color="#6FAE8B" list
+                what="City" howEmpty="Members can now add their city in Account Settings › About You; no one has yet."/>
             </Card>
           </div>
 
+          {/* ── Device / Acquisition ── */}
           <div className="grid md:grid-cols-2 gap-5">
             <Card>
               <SectionHead title="Device & Platform"/>
               <DemographicBars
-                counts={demographicsData?.device.counts ?? {}} reported={demographicsData?.device.reported ?? 0}
-                totalUsers={demographicsData?.totalUsers ?? 0} colors={PLAN_COLORS}
+                counts={deviceCounts} reported={deviceReported}
+                totalUsers={total} colors={PLAN_COLORS}
                 labelMap={{ mobile:"Mobile", tablet:"Tablet", desktop:"Desktop" }}
-                what="Device and platform" howEmpty="Detected automatically at signup going forward; no account has signed up since this was added."/>
+                what="Device and platform" howEmpty="Detected automatically at signup; no member has signed up since this was added."/>
+              <StackedStrip counts={deviceCounts} colors={PLAN_COLORS} labelMap={{ mobile:"Mobile", tablet:"Tablet", desktop:"Desktop" }}/>
+              {deviceReported > 0 && (
+                <div className="grid grid-cols-3 gap-2 mt-4">
+                  {([["mobile","Mobile"],["tablet","Tablet"],["desktop","Desktop"]] as const).map(([k, label]) => (
+                    <div key={k} className="p-3 rounded-xl text-center" style={{ background:"rgba(91,110,225,0.06)" }}>
+                      <div style={{ color:"#E8EDF5", fontSize:18, fontWeight:700, ...MONO }}>{pctOf(deviceCounts[k] ?? 0, deviceReported)}</div>
+                      <div style={{ color:"#8A9AB8", fontSize:12.5 }}>{label}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </Card>
             <Card>
               <SectionHead title="Acquisition Sources"/>
               <DemographicBars
-                counts={demographicsData?.referralSource.counts ?? {}} reported={demographicsData?.referralSource.reported ?? 0}
-                totalUsers={demographicsData?.totalUsers ?? 0} colors={PLAN_COLORS}
-                labelMap={{ search:"Search engine", social:"Social media", friend:"Friend or family", advisor:"Financial / legal advisor", ad:"Online ad", other:"Other" }}
-                what="Signup source" howEmpty="No account has answered 'How did you hear about us?' at signup or in Account Settings yet."/>
+                counts={demo?.referralSource.counts ?? {}} reported={demo?.referralSource.reported ?? 0}
+                totalUsers={total} colors={PLAN_COLORS} labelMap={REFERRAL_LABELS}
+                what="Signup source" howEmpty="No member has answered 'How did you hear about us?' at signup or in Account Settings yet."/>
+              <StackedStrip counts={demo?.referralSource.counts ?? {}} colors={PLAN_COLORS} labelMap={REFERRAL_LABELS}/>
             </Card>
           </div>
 
+          {/* ── Feature adoption ── */}
           <Card>
-            <SectionHead title="Feature Adoption Rate" sub="% of accounts that have visited each screen at least once, last 30 days"/>
+            <SectionHead title="Feature Adoption Rate" sub="% of accounts that opened each screen in the last 30 days"/>
             {!engagementData || Object.keys(engagementData.featureAdoption).length === 0 ? (
-              <NotCollected what="Feature usage" how="No page-view events recorded yet in the last 30 days — instrumentation just shipped (migration 021), so this fills in as accounts use the app."/>
+              <NotCollected what="Feature usage" how="No page views recorded in the last 30 days."/>
             ) : (
-              <div className="space-y-3">
+              <div className="grid md:grid-cols-2 gap-x-8 gap-y-3">
                 {Object.entries(engagementData.featureAdoption)
-                  .sort((a, b) => b[1] - a[1])
+                  .sort((a, b) => b[1] - a[1]).slice(0, 12)
                   .map(([pageId, pct], i) => (
                     <HorizBar key={pageId} label={prettyPageLabel(pageId)} pct={pct} value={`${pct}%`} color={PLAN_COLORS[i % PLAN_COLORS.length]}/>
                   ))}
@@ -1320,36 +1427,97 @@ export function MasterAdmin({ onNavigate }: { onNavigate?: (page: AdminPageId) =
             )}
           </Card>
 
+          {/* ── Vault completion / Engagement ── */}
           <div className="grid md:grid-cols-2 gap-5">
             <Card>
-              <SectionHead title="Vault Completion Score"/>
-              <NotCollected what="Vault completion" how="No completion score is computed or stored for an account."/>
+              <SectionHead title="Vault Completion Score" sub={vc ? `${vc.domains} core vault areas · ${vc.members} members` : undefined}/>
+              {!vc || vc.members === 0 ? (
+                <NotCollected what="Vault completion" how={healthError ? `Not available: ${healthError}` : "No member accounts yet."}/>
+              ) : (
+                <>
+                  <div className="space-y-3">
+                    {vc.buckets.map((b, i) => (
+                      <HorizBar key={b.label} label={b.label} pct={(b.members / vc.members) * 100}
+                        value={`${pctOf(b.members, vc.members)} · ${b.members}`} color={["#FC8181","#F6AD55","#D99A6B","#6E90C9","#6FAE8B"][i]}/>
+                    ))}
+                  </div>
+                  <StackedStrip counts={Object.fromEntries(vc.buckets.map(b => [b.label, b.members]))} colors={["#FC8181","#F6AD55","#D99A6B","#6E90C9","#6FAE8B"]}/>
+                  <div className="grid grid-cols-2 gap-2 mt-4">
+                    <div className="p-3 rounded-xl" style={{ background:"rgba(111,174,139,0.08)" }}>
+                      <div style={{ color:"#6FAE8B", fontSize:20, fontWeight:700, ...MONO }}>{pctVal(vc.completePct)}</div>
+                      <div style={{ color:"#8A9AB8", fontSize:13 }}>fully complete (all {vc.domains} areas)</div>
+                    </div>
+                    <div className="p-3 rounded-xl" style={{ background:"rgba(246,173,85,0.08)" }}>
+                      <div style={{ color:"#F6AD55", fontSize:20, fontWeight:700, ...MONO }}>{pctVal(vc.justStartedPct)}</div>
+                      <div style={{ color:"#8A9AB8", fontSize:13 }}>just started (1–2 areas)</div>
+                    </div>
+                  </div>
+                </>
+              )}
             </Card>
             <Card>
-              <SectionHead title="Monthly Engagement" sub="Last 30 days"/>
-              {!engagementData || engagementData.sessionCount === 0 ? (
-                <NotCollected what="DAU / MAU and session length" how="No session activity recorded yet — instrumentation just shipped (migration 021), so this fills in as accounts use the app."/>
+              <SectionHead title="Monthly Engagement" sub="Average daily active members per month"/>
+              {!engagementData || monthly.every(m => m.mau === 0) ? (
+                <NotCollected what="DAU / MAU and session length" how="No session activity recorded in the last six months."/>
               ) : (
-                <div className="grid grid-cols-2 gap-3">
-                  <StatChip label="Daily Active Users" value={engagementData.dau} sub="Last 24 hours" color="#6FAE8B"/>
-                  <StatChip label="Monthly Active Users" value={engagementData.mau} sub={`of ${engagementData.totalUsers} accounts`} color="#6E90C9"/>
-                  <StatChip label="Avg Session Length" value={formatDuration(engagementData.avgSessionSeconds)} sub={`${engagementData.sessionCount} sessions`} color="#D99A6B"/>
-                  <StatChip label="Sessions Tracked" value={engagementData.sessionCount} sub="Last 30 days" color="#7E6BD8"/>
-                </div>
+                <>
+                  <div style={{ display:"flex", gap:8, alignItems:"flex-end" }}>
+                    {monthly.map(m => (
+                      <VertBar key={m.month} label={new Date(`${m.month}-01T00:00:00`).toLocaleDateString("en-US", { month:"short" })}
+                        pct={(m.avgDau / dauMax) * 100} color="#6E90C9" topLabel={String(m.avgDau)}/>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 mt-4">
+                    <StatChip label="Avg DAU" value={avgDau ?? "—"} sub="6 months" color="#6FAE8B"/>
+                    <StatChip label="DAU / MAU" value={engagementData.mau ? `${Math.round((engagementData.dau / engagementData.mau) * 1000) / 10}%` : "—"} sub="Last 30 days" color="#6E90C9"/>
+                    <StatChip label="Avg Session" value={formatDuration(engagementData.avgSessionSeconds)} sub={`${engagementData.sessionCount} sessions`} color="#D99A6B"/>
+                  </div>
+                </>
               )}
             </Card>
           </div>
 
+          {/* ── Retention / NPS ── */}
           <div className="grid md:grid-cols-2 gap-5">
             <Card>
-              <SectionHead title="Subscription Retention"/>
-              <NotCollected what="Retention" how="plan_status holds only a current value with no change history to measure against."/>
+              <SectionHead title="Subscription Retention" sub="Paid plans still active after…"/>
+              {!health || health.retention.every(r => r.eligible === 0) ? (
+                <NotCollected what="Retention" how={healthError ? `Not available: ${healthError}` : "No paid plan is a month old yet."}/>
+              ) : (
+                <div className="space-y-3">
+                  {health.retention.map((r, i) => (
+                    <HorizBar key={r.months} label={`Month ${r.months}`} pct={r.ratePct ?? 0}
+                      value={r.ratePct == null ? "not enough history" : `${r.ratePct}% · ${r.retained}/${r.eligible}`}
+                      color={PLAN_COLORS[i % PLAN_COLORS.length]}/>
+                  ))}
+                  <div style={{ color:"#6B7FA8", fontSize:13 }}>Live paid plans only (no comps or test payments). A month shows once a plan is that old.</div>
+                </div>
+              )}
             </Card>
             <Card>
               <SectionHead title="Net Promoter Score (NPS)"/>
-              <NotCollected what="NPS" how="No survey has been sent and no responses table exists."/>
+              <NotCollected what="NPS" how="No satisfaction survey is sent to members, so there are no responses to score."/>
             </Card>
           </div>
+
+          {/* ── Platform health tiles ── */}
+          <Card>
+            <SectionHead title="Platform Health Metrics"/>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+              <StatChip label="Monthly Churn" value={pctVal(health?.churn.monthlyPct)} sub={health ? `${health.churn.churned} of ${health.churn.liveAtStart} paid plans, 30 days` : undefined} color="#FC8181"/>
+              <StatChip label="Annual Churn" value={pctVal(health?.churn.annualPct)} sub="Monthly rate over 12 months" color="#FC8181"/>
+              <StatChip label="ARPU" value={money(tiles?.arpu)} sub={tiles ? `${tiles.payingSubscribers} paying subscribers` : undefined} color="#D99A6B"/>
+              <StatChip label="LTV" value={money(tiles?.ltv)} sub="ARPU ÷ monthly churn" color="#D99A6B"/>
+              <StatChip label="$199 Fee Adoption" value={pctVal(tiles?.continuationFeePct)} sub="Members with a paid fee" color="#7E6BD8"/>
+              <StatChip label="Support Tickets" value="—" sub="Not collected yet" color="#8A9AB8"/>
+              <StatChip label="Avg Resolution Time" value="—" sub="Not collected yet" color="#8A9AB8"/>
+              <StatChip label="White Glove Clients" value={tiles?.whiteGloveClients ?? "—"} sub="Intake + active" color="#6FAE8B"/>
+              <StatChip label="Verified ID Contacts" value={tiles?.verifiedIdContacts ?? "—"} sub="Contacts with an approved ID" color="#6E90C9"/>
+              <StatChip label="Avg Vault Docs" value={tiles?.avgVaultDocs ?? "—"} sub="Documents per member" color="#6E90C9"/>
+              <StatChip label="Storage Overage Rate" value={pctVal(tiles?.storageOveragePct)} sub="Members over their plan, this month" color="#F6AD55"/>
+              <StatChip label="2FA Enabled" value={pctVal(tiles?.twoFactorPct)} sub="Members with two-step sign-in" color="#6FAE8B"/>
+            </div>
+          </Card>
 
         </div>
         );
@@ -1424,13 +1592,33 @@ export function MasterAdmin({ onNavigate }: { onNavigate?: (page: AdminPageId) =
           <div className="grid md:grid-cols-2 gap-5">
             <div className="p-6 rounded-2xl" style={GLASS}>
               <h3 style={{ fontFamily:"var(--font-display)", fontSize:19, color:"#E8EDF5", marginBottom:8 }}>User Growth vs Churn</h3>
-              {/* users.created_at would give signups, but nothing records WHEN an
-                  account churned — plan_status has no history — so neither series
-                  can be drawn honestly. */}
-              <NotCollected
-                what="Signup and churn history"
-                how="The users table keeps only a current plan_status with no change history, so month-over-month growth and churn cannot be derived."
-              />
+              {/* Signups from users.created_at; churn = paid plan subscriptions
+                  that ended that month (subscriptions.ended_at / canceled_at). */}
+              {!healthData ? (
+                <NotCollected what="Signup and churn history" how={healthError ? `Not available: ${healthError}` : "Loading…"}/>
+              ) : (() => {
+                const max = Math.max(1, ...healthData.growth.flatMap(m => [m.signups, m.cancellations]));
+                return (
+                  <>
+                    <div className="flex items-center gap-4 mb-4">
+                      {[{color:"#6FAE8B",label:"New signups"},{color:"#FC8181",label:"Paid plans ended"}].map(l=>(
+                        <div key={l.label} className="flex items-center gap-1.5"><div style={{width:10,height:10,borderRadius:2,background:l.color}}/><span style={{color:"#8A9AB8",fontSize:15}}>{l.label}</span></div>
+                      ))}
+                    </div>
+                    <div style={{ display:"flex", alignItems:"flex-end", gap:6, height:160 }}>
+                      {healthData.growth.map(m => (
+                        <div key={m.month} className="flex-1 flex flex-col items-center gap-1" title={`${m.month}: ${m.signups} signups, ${m.cancellations} ended`}>
+                          <div style={{display:"flex",alignItems:"flex-end",gap:2,height:130,width:"100%"}}>
+                            <div style={{flex:1,background:"#6FAE8B",borderRadius:"3px 3px 0 0",height:Math.round((m.signups/max)*120),opacity:0.85}}/>
+                            <div style={{flex:1,background:"#FC8181",borderRadius:"3px 3px 0 0",height:Math.round((m.cancellations/max)*120),opacity:0.85}}/>
+                          </div>
+                          <span style={{color:"#8A9AB8",fontSize:12.5,...MONO}}>{m.month.slice(5)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                );
+              })()}
             </div>
             <div className="p-6 rounded-2xl" style={GLASS}>
               <h3 style={{ fontFamily:"var(--font-display)", fontSize:19, color:"#E8EDF5", marginBottom:16 }}>ID Verification Queue</h3>
@@ -1669,8 +1857,8 @@ export function MasterAdmin({ onNavigate }: { onNavigate?: (page: AdminPageId) =
             <h3 style={{fontFamily:"var(--font-display)",fontSize:19,color:"#E8EDF5",marginBottom:16}}>Platform Storage Totals — Current Billing Period</h3>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
               {[
-                {label:"Total Data Stored",value:`${(totals?.totalStorageGb ?? 0).toLocaleString()} GB`,color:"#6E90C9"},
-                {label:"Total Overage",value:`${(totals?.totalOverageGb ?? 0).toLocaleString()} GB`,color:"#6FAE8B"},
+                {label:"Total Data Stored",value:totals?.totalStorageBytes != null ? formatBytesShort(totals.totalStorageBytes) : `${(totals?.totalStorageGb ?? 0).toLocaleString()} GB`,color:"#6E90C9"},
+                {label:"Total Overage",value:totals?.totalOverageBytes != null ? formatBytesShort(totals.totalOverageBytes) : `${(totals?.totalOverageGb ?? 0).toLocaleString()} GB`,color:"#6FAE8B"},
                 {label:"Avg per User",value:`${totals?.avgPerUserGb ?? 0} GB`,color:"#D99A6B"},
                 {label:"Overage Rate/GB",value:totals?.overageRatePerGb != null ? `$${totals.overageRatePerGb}` : "—",color:"#F6AD55"},
               ].map(s=>(

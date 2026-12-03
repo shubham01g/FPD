@@ -32,6 +32,22 @@ const NEG     = "#D06B6B";
 
 type SettingsTab = "profile" | "security" | "encryption" | "notifications";
 
+/* About You (optional) — feed the admin Analytics geography and relationship panels. */
+const US_STATES = [
+  "Alabama","Alaska","Arizona","Arkansas","California","Colorado","Connecticut","Delaware","District of Columbia","Florida",
+  "Georgia","Hawaii","Idaho","Illinois","Indiana","Iowa","Kansas","Kentucky","Louisiana","Maine","Maryland","Massachusetts",
+  "Michigan","Minnesota","Mississippi","Missouri","Montana","Nebraska","Nevada","New Hampshire","New Jersey","New Mexico",
+  "New York","North Carolina","North Dakota","Ohio","Oklahoma","Oregon","Pennsylvania","Puerto Rico","Rhode Island",
+  "South Carolina","South Dakota","Tennessee","Texas","Utah","Vermont","Virginia","Washington","West Virginia","Wisconsin","Wyoming",
+];
+const RELATIONSHIP_OPTIONS = [
+  { id: "married_partnered", label: "Married / Partnered" },
+  { id: "single", label: "Single" },
+  { id: "divorced_separated", label: "Divorced / Separated" },
+  { id: "widowed", label: "Widowed" },
+  { id: "prefer_not_to_say", label: "Prefer not to say" },
+];
+
 const TAB_ICONS: Record<SettingsTab, React.ReactNode> = {
   profile:      <User size={14}/>,
   security:     <Shield size={14}/>,
@@ -285,6 +301,9 @@ export function AccountSettings() {
   const [birthdate, setBirthdate] = useState(user.birthdate);
   const [country, setCountry] = useState(user.country);
   const [referralSource, setReferralSource] = useState(user.referralSource);
+  const [usState, setUsState] = useState(user.state);
+  const [city, setCity] = useState(user.city);
+  const [relationship, setRelationship] = useState(user.relationshipStatus);
 
   /* The account row usually loads after this screen mounts (always on a
      hard refresh), and useState only reads its first value, so the form
@@ -293,7 +312,8 @@ export function AccountSettings() {
     setName(user.name); setEmail(user.email); setPhone(user.phone);
     setGender(user.gender); setBirthdate(user.birthdate);
     setCountry(user.country); setReferralSource(user.referralSource);
-  }, [user.name, user.email, user.phone, user.gender, user.birthdate, user.country, user.referralSource]);
+    setUsState(user.state); setCity(user.city); setRelationship(user.relationshipStatus);
+  }, [user.name, user.email, user.phone, user.gender, user.birthdate, user.country, user.referralSource, user.state, user.city, user.relationshipStatus]);
 
   /* The hero's Edit Profile button: the Profile tab is usually already
      open, so switching to it alone looked like nothing happened. */
@@ -427,6 +447,7 @@ export function AccountSettings() {
     await updateUser({
       name: name.trim(), phone: phone.trim(),
       gender, birthdate, country, referralSource,
+      state: usState, city, relationshipStatus: relationship,
     });
     if (newEmail.toLowerCase() !== user.email.toLowerCase()) {
       const { error } = await requestEmailChange(newEmail);
@@ -675,6 +696,28 @@ export function AccountSettings() {
                     {["United States","Canada","United Kingdom","Australia","Ireland","Germany","France","Spain","Mexico","India","Other"].map(c => (
                       <option key={c} value={c}>{c}</option>
                     ))}
+                  </select>
+                </div>
+                <div className="field">
+                  <label>{country === "United States" ? "STATE" : "STATE / PROVINCE / REGION"}</label>
+                  {country === "United States" ? (
+                    <select value={usState} onChange={e => setUsState(e.target.value)}>
+                      <option value="">Select...</option>
+                      {US_STATES.map(s => <option key={s} value={s}>{s}</option>)}
+                    </select>
+                  ) : (
+                    <input value={usState} onChange={e => setUsState(e.target.value)} maxLength={80} placeholder="e.g. Ontario"/>
+                  )}
+                </div>
+                <div className="field">
+                  <label>CITY</label>
+                  <input value={city} onChange={e => setCity(e.target.value)} maxLength={120} placeholder="e.g. Austin"/>
+                </div>
+                <div className="field">
+                  <label>RELATIONSHIP STATUS</label>
+                  <select value={relationship} onChange={e => setRelationship(e.target.value)}>
+                    <option value="">Select...</option>
+                    {RELATIONSHIP_OPTIONS.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}
                   </select>
                 </div>
                 <div className="field">

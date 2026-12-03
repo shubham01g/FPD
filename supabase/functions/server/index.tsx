@@ -127,6 +127,9 @@ admin.use("/analytics/payments", requireAnyModulePermission(["analytics", "reven
 admin.use("/analytics/storage", requireAnyModulePermission(["analytics", "storage"]));
 admin.use("/analytics/demographics", requireModulePermission("analytics"));
 admin.use("/analytics/engagement", requireModulePermission("analytics"));
+// Churn, growth vs churn, retention, vault completion and the health tiles:
+// the Overview tab shows growth vs churn and the churn KPI too.
+admin.use("/analytics/health", requireAnyModulePermission(["analytics", "overview"]));
 admin.use("/users", requireModulePermission("users"));
 admin.use("/users/*", requireModulePermission("users"));
 admin.use("/verification", requireModulePermission("verification"));
