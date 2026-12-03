@@ -7,6 +7,7 @@ import { findCustomer } from "../lib/billing/customers.ts";
 import { chargeWgSession } from "../lib/wgBilling.ts";
 import { liveSubscriptionRow } from "../lib/billing/planChange.ts";
 import type { AdminUser } from "../middleware/adminAuth.ts";
+import { markDeleted } from "../lib/auditMeta.ts";
 
 const whiteGlove = new Hono();
 
@@ -115,6 +116,44 @@ whiteGlove.patch("/clients/:id", async (c) => {
   if (error) return c.json({ error: error.message }, 500);
   if (!data) return c.json({ error: "Client not found" }, 404);
   return c.json({ client: data });
+});
+
+// DELETE /admin/white-glove/clients/:id — takes the person out of White Glove
+// (the reverse of POST /clients): the wg_clients row and its scheduled
+// sessions go, users.white_glove goes false, and a plan waiver that the
+// enrolment itself created ("White Glove enrolment") is ended. Billed sessions
+// (wg_session_billing) and signed waivers are kept: they are money and legal
+// records. The member account stays; deleting it is DELETE /admin/users/:id.
+whiteGlove.delete("/clients/:id", async (c) => {
+  const id = c.req.param("id");
+  const db = adminClient();
+  const { data: client, error: findErr } = await db
+    .from("wg_clients").select("id, user_id, users(full_name, email, waive_reason)").eq("id", id).maybeSingle();
+  if (findErr) return c.json({ error: findErr.message }, 500);
+  if (!client) return c.json({ error: "Client not found" }, 404);
+  const user = (Array.isArray(client.users) ? client.users[0] : client.users) as { full_name?: string; email?: string; waive_reason?: string | null } | null;
+
+  const { error: delErr } = await db.from("wg_clients").delete().eq("id", id);
+  if (delErr) return c.json({ error: delErr.message }, 500);
+
+  const enrolmentWaiver = user?.waive_reason === "White Glove enrolment";
+  const { error: flagErr } = await db.from("users")
+    .update({ white_glove: false, ...(enrolmentWaiver ? { subscription_waived: false, waive_reason: null } : {}) })
+    .eq("id", client.user_id);
+  if (flagErr) return c.json({ error: `Removed, but the account flag failed: ${flagErr.message}` }, 500);
+
+  let waiverEnded = false;
+  const { data: comp } = await db.from("subscriptions").select("*").eq("id", `comp_${client.user_id}`).maybeSingle();
+  if (comp && comp.status === "active" && comp.comp_reason === "White Glove enrolment") {
+    const now = new Date().toISOString();
+    const { error: compErr } = await db.rpc("provision_subscription", { p: { ...comp, status: "canceled", canceled_at: now, ended_at: now } });
+    if (compErr) return c.json({ error: `Removed, but the plan waiver could not be ended: ${compErr.message}` }, 500);
+    waiverEnded = true;
+  }
+
+  markDeleted(c, { kind: "White Glove client", name: user?.full_name ?? null, email: user?.email ?? null, waiverEnded });
+  c.set("auditTargetId" as never, client.user_id as never);
+  return c.json({ removed: true, waiverEnded });
 });
 
 // ── Session billing ─────────────────────────────────────────────────────

@@ -1,11 +1,12 @@
 // Admin → Compliance & Consents (mounted at /admin/compliance, module "audit").
 //
-// Read-only. Lists every consent members have given — the onboarding
-// clickwrap, the Vital Clone data-sharing consent, billing terms ticked before
-// checkout and signed White Glove waivers — with the time, IP address, browser
-// and the exact words shown. The tables are append-only (members can't write
-// them, and there is no edit or delete route here), so this is the evidence
-// record. Modelled on Vital Clone's Admin › Compliance & Consents.
+// Lists every consent members have given — the onboarding clickwrap, the
+// Vital Clone data-sharing consent, billing terms ticked before checkout and
+// signed White Glove waivers — with the time, IP address, browser and the
+// exact words shown. Members can't write these tables; only a super admin can
+// delete a record or clear a log (DELETE routes below), and every delete is
+// itself written to the audit log with the member it belonged to. Modelled on
+// Vital Clone's Admin › Compliance & Consents.
 import { Hono } from "npm:hono";
 import { adminClient } from "../lib/supabaseAdmin.ts";
 import {
@@ -16,6 +17,8 @@ import {
   pageParams,
   searchTerm,
 } from "../lib/complianceLogs.ts";
+import type { ComplianceLog } from "../lib/complianceLogs.ts";
+import { isSuperAdmin, markDeleted } from "../lib/auditMeta.ts";
 
 // deno-lint-ignore no-explicit-any
 type Obj = Record<string, any>;
@@ -85,6 +88,90 @@ compliance.get("/:log", async (c) => {
     currentVersion: log.currentVersion,
     checkboxTitles: log.id === "onboarding" ? onboardingCheckboxTitles() : undefined,
   });
+});
+
+// A card saved for White Glove sessions points at the billing consent it was
+// saved under; that link is cleared first so the consent can be deleted.
+async function unlinkBillingConsents(ids: string[] | "all") {
+  let q = adminClient().from("wg_payment_methods").update({ consent_id: null });
+  q = ids === "all" ? q.not("consent_id", "is", null) : q.in("consent_id", ids);
+  const { error } = await q;
+  if (error) throw new Error(`Could not unlink saved cards: ${error.message}`);
+}
+
+function superOnly(c: Parameters<typeof isSuperAdmin>[0]) {
+  return isSuperAdmin(c) ? null : c.json({ error: "Only a super admin can delete consent records" }, 403);
+}
+
+// DELETE /admin/compliance/:log/:id — one record.
+// Deleting an onboarding consent makes that member accept the five boxes again
+// on their next visit; a Vital Clone consent likewise has to be given again.
+compliance.delete("/:log/:id", async (c) => {
+  const denied = superOnly(c);
+  if (denied) return denied;
+  const log = complianceLog(c.req.param("log"));
+  if (!log) return c.json({ error: "Unknown consent log" }, 404);
+  const id = c.req.param("id");
+  const db = adminClient();
+
+  let find = db.from(log.table).select(`id, ${log.userColumn}, ${log.timeColumn}`).eq("id", id);
+  if (log.onlyEq) find = find.eq(log.onlyEq[0], log.onlyEq[1]);
+  const { data: row, error: findErr } = await find.maybeSingle();
+  if (findErr) return c.json({ error: findErr.message }, 500);
+  if (!row) return c.json({ error: "Record not found" }, 404);
+
+  try {
+    if (log.id === "billing") await unlinkBillingConsents([id]);
+  } catch (err) {
+    return c.json({ error: (err as Error).message }, 500);
+  }
+  const { error } = await db.from(log.table).delete().eq("id", id);
+  if (error) return c.json({ error: error.message }, 500);
+
+  const userId = (row as Obj)[log.userColumn] as string | null;
+  const { data: person } = userId
+    ? await db.from("users").select("full_name, email").eq("id", userId).maybeSingle()
+    : { data: null };
+  markDeleted(c, { kind: `${log.id} consent`, name: person?.full_name ?? null, email: person?.email ?? null, userId, at: (row as Obj)[log.timeColumn] });
+  return c.json({ deleted: true });
+});
+
+// DELETE /admin/compliance/:log[?before=ISO] — clears that log, or only the
+// records older than `before`. White Glove: only the signed waivers this log
+// lists (pending ones are untouched).
+compliance.delete("/:log", async (c) => {
+  const denied = superOnly(c);
+  if (denied) return denied;
+  const log = complianceLog(c.req.param("log"));
+  if (!log) return c.json({ error: "Unknown consent log" }, 404);
+  const before = c.req.query("before");
+  if (before && Number.isNaN(Date.parse(before))) return c.json({ error: "'before' must be a date" }, 400);
+
+  const scoped = (l: ComplianceLog, query: Obj) => {
+    let q = query.not("id", "is", null);
+    if (l.onlyEq) q = q.eq(l.onlyEq[0], l.onlyEq[1]);
+    if (before) q = q.lt(l.timeColumn, new Date(before).toISOString());
+    return q;
+  };
+  const db = adminClient();
+  try {
+    if (log.id === "billing") {
+      if (before) {
+        const { data: ids, error } = await scoped(log, db.from(log.table).select("id"));
+        if (error) throw new Error(error.message);
+        const list = (ids ?? []).map((r: Obj) => r.id as string);
+        for (let i = 0; i < list.length; i += 200) await unlinkBillingConsents(list.slice(i, i + 200));
+      } else {
+        await unlinkBillingConsents("all");
+      }
+    }
+  } catch (err) {
+    return c.json({ error: (err as Error).message }, 500);
+  }
+  const { error, count } = await scoped(log, db.from(log.table).delete({ count: "exact" }));
+  if (error) return c.json({ error: error.message }, 500);
+  markDeleted(c, { kind: `${log.id} consent log`, name: before ? `records before ${before}` : "all records", count: count ?? 0 });
+  return c.json({ cleared: count ?? 0 });
 });
 
 export default compliance;

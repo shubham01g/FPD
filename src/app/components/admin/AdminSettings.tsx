@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import {
-  Globe, Shield, Bell, Mail, Database, Users, ToggleLeft, ToggleRight, RefreshCw, Plus, Trash2, AlertCircle, Download, Lock, Activity, Zap, Save, Info, AlertTriangle, CheckCircle, X, Key,
+  Globe, Shield, Bell, Mail, Database, Users, ToggleLeft, ToggleRight, RefreshCw, Plus, Trash2, AlertCircle, Download, Lock, Activity, Zap, Save, Info, AlertTriangle, CheckCircle, X, Key, UserX,
 } from "lucide-react";
 import { SERVICES as HEALTH_SERVICES } from "./SystemHealth";
 import { toast } from "sonner";
@@ -13,6 +13,9 @@ import { ROLE_PRESETS, toStoredPermissions, type AdminRole } from "./AdminRoles"
 import { copyToClipboard } from "../../utils/clipboard";
 import { InactivePurge, RotateEncryptionKey, TestAccountCleanup } from "./DangerZoneTools";
 import { publicOrigin } from "../../utils/publicOrigin";
+import { fmtWhen } from "../../utils/formatDate";
+import { useConfirmDelete } from "../ConfirmDelete";
+import { useAuditDelete, deletedLabel } from "./AuditLogActions";
 
 /* ─── Shared styles ───────────────────────────────────────────────── */
 const CARD: React.CSSProperties = {
@@ -93,6 +96,7 @@ interface AuditLogRow {
   id: string; actor_email: string | null; action: string;
   target_type: string | null; target_id: string | null;
   severity: string; ip_address: string | null; created_at: string;
+  metadata?: { deleted?: { kind?: string; name?: string | null; email?: string | null } } | null;
 }
 
 const ROLE_COLOR: Record<string, string> = {
@@ -102,8 +106,6 @@ const ROLE_COLOR: Record<string, string> = {
 
 const SEV_COLOR: Record<string, string> = { critical:"#FC8181", high:"#FC8181", warning:"#D9A55E", medium:"#D9A55E", info:"#5FBE91", low:"#5FBE91" };
 
-const fmtWhen = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "Never";
 
 /* Shown wherever a setting is stored but nothing acts on it yet. */
 function StoredOnly({ children }: { children: React.ReactNode }) {
@@ -127,7 +129,8 @@ export function AdminSettings({ onNavigate }: { onNavigate?: (page: AdminPageId)
   const { data: savedData, error: loadError } = useAdminFetch(() => adminApi.get<{ settings: Saved }>("/settings"), []);
   // Invites, the Danger Zone and key rotation are super-admin only on the
   // server; clearing the audit log needs Audit delete.
-  const { isSuper, can } = useAdminMe();
+  const { isSuper, can, me } = useAdminMe();
+  const { requestDelete, confirmDialog } = useConfirmDelete();
 
   async function save(section: keyof Saved, value: Record<string, unknown>, message: string): Promise<boolean> {
     // Each section is saved as a whole document. Until the saved values have
@@ -241,21 +244,37 @@ export function AdminSettings({ onNavigate }: { onNavigate?: (page: AdminPageId)
     }
   };
 
-  /* There is no delete for admin accounts — removing one suspends it, which
-     ends its access and can be undone in Admin Team & Roles. */
-  const removeAdmin = async (a: AdminAccountRow) => {
+  /* Suspend ends access and can be undone; Delete removes the team member
+     entirely (routes/adminAccounts.ts DELETE: admin record, admin flag, and
+     the sign-in too when it is admin-only). */
+  const isMe = (a: AdminAccountRow) => !!me?.email && a.email.toLowerCase() === me.email.toLowerCase();
+  const suspendAdmin = async (a: AdminAccountRow) => {
     if (a.status === "active" && admins.filter(x => x.status === "active").length <= 1) {
-      toast.error("Cannot remove the last active admin"); return;
+      toast.error("Cannot suspend the last active admin"); return;
     }
-    if (!window.confirm(`Remove ${a.name}'s admin access? Their account is suspended and can be reactivated in Admin Team & Roles.`)) return;
     try {
       await adminApi.patch(`/admin-accounts/${a.id}`, { status: "suspended" });
-      toast.success("Admin access removed");
+      toast.success(`${a.name}'s admin access suspended`);
       refetchAdmins();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not remove this admin");
+      toast.error(err instanceof Error ? err.message : "Could not suspend this admin");
     }
   };
+  const deleteAdmin = (a: AdminAccountRow) => requestDelete({
+    label: `${a.name} (${a.email})`,
+    noun: "team member",
+    message: "Their admin access and admin record are removed. If the sign-in is admin-only it is deleted too; if they also pay for their own vault, that member account is kept.",
+    onConfirm: async () => {
+      try {
+        const res = await adminApi.del<{ loginDeleted: boolean; loginKeptReason: string | null }>(`/admin-accounts/${a.id}`);
+        toast.success(res.loginDeleted ? `${a.name} and their sign-in were deleted` : `${a.name} was removed from the admin team`);
+        if (res.loginKeptReason) toast.info(res.loginKeptReason);
+        refetchAdmins();
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Could not delete this team member");
+      }
+    },
+  });
 
   const reactivateAdmin = async (a: AdminAccountRow) => {
     try {
@@ -418,20 +437,7 @@ export function AdminSettings({ onNavigate }: { onNavigate?: (page: AdminPageId)
   const { data: auditData, loading: auditLoading, error: auditError, refetch: refetchAudit } = useAdminFetch(
     () => adminApi.get<{ logs: AuditLogRow[] }>("/audit?pageSize=200"), []);
   const auditLogs = auditData?.logs ?? [];
-  const [clearingAudit, setClearingAudit] = useState(false);
-  async function clearAudit() {
-    if (!window.confirm("Clear the entire audit log? Every entry is permanently deleted for all admins and cannot be recovered. Export first if you need a copy.")) return;
-    setClearingAudit(true);
-    try {
-      const { cleared } = await adminApi.del<{ cleared: number }>("/audit");
-      toast.success(`Audit log cleared (${cleared} entries removed)`);
-      refetchAudit();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not clear the audit log");
-    } finally {
-      setClearingAudit(false);
-    }
-  }
+  const auditActions = useAuditDelete(refetchAudit, auditLogs.length);
   const [auditSearch, setAuditSearch]   = useState("");
   const [auditSev,    setAuditSev]      = useState("all");
   const severities = [...new Set(auditLogs.map(e => e.severity))];
@@ -773,8 +779,15 @@ export function AdminSettings({ onNavigate }: { onNavigate?: (page: AdminPageId)
                       Reactivate
                     </button>
                   )}
-                  {a.status !== "suspended" && (
-                    <button onClick={() => void removeAdmin(a)} title="Remove admin access"
+                  {a.status !== "suspended" && !isMe(a) && can("admin_team", "edit") && (isSuper || a.role !== "super_admin") && (
+                    <button onClick={() => void suspendAdmin(a)} title="Suspend admin access (can be reactivated)" aria-label={`Suspend ${a.name}`}
+                      style={{ color: "#D9A55E", background: "rgba(217,165,94,0.07)", border: "1px solid rgba(217,165,94,0.2)",
+                        borderRadius: 8, padding: 7, cursor: "pointer", flexShrink: 0 }}>
+                      <UserX size={13}/>
+                    </button>
+                  )}
+                  {!isMe(a) && can("admin_team", "delete") && (isSuper || a.role !== "super_admin") && (
+                    <button onClick={() => deleteAdmin(a)} title="Delete this team member" aria-label={`Delete ${a.name}`}
                       style={{ color: "#FC8181", background: "rgba(252,129,129,0.07)", border: "1px solid rgba(252,129,129,0.15)",
                         borderRadius: 8, padding: 7, cursor: "pointer", flexShrink: 0 }}>
                       <Trash2 size={13}/>
@@ -938,18 +951,13 @@ export function AdminSettings({ onNavigate }: { onNavigate?: (page: AdminPageId)
               style={{ background: "rgba(159,122,234,0.08)", color: "#9F7AEA", border: "1px solid rgba(159,122,234,0.2)", cursor: "pointer" }}>
               <Download size={12}/> Export
             </button>
-            {can("audit", "delete") && <button onClick={() => void clearAudit()} disabled={clearingAudit || auditLogs.length === 0}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold flex-shrink-0"
-              style={{ background: "rgba(252,129,129,0.08)", color: "#FC8181", border: "1px solid rgba(252,129,129,0.2)",
-                cursor: clearingAudit || auditLogs.length === 0 ? "not-allowed" : "pointer", opacity: clearingAudit || auditLogs.length === 0 ? 0.5 : 1 }}>
-              <Trash2 size={12}/> {clearingAudit ? "Clearing…" : "Clear"}
-            </button>}
+            {auditActions.clearMenu}
           </div>
           <div style={{ overflowX: "auto" }}>
             <table style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead>
                 <tr style={{ background: "rgba(159,122,234,0.04)" }}>
-                  {["Event ID","Admin","Action","Target","IP","Severity","Timestamp"].map(h => (
+                  {["Event ID","Admin","Action","Target","IP","Severity","Timestamp", ...(auditActions.canDelete ? [""] : [])].map(h => (
                     <th key={h} style={{ padding: "10px 14px", textAlign: "left", fontSize: 10,
                       ...MONO, color: "#8A9AB8", fontWeight: 700, whiteSpace: "nowrap" }}>{h}</th>
                   ))}
@@ -961,7 +969,10 @@ export function AdminSettings({ onNavigate }: { onNavigate?: (page: AdminPageId)
                     background: i % 2 ? "rgba(159,122,234,0.01)" : "transparent" }}>
                     <td style={{ padding: "11px 14px", fontSize: 11, ...MONO, color: "#C4A9F5" }}>{e.id.slice(0, 8)}</td>
                     <td style={{ padding: "11px 14px", fontSize: 12, color: "#A3ADC9" }}>{e.actor_email ?? "—"}</td>
-                    <td style={{ padding: "11px 14px", fontSize: 12, fontWeight: 600, color: "#E8EDF5" }}>{e.action}</td>
+                    <td style={{ padding: "11px 14px", fontSize: 12, fontWeight: 600, color: "#E8EDF5" }}>
+                      {e.action}
+                      {deletedLabel(e.metadata) && <div style={{ fontSize: 11, fontWeight: 500, color: "#D9A55E", marginTop: 2 }}>{deletedLabel(e.metadata)}</div>}
+                    </td>
                     <td style={{ padding: "11px 14px", fontSize: 11, ...MONO, color: "#8A9AB8" }}>{[e.target_type, e.target_id?.slice(0, 8)].filter(Boolean).join(" · ") || "—"}</td>
                     <td style={{ padding: "11px 14px", fontSize: 11, ...MONO, color: "#8A9AB8" }}>{e.ip_address ?? "—"}</td>
                     <td style={{ padding: "11px 14px" }}>
@@ -971,10 +982,11 @@ export function AdminSettings({ onNavigate }: { onNavigate?: (page: AdminPageId)
                       </span>
                     </td>
                     <td style={{ padding: "11px 14px", fontSize: 11, color: "#8A9AB8", whiteSpace: "nowrap" }}>{fmtWhen(e.created_at)}</td>
+                    {auditActions.canDelete && <td style={{ padding: "6px 10px" }}>{auditActions.deleteButton(e)}</td>}
                   </tr>
                 ))}
                 {filteredAudit.length === 0 && (
-                  <tr><td colSpan={7} style={{ padding: 32, textAlign: "center", color: auditError ? "#FC8181" : "#8A9AB8", fontSize: 13 }}>{auditError ?? (auditLoading ? "Loading activity…" : auditLogs.length === 0 ? "No admin activity recorded yet." : "No events match your filters.")}</td></tr>
+                  <tr><td colSpan={auditActions.canDelete ? 8 : 7} style={{ padding: 32, textAlign: "center", color: auditError ? "#FC8181" : "#8A9AB8", fontSize: 13 }}>{auditError ?? (auditLoading ? "Loading activity…" : auditLogs.length === 0 ? "No admin activity recorded yet." : "No events match your filters.")}</td></tr>
                 )}
               </tbody>
             </table>
@@ -1135,6 +1147,8 @@ export function AdminSettings({ onNavigate }: { onNavigate?: (page: AdminPageId)
 
         </div>
       )}
+      {confirmDialog}
+      {auditActions.confirmDialog}
     </div>
   );
 }

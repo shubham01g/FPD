@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import {
   ShieldAlert, ShieldOff, Shield, Clock, AlertTriangle,
-  CheckCircle, X, Lock, Unlock, Activity, ChevronDown, ChevronRight, Zap, Search, Key
+  CheckCircle, X, Lock, Unlock, Activity, ChevronDown, ChevronRight, Zap, Search, Key, Trash2, Eraser
 } from "lucide-react";
 import { toast } from "sonner";
 import { adminApi, AdminApiError } from "../../services/adminApi";
@@ -9,6 +9,9 @@ import { useAdminFetch, ADMIN_LIVE_POLL_MS } from "../../hooks/useAdminFetch";
 import { useAuth } from "../../context/AuthContext";
 import { useAdminMe } from "../../hooks/useAdminMe";
 import { supabase } from "../../services/supabase";
+import { useConfirmDelete } from "../ConfirmDelete";
+import { DeleteUserModal } from "./DeleteUserModal";
+import { fmtWhen } from "../../utils/formatDate";
 import {
   challengeFactor, checkEmailCode, getLocalTwoFactorSettings, startEmailCode, verifyChallenge, verifyFactor,
 } from "../../services/twoFactor";
@@ -36,6 +39,8 @@ interface UserBypass {
   reason:      string | null;
   /** The grant note (disaster_recovery_state.bypass_notes); saved before but never shown. */
   notes?:      string | null;
+  /** A disaster_recovery_state row exists (add-on or a bypass, current or past). */
+  hasRecord?:  boolean;
 }
 
 interface AuditEntry {
@@ -459,14 +464,15 @@ export function DisasterRecoveryAdmin() {
     if (!usersData) return;
     const stateById = new Map(usersData.states.map(s => [s.user_id, s]));
     const nameById = new Map(usersData.users.map(u => [u.id, u.full_name || u.email]));
-    setUsers(usersData.users.map(row => withState(rowToBypass(row), stateById.get(row.id))));
+    setUsers(usersData.users.map(row => ({ ...withState(rowToBypass(row), stateById.get(row.id)), hasRecord: stateById.has(row.id) })));
     setAudit(usersData.logs.map(l => {
       const revoke = l.action.startsWith("DELETE");
+      const removed = revoke && l.action.replace(/\/+$/, "").endsWith("/record");
       return {
         id: l.id.slice(0, 8).toUpperCase(),
         ts: new Date(l.created_at).getTime(),
         admin: l.actor_email ?? "admin",
-        action: revoke ? "Bypass revoked" : "Bypass granted / updated",
+        action: removed ? "DR record removed" : revoke ? "Bypass revoked" : "Bypass granted / updated",
         target: `${l.target_id ?? "?"} (${nameById.get(l.target_id ?? "") ?? "deleted account"})`,
         severity: revoke ? "warning" : "critical",
       } as AuditEntry;
@@ -515,6 +521,28 @@ export function DisasterRecoveryAdmin() {
     refetch();
     toast.success(notified ? "Bypass revoked — the user was emailed" : "Bypass revoked (the notification email could not be sent)");
   };
+
+  const { requestDelete, confirmDialog } = useConfirmDelete();
+  const [deleteAccountOf, setDeleteAccountOf] = useState<UserBypass | null>(null);
+  const canDeleteAccounts = can("users", "delete");
+  function removeRecord(user: UserBypass) {
+    requestDelete({
+      title: "Remove this Disaster Recovery record?",
+      confirmLabel: "Remove",
+      noun: "Disaster Recovery record",
+      label: `${user.userName} (${user.email})`,
+      message: "Their bypass history and any admin-granted add-on are removed, and an open emergency window closes. Their account and vault are not touched. A paid add-on must be cancelled in their billing first.",
+      onConfirm: async () => {
+        try {
+          const res = await adminApi.del<{ notified: boolean }>(`/disaster-recovery/${user.userId}/record`);
+          toast.success(res.notified ? "Record removed — the user was emailed that emergency access closed" : "Disaster Recovery record removed");
+          refetch();
+        } catch (e) {
+          toast.error(e instanceof AdminApiError ? e.message : "Could not remove the record");
+        }
+      },
+    });
+  }
 
   const filtered = users.filter(u => {
     const matchSearch = u.userName.toLowerCase().includes(search.toLowerCase())
@@ -611,7 +639,7 @@ export function DisasterRecoveryAdmin() {
                   <span style={{ fontSize:11, color:"#8A9AB8", ...MONO, minWidth:80 }}>{entry.id}</span>
                   <span style={{ fontSize:12, fontWeight:600, color:"#EFF2F9", flex:1 }}>{entry.action}</span>
                   <span style={{ fontSize:12, color:"#8A9AB8", flex:1 }}>{entry.target}</span>
-                  <span style={{ fontSize:11, color:"#8A9AB8", ...MONO }}>{new Date(entry.ts).toLocaleString()}</span>
+                  <span style={{ fontSize:11, color:"#8A9AB8", ...MONO, whiteSpace:"nowrap" }}>{fmtWhen(new Date(entry.ts).toISOString())}</span>
                   <span style={{ fontSize:11, color:"#8A9AB8", ...MONO }}>{entry.admin}</span>
                 </div>
               ))}
@@ -729,6 +757,26 @@ export function DisasterRecoveryAdmin() {
 
                 {isExpanded && (
                   <div style={{ padding:"16px 20px 20px", background:"rgba(246,173,85,0.03)", borderBottom:"2px solid rgba(246,173,85,0.15)" }}>
+                    {((user.hasRecord && canRevoke) || canDeleteAccounts) && (
+                      <div className="flex items-center gap-2 flex-wrap" style={{ marginBottom:14 }}>
+                        {user.hasRecord && canRevoke && (
+                          <button onClick={() => removeRecord(user)}
+                            style={{ fontSize:11, fontWeight:700, padding:"6px 11px", borderRadius:8, cursor:"pointer",
+                              background:"rgba(217,165,94,0.1)", border:"1px solid rgba(217,165,94,0.3)", color:"#D9A55E",
+                              display:"flex", alignItems:"center", gap:4 }}>
+                            <Eraser size={11} /> Remove DR record
+                          </button>
+                        )}
+                        {canDeleteAccounts && (
+                          <button onClick={() => setDeleteAccountOf(user)}
+                            style={{ fontSize:11, fontWeight:700, padding:"6px 11px", borderRadius:8, cursor:"pointer",
+                              background:"rgba(252,129,129,0.12)", border:"1px solid rgba(252,129,129,0.3)", color:"#FC8181",
+                              display:"flex", alignItems:"center", gap:4 }}>
+                            <Trash2 size={11} /> Delete account
+                          </button>
+                        )}
+                      </div>
+                    )}
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
                       <div>
                         <div style={{ fontSize:11, color:"#8A9AB8", ...MONO, marginBottom:4 }}>EMAIL</div>
@@ -781,6 +829,14 @@ export function DisasterRecoveryAdmin() {
 
       {grantTarget && (
         <GrantModal user={grantTarget} onClose={() => setGrantTarget(null)} onGrant={handleGrant} />
+      )}
+      {confirmDialog}
+      {deleteAccountOf && (
+        <DeleteUserModal
+          user={{ id: deleteAccountOf.userId, name: deleteAccountOf.userName, email: deleteAccountOf.email }}
+          onClose={() => setDeleteAccountOf(null)}
+          onDeleted={() => { setExpandedUser(null); refetch(); }}
+        />
       )}
     </div>
   );

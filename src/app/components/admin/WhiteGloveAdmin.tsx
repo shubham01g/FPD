@@ -3,7 +3,7 @@ import {
   Star, Phone, Mail, Calendar, Clock, CheckCircle, Plus,
   X, User, FileText, MessageSquare, ChevronDown, ChevronUp,
   Edit2, Send, AlertCircle, Users, TrendingUp, DollarSign,
-  Shield, Search, Loader2
+  Shield, Search, Loader2, Trash2, UserMinus
 } from "lucide-react";
 import { toast } from "sonner";
 import { WaiverManager } from "../WaiverForm";
@@ -14,6 +14,9 @@ import { ROLE_LABELS, ROLE_COLORS } from "./ConciergeStaffAdmin";
 import { adminApi } from "../../services/adminApi";
 import { usePlatform } from "../../services/platform";
 import { useAdminFetch, ADMIN_LIVE_POLL_MS } from "../../hooks/useAdminFetch";
+import { useAdminMe } from "../../hooks/useAdminMe";
+import { useConfirmDelete } from "../ConfirmDelete";
+import { DeleteUserModal } from "./DeleteUserModal";
 
 const CARD: React.CSSProperties = { background:"#101728", border:"1.5px solid rgba(91,167,214,0.35)", boxShadow:"0 0 0 1px rgba(91,167,214,0.12), 0 8px 24px rgba(0,0,0,0.35)", borderRadius:22 };
 const MONO: React.CSSProperties = { fontFamily:"var(--font-mono)" };
@@ -34,7 +37,7 @@ function toSpecialists(employees: DBEmployee[]) {
 }
 
 interface DBWGClient {
-  id: string; specialist_id: string | null; status: "intake"|"active"|"completed"|"paused";
+  id: string; user_id: string; specialist_id: string | null; status: "intake"|"active"|"completed"|"paused";
   reason: string | null; notes: string | null; completion_pct: number;
   intake_date: string; next_session_at: string | null;
   users: { full_name: string; email: string; phone: string | null; plan: string; subscription_waived: boolean } | null;
@@ -45,6 +48,7 @@ interface DBWGClient {
 function mapClient(r: DBWGClient): WGClient {
   return {
     id: r.id,
+    userId: r.user_id,
     name: r.users?.full_name ?? "Unknown",
     email: r.users?.email ?? "",
     phone: r.users?.phone ?? "",
@@ -79,7 +83,7 @@ interface WGSession {
 }
 
 interface WGClient {
-  id: string; name: string; email: string; phone: string; age?: number;
+  id: string; userId: string; name: string; email: string; phone: string; age?: number;
   plan: string; subscriptionWaived: boolean; specialist: string;
   status: ClientStatus; reason: string; intakeDate: string;
   sessions: WGSession[]; notes: string; completionPct: number;
@@ -110,7 +114,14 @@ function SessionRow({ session }: { session: WGSession }) {
 }
 
 /* ── Client card ─────────────────────────────────────────────────── */
-function ClientCard({ client, specialists, onUpdate }: { client: WGClient; specialists: ReturnType<typeof toSpecialists>; onUpdate: (id: string, changes: Partial<WGClient>) => Promise<boolean> }) {
+function ClientCard({ client, specialists, onUpdate, onRemove, onDeleteAccount }: {
+  client: WGClient; specialists: ReturnType<typeof toSpecialists>;
+  onUpdate: (id: string, changes: Partial<WGClient>) => Promise<boolean>;
+  /** Take them out of White Glove (null = no white_glove delete permission). */
+  onRemove: ((client: WGClient) => void) | null;
+  /** Delete their whole FPD account (null = no users delete permission). */
+  onDeleteAccount: ((client: WGClient) => void) | null;
+}) {
   const { prices: wgPrices } = usePlatform();
   const [expanded, setExpanded] = useState(false);
   const [addingNote, setAddingNote] = useState(false);
@@ -267,6 +278,24 @@ function ClientCard({ client, specialists, onUpdate }: { client: WGClient; speci
               <CheckCircle size={11}/> Mark Complete
             </button>
           </div>
+          {(onRemove || onDeleteAccount) && (
+            <div className="flex gap-2 flex-wrap">
+              {onRemove && (
+                <button onClick={() => onRemove(client)}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-2xl text-xs font-semibold"
+                  style={{ background:"rgba(217,165,94,0.08)", color:"#D9A55E", border:"1px solid rgba(217,165,94,0.2)" }}>
+                  <UserMinus size={11}/> Remove from White Glove
+                </button>
+              )}
+              {onDeleteAccount && (
+                <button onClick={() => onDeleteAccount(client)}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-2xl text-xs font-semibold"
+                  style={{ background:"rgba(252,129,129,0.08)", color:"#FC8181", border:"1px solid rgba(252,129,129,0.2)" }}>
+                  <Trash2 size={11}/> Delete account
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Payment method */}
           <div>
@@ -319,6 +348,28 @@ export function WhiteGloveAdmin() {
       toast.error(err instanceof Error ? err.message : "Failed to update client");
       return false;
     }
+  }
+
+  const { can } = useAdminMe();
+  const { requestDelete, confirmDialog } = useConfirmDelete();
+  const [deleteAccountOf, setDeleteAccountOf] = useState<WGClient | null>(null);
+  function removeClient(client: WGClient) {
+    requestDelete({
+      title: "Remove from White Glove?",
+      confirmLabel: "Remove",
+      noun: "White Glove client",
+      label: `${client.name}${client.email ? ` (${client.email})` : ""}`,
+      message: "Their White Glove record and scheduled sessions are removed, and a plan waiver given at enrolment is ended. Billed sessions and signed waivers are kept. Their FPD account is not deleted.",
+      onConfirm: async () => {
+        try {
+          const res = await adminApi.del<{ waiverEnded: boolean }>(`/white-glove/clients/${client.id}`);
+          toast.success(`${client.name} removed from White Glove${res.waiverEnded ? " — plan waiver ended" : ""}`);
+          refetchClients();
+        } catch (err) {
+          toast.error(err instanceof Error ? err.message : "Could not remove this client");
+        }
+      },
+    });
   }
 
   const filtered = filter === "all" ? clients : clients.filter(c => c.status === filter);
@@ -458,9 +509,20 @@ export function WhiteGloveAdmin() {
             <div style={{ color:"#8A9AB8", fontSize:17.5 }}>No clients in this category</div>
           </div>
         )}
-        {filtered.map(c => <ClientCard key={c.id} client={c} specialists={specialists} onUpdate={updateClient}/>)}
+        {filtered.map(c => <ClientCard key={c.id} client={c} specialists={specialists} onUpdate={updateClient}
+          onRemove={can("white_glove", "delete") ? removeClient : null}
+          onDeleteAccount={can("users", "delete") && c.email ? setDeleteAccountOf : null}/>)}
       </div>
       </>}
+
+      {confirmDialog}
+      {deleteAccountOf && (
+        <DeleteUserModal
+          user={{ id: deleteAccountOf.userId, name: deleteAccountOf.name, email: deleteAccountOf.email }}
+          onClose={() => setDeleteAccountOf(null)}
+          onDeleted={() => refetchClients()}
+        />
+      )}
 
       {/* Add client modal */}
       {showAdd && (

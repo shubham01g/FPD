@@ -34,6 +34,11 @@ export async function auditLog(c: Context, next: Next) {
   // { userId }) names it with c.set("auditTargetId", id).
   const targetType = inferred.targetType;
   const targetId = (c.get("auditTargetId") as string | undefined) ?? inferred.targetId;
+  // A delete handler names what it removed with c.set("auditMeta", { deleted:
+  // { kind, name, email } }), so the entry stays readable after the row is
+  // gone, and raises the severity with c.set("auditSeverity", "warning").
+  const metadata = (c.get("auditMeta") as Record<string, unknown> | undefined) ?? {};
+  const severity = (c.get("auditSeverity") as "info" | "warning" | "critical" | undefined) ?? "info";
 
   try {
     await adminClient().from("audit_logs").insert({
@@ -42,7 +47,8 @@ export async function auditLog(c: Context, next: Next) {
       action: `${method} ${path}`,
       target_type: targetType,
       target_id: targetId,
-      severity: "info",
+      severity,
+      metadata,
       ip_address: c.req.header("x-forwarded-for") ?? undefined,
     });
   } catch (err) {

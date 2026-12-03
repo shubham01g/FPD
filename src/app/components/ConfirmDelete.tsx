@@ -32,6 +32,12 @@ interface DeleteRequest {
   label: string;
   /** What kind of thing this is, e.g. "job". Defaults to "record". */
   noun?: string;
+  /** Extra line saying what else happens, e.g. "Commission history is kept." */
+  message?: string;
+  /** Overrides "Delete this {noun}?", e.g. "Clear the audit log?" */
+  title?: string;
+  /** Overrides the red button's "Delete", e.g. "Clear" or "Remove". */
+  confirmLabel?: string;
   onConfirm: () => void | Promise<void>;
 }
 
@@ -85,11 +91,12 @@ export function useConfirmDelete() {
           </div>
           <div style={{ minWidth: 0 }}>
             <div style={{ color: "#EFF2F9", fontSize: 17.5, fontWeight: 600 }}>
-              Delete this {pending.noun ?? "record"}?
+              {pending.title ?? `Delete this ${pending.noun ?? "record"}?`}
             </div>
             <div style={{ color: "#A3ADC9", fontSize: 15, lineHeight: 1.55, marginTop: 6, overflowWrap: "anywhere" }}>
               {pending.label ? <><strong style={{ color: "#EFF2F9", fontWeight: 600 }}>{pending.label}</strong> will be permanently removed. </> : null}
               This cannot be undone.
+              {pending.message ? <div style={{ marginTop: 8 }}>{pending.message}</div> : null}
             </div>
           </div>
         </div>
@@ -114,7 +121,7 @@ export function useConfirmDelete() {
               background: "#C25454", color: "#fff", fontSize: 15, fontWeight: 600,
               opacity: busy ? 0.7 : 1,
             }}>
-            {busy ? "Deleting…" : "Delete"}
+            {busy ? "Working…" : (pending.confirmLabel ?? "Delete")}
           </button>
         </div>
       </div>

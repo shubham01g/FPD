@@ -10,6 +10,7 @@ import { Hono } from "npm:hono";
 import { adminClient } from "../lib/supabaseAdmin.ts";
 import { EMAIL_CONFIGURED, MAILBOX, noticeEmail, sendEmail } from "../lib/email.ts";
 import { defaultOrigin } from "../lib/origins.ts";
+import { markDeleted } from "../lib/auditMeta.ts";
 
 const BYPASS_WINDOW_MS = 48 * 60 * 60 * 1000;
 
@@ -168,6 +169,33 @@ drState.put("/:userId", async (c) => {
   if (error) return c.json({ error: error.message }, 500);
   const notified = body.grant_bypass ? await notifyHolder(userId, true, data.bypass_expires_at) : false;
   return c.json({ state: data, notified });
+});
+
+// DELETE /admin/disaster-recovery/:userId/record — removes the member's
+// Disaster Recovery record entirely (an expired bypass otherwise lingers as
+// "EXPIRED" forever, because bypass_granted_at is kept). Refused while the
+// member pays for the add-on through Stripe: deleting the row would switch off
+// a feature they are paying for. Their account is not touched.
+drState.delete("/:userId/record", async (c) => {
+  const userId = c.req.param("userId");
+  const db = adminClient();
+  const { data: row, error: findErr } = await db
+    .from("disaster_recovery_state").select("user_id, addon_active, addon_source, bypass_granted, bypass_expires_at")
+    .eq("user_id", userId).maybeSingle();
+  if (findErr) return c.json({ error: findErr.message }, 500);
+  if (!row) return c.json({ error: "No disaster recovery record for that user" }, 404);
+  if (row.addon_active && row.addon_source === "stripe") {
+    return c.json({ error: "This member pays for the Disaster Recovery add-on. Cancel it in their billing first, then remove the record." }, 409);
+  }
+  const bypassOpen = row.bypass_granted && (!row.bypass_expires_at || new Date(row.bypass_expires_at).getTime() > Date.now());
+
+  const { error } = await db.from("disaster_recovery_state").delete().eq("user_id", userId);
+  if (error) return c.json({ error: error.message }, 500);
+
+  const { data: u } = await db.from("users").select("full_name, email").eq("id", userId).maybeSingle();
+  markDeleted(c, { kind: "disaster recovery record", name: u?.full_name ?? null, email: u?.email ?? null });
+  // An open emergency window just closed: tell the holder, as Revoke does.
+  return c.json({ deleted: true, notified: bypassOpen ? await notifyHolder(userId, false) : false });
 });
 
 // DELETE /admin/disaster-recovery/:userId — revoke an active bypass window

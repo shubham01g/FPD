@@ -1,9 +1,11 @@
 import { copyToClipboard, copyWithToast } from "../../utils/clipboard";
 import React, { useMemo, useState } from "react";
-import { Handshake, Building, Search, Eye, Edit, CheckCircle, XCircle, Send, X, Copy, Loader2, AlertCircle } from "lucide-react";
+import { Handshake, Building, Search, Eye, Edit, CheckCircle, XCircle, Send, X, Copy, Loader2, AlertCircle, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { adminApi } from "../../services/adminApi";
 import { useAdminFetch, ADMIN_LIVE_POLL_MS } from "../../hooks/useAdminFetch";
+import { useAdminMe } from "../../hooks/useAdminMe";
+import { useConfirmDelete } from "../ConfirmDelete";
 import { publicOrigin } from "../../utils/publicOrigin";
 
 interface PartnerRow {
@@ -227,6 +229,26 @@ export function PartnershipAdmin() {
   const totalMRR = partners.filter(p => p.status === "active").reduce((s, p) => s + Number(p.monthly_recurring), 0);
   const activePartners = partners.filter(p => p.status === "active").length;
 
+  const { can } = useAdminMe();
+  const { requestDelete, confirmDialog } = useConfirmDelete();
+  function deletePartner(partner: PartnerRow) {
+    requestDelete({
+      noun: "partner",
+      label: `${partner.organization_name} (${partner.contact_email})`,
+      message: "Their referral link and Enterprise API keys stop working, and their referred-account list is removed. Commission and payout history is kept for accounting; a white-label setup is kept but unlinked. The contact's own FPD member account is not affected.",
+      onConfirm: async () => {
+        try {
+          await adminApi.del(`/partnerships/${partner.id}`);
+          toast.success("Partner deleted");
+          if (detailPartner?.id === partner.id) setDetailPartner(null);
+          refetch();
+        } catch (err) {
+          toast.error(err instanceof Error ? err.message : "Could not delete this partner");
+        }
+      },
+    });
+  }
+
   async function toggleStatus(partner: PartnerRow) {
     const nextStatus = partner.status === "active" ? "suspended" : "active";
     setSavingId(partner.id);
@@ -399,6 +421,12 @@ export function PartnershipAdmin() {
               >
                 {partner.status === "active" ? <XCircle size={14} /> : <CheckCircle size={14} />}
               </button>
+              {can("partners", "delete") && (
+                <button onClick={() => deletePartner(partner)} title="Delete partner"
+                  aria-label={`Delete partner ${partner.organization_name}`} style={{ color: "#FC8181" }}>
+                  <Trash2 size={14} />
+                </button>
+              )}
             </div>
           </div>
         ))}
@@ -463,6 +491,7 @@ export function PartnershipAdmin() {
           </div>
         </div>
       )}
+      {confirmDialog}
     </div>
   );
 }

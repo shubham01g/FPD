@@ -12,6 +12,8 @@ import type { AdminPageId } from "./AdminLayout";
 import { PayoutManagement } from "./PayoutManagement";
 import { ContinuationFeeAdmin } from "./ContinuationFeeAdmin";
 import { ComplianceConsents } from "./ComplianceConsents";
+import { useAuditDelete, deletedLabel, type AuditMeta } from "./AuditLogActions";
+import { fmtWhen, relativeTime } from "../../utils/formatDate";
 import { adminApi, fetchAllAdminPages } from "../../services/adminApi";
 import { useAdminMe } from "../../hooks/useAdminMe";
 import { useAdminFetch, ADMIN_LIVE_POLL_MS } from "../../hooks/useAdminFetch";
@@ -82,6 +84,7 @@ interface AuditLogRow {
   target_id: string | null;
   severity: "info" | "warning" | "critical" | null;
   created_at: string;
+  metadata?: AuditMeta;
 }
 
 const PLAN_COLORS = ["#6E90C9", "#6FAE8B", "#D99A6B", "#F6AD55", "#7E6BD8"];
@@ -104,16 +107,6 @@ function formatDuration(totalSeconds: number): string {
   return `${mins}m ${secs}s`;
 }
 
-function relativeTime(iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime();
-  const mins = Math.round(diff / 60000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins} min ago`;
-  const hrs = Math.round(mins / 60);
-  if (hrs < 24) return `${hrs} hour${hrs === 1 ? "" : "s"} ago`;
-  const days = Math.round(hrs / 24);
-  return `${days} day${days === 1 ? "" : "s"} ago`;
-}
 
 /* Shown in place of a chart whose underlying data the platform does not
  * record anywhere. Says what is missing and what would populate it, so the
@@ -1041,20 +1034,7 @@ export function MasterAdmin({ onNavigate }: { onNavigate?: (page: AdminPageId) =
     ADMIN_LIVE_POLL_MS,
   );
   const auditPages = Math.max(1, Math.ceil((auditData?.total ?? 0) / AUDIT_PAGE));
-  const [clearingAudit, setClearingAudit] = useState(false);
-  async function clearAudit() {
-    if (!window.confirm("Clear the entire audit log? Every entry is permanently deleted for all admins and cannot be recovered. Export first if you need a copy.")) return;
-    setClearingAudit(true);
-    try {
-      const { cleared } = await adminApi.del<{ cleared: number }>("/audit");
-      toast.success(`Audit log cleared (${cleared} entries removed)`);
-      refetchAudit();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not clear the audit log");
-    } finally {
-      setClearingAudit(false);
-    }
-  }
+  const auditActions = useAuditDelete(refetchAudit, auditData?.total ?? 0);
   const { data: storageData } = useAdminFetch(
     () => adminApi.get<{ perPlan: { plan: string; planName: string; avgUsedGb: number; limitGb: number }[]; totals: { totalStorageGb: number; totalOverageGb: number; avgPerUserGb: number; overageRatePerGb: number | null } }>("/analytics/storage"),
     [],
@@ -1725,12 +1705,7 @@ export function MasterAdmin({ onNavigate }: { onNavigate?: (page: AdminPageId) =
                 <button disabled={auditPage <= 1} onClick={() => setAuditPage(p => Math.max(1, p - 1))} className="px-2 py-1 rounded-lg text-xs" style={{background:"rgba(255,255,255,0.06)",color:"#E8EDF5",opacity:auditPage<=1?0.4:1}}>‹ Newer</button>
                 <button disabled={auditPage >= auditPages} onClick={() => setAuditPage(p => Math.min(auditPages, p + 1))} className="px-2 py-1 rounded-lg text-xs" style={{background:"rgba(255,255,255,0.06)",color:"#E8EDF5",opacity:auditPage>=auditPages?0.4:1}}>Older ›</button>
               </>}
-              {can("audit", "delete") && <button onClick={() => void clearAudit()} disabled={clearingAudit || logs.length === 0}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold"
-                style={{background:"rgba(252,129,129,0.08)",color:"#FC8181",border:"1px solid rgba(252,129,129,0.2)",
-                  cursor:clearingAudit || logs.length === 0 ? "not-allowed" : "pointer",opacity:clearingAudit || logs.length === 0 ? 0.5 : 1}}>
-                <Trash2 size={12}/> {clearingAudit ? "Clearing…" : "Clear"}
-              </button>}
+              {auditActions.clearMenu}
             </div>
           </div>
           {auditLoading && <div className="px-5 py-8 text-center" style={{color:"#8A9AB8"}}>Loading audit trail…</div>}
@@ -1748,9 +1723,16 @@ export function MasterAdmin({ onNavigate }: { onNavigate?: (page: AdminPageId) =
                 <div style={{width:7,height:7,borderRadius:"50%",background:sc,boxShadow:`0 0 6px ${sc}`,flexShrink:0}}/>
                 <div style={{color:"#8A9AB8",fontSize:12.5,...MONO,flexShrink:0,minWidth:80}}>{log.id.slice(0,8)}</div>
                 <div style={{color:"#8A9AB8",fontSize:15,flexShrink:0,minWidth:140,...MONO}}>{log.actor_email ?? "system"}</div>
-                <div style={{color:"#E8EDF5",fontSize:16,flex:1}}>{log.action}</div>
+                <div style={{color:"#E8EDF5",fontSize:16,flex:1,minWidth:0}}>
+                  {log.action}
+                  {deletedLabel(log.metadata) && <div style={{color:"#D9A55E",fontSize:13.5,marginTop:2}}>{deletedLabel(log.metadata)}</div>}
+                </div>
                 <div style={{color:"#8A9AB8",fontSize:15,...MONO,flexShrink:0}}>{target || "—"}</div>
-                <div style={{color:"#8A9AB8",fontSize:14,...MONO,flexShrink:0}}>{relativeTime(log.created_at)}</div>
+                <div style={{flexShrink:0,textAlign:"right"}} title={new Date(log.created_at).toString()}>
+                  <div style={{color:"#C4CCE0",fontSize:14,...MONO,whiteSpace:"nowrap"}}>{fmtWhen(log.created_at)}</div>
+                  <div style={{color:"#8A9AB8",fontSize:12.5,...MONO}}>{relativeTime(log.created_at)}</div>
+                </div>
+                {auditActions.deleteButton(log)}
               </div>
             );
           })}
@@ -1859,6 +1841,7 @@ export function MasterAdmin({ onNavigate }: { onNavigate?: (page: AdminPageId) =
           onCreated={refetchUsers}
         />
       )}
+      {auditActions.confirmDialog}
     </div>
   );
 }
