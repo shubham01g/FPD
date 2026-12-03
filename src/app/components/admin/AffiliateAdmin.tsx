@@ -1,9 +1,11 @@
 import React, { useMemo, useState } from "react";
-import { Users, Search, Eye, Edit, CheckCircle, XCircle, Loader2, AlertCircle } from "lucide-react";
+import { Users, Search, Eye, Edit, CheckCircle, XCircle, Loader2, AlertCircle, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { UserAvatar } from "./UserAvatar";
 import { adminApi } from "../../services/adminApi";
 import { useAdminFetch, ADMIN_LIVE_POLL_MS } from "../../hooks/useAdminFetch";
+import { useAdminMe } from "../../hooks/useAdminMe";
+import { useConfirmDelete } from "../ConfirmDelete";
 
 interface AffiliateRow {
   id: string;
@@ -110,6 +112,26 @@ export function AffiliateAdmin() {
     } finally {
       setSavingEdit(false);
     }
+  }
+
+  const { can } = useAdminMe();
+  const { requestDelete, confirmDialog } = useConfirmDelete();
+  function deleteAffiliate(aff: AffiliateRow) {
+    requestDelete({
+      noun: "affiliate account",
+      label: `${aff.users?.full_name ?? aff.referral_code}${aff.users?.email ? ` (${aff.users.email})` : ""}`,
+      message: "Their referral link stops working. Commission and payout history is kept for accounting. Their own FPD member account is not affected.",
+      onConfirm: async () => {
+        try {
+          await adminApi.del(`/affiliates/${aff.id}`);
+          toast.success("Affiliate account deleted");
+          if (detailAff?.id === aff.id) setDetailAff(null);
+          refetch();
+        } catch (err) {
+          toast.error(err instanceof Error ? err.message : "Could not delete this affiliate");
+        }
+      },
+    });
   }
 
   async function toggleStatus(aff: AffiliateRow) {
@@ -274,6 +296,12 @@ export function AffiliateAdmin() {
                   >
                     {aff.status === "active" ? <XCircle size={14} /> : <CheckCircle size={14} />}
                   </button>
+                  {can("affiliates", "delete") && (
+                    <button onClick={() => deleteAffiliate(aff)} title="Delete affiliate account"
+                      aria-label={`Delete affiliate ${aff.users?.full_name ?? aff.referral_code}`} style={{ color: "#FC8181" }}>
+                      <Trash2 size={14} />
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
@@ -332,6 +360,7 @@ export function AffiliateAdmin() {
           </div>
         </div>
       )}
+      {confirmDialog}
     </div>
   );
 }

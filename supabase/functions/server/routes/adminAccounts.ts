@@ -7,6 +7,8 @@ import { adminClient } from "../lib/supabaseAdmin.ts";
 import type { AdminUser } from "../middleware/adminAuth.ts";
 import { EMAIL_CONFIGURED, adminInviteEmail, linkOrigin, sendEmail } from "../lib/email.ts";
 import { sha256Hex } from "../lib/contactLink.ts";
+import { deleteUserCompletely } from "../lib/deleteUser.ts";
+import { markDeleted } from "../lib/auditMeta.ts";
 
 /* Only a SHA-256 of an invite token is stored (migration 054); the raw token
    travels once, in the email. These columns never leave the server. */
@@ -138,6 +140,64 @@ adminAccounts.patch("/:id", async (c) => {
   if (error) return c.json({ error: error.message }, 500);
   if (!data) return c.json({ error: "Admin account not found" }, 404);
   return c.json({ account: data });
+});
+
+// DELETE /admin/admin-accounts/:id — remove a team member entirely.
+// 1. users.is_admin goes false FIRST: requireAdmin treats an is_admin account
+//    with no admin_accounts row as an unrestricted super admin, so the row
+//    must never be gone while the flag is still on.
+// 2. The admin_accounts row is deleted.
+// 3. "Smart delete": the sign-in is deleted too when it is admin-only. A
+//    person who also pays for their own vault keeps their member account.
+// A sub-admin can't delete a super admin, so the actor of any super-admin
+// delete is itself a super admin: the last super admin can never be removed.
+adminAccounts.delete("/:id", async (c) => {
+  const id = c.req.param("id");
+  const actor = c.get("admin" as never) as AdminUser;
+  const db = adminClient();
+
+  const { data: target, error: targetErr } = await db
+    .from("admin_accounts").select("id, name, email, role, status, user_id").eq("id", id).maybeSingle();
+  if (targetErr) return c.json({ error: targetErr.message }, 500);
+  if (!target) return c.json({ error: "Admin account not found" }, 404);
+
+  const isSelf = target.user_id === actor.id || String(target.email).toLowerCase() === actor.email.toLowerCase();
+  if (isSelf) return c.json({ error: "You can't delete your own admin account" }, 400);
+  if (target.role === "super_admin" && !canGrantSuperAdmin(actor)) {
+    return c.json({ error: "Only a super admin can delete a super admin" }, 403);
+  }
+
+  // The sign-in this admin row belongs to. A pending invite has none yet.
+  let userId: string | null = target.user_id ?? null;
+  if (!userId && target.status !== "invited") {
+    const { data: u } = await db.from("users").select("id").ilike("email", target.email).maybeSingle();
+    userId = u?.id ?? null;
+  }
+
+  if (userId) {
+    const { error } = await db.from("users").update({ is_admin: false }).eq("id", userId);
+    if (error) return c.json({ error: `Could not remove admin access: ${error.message}` }, 500);
+  }
+  const { error: delErr } = await db.from("admin_accounts").delete().eq("id", id);
+  if (delErr) return c.json({ error: delErr.message }, 500);
+
+  let loginDeleted = false;
+  let loginKeptReason: string | null = null;
+  if (userId) {
+    const { data: liveSubs } = await db.from("subscriptions").select("id")
+      .eq("user_id", userId).in("status", ["active", "trialing", "past_due"]);
+    const paying = (liveSubs ?? []).some((s) => !String(s.id).startsWith("comp_"));
+    if (paying) {
+      loginKeptReason = "They also have a paid membership, so their member account was kept.";
+    } else {
+      const result = await deleteUserCompletely(userId, actor.id);
+      if (result.ok) loginDeleted = true;
+      else loginKeptReason = `Their sign-in was kept: ${result.error}`;
+    }
+  }
+
+  markDeleted(c, { kind: "admin", name: target.name, email: target.email, role: target.role, loginDeleted });
+  return c.json({ deleted: true, loginDeleted, loginKeptReason });
 });
 
 // POST /admin/admin-accounts/:id/resend-invite — new token + expiry.

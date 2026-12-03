@@ -3,15 +3,17 @@
 // Every consent members have given, with the time, IP address, browser and
 // the exact words shown — the onboarding clickwrap, the Vital Clone
 // data-sharing consent, billing terms ticked before checkout and signed White
-// Glove waivers. Read-only: the server keeps these records append-only
-// (supabase/functions/server/routes/adminCompliance.ts). Modelled on Vital
-// Clone's Admin › Compliance & Consents page.
+// Glove waivers. A super admin can delete one record or clear a log; every
+// delete is written to the audit log (routes/adminCompliance.ts). Modelled on
+// Vital Clone's Admin › Compliance & Consents page.
 import React, { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ChevronDown, ChevronRight, Download, FileSignature, RefreshCw, Search } from "lucide-react";
+import { ChevronDown, ChevronRight, Download, FileSignature, RefreshCw, Search, Trash2 } from "lucide-react";
 import { adminApi, fetchAllAdminPages } from "../../services/adminApi";
 import { useAdminFetch } from "../../hooks/useAdminFetch";
 import { downloadCSV } from "../../utils/exportCsv";
+import { useAdminMe } from "../../hooks/useAdminMe";
+import { useConfirmDelete } from "../ConfirmDelete";
 
 type LogId = "onboarding" | "vital_clone" | "billing" | "waivers";
 type Row = Record<string, any> & { id: string; member_name: string | null; member_email: string | null };
@@ -32,6 +34,20 @@ const LOGS: { id: LogId; label: string; blurb: string }[] = [
   { id: "vital_clone", label: "Vital Clone", blurb: "Agreeing to share name and email with Vital Clone before the one-click sign-in." },
   { id: "billing", label: "Billing terms", blurb: "Auto-renewal and card-on-file terms ticked before each Stripe Checkout." },
   { id: "waivers", label: "White Glove waivers", blurb: "Authorization waivers clients signed for a White Glove specialist." },
+];
+
+/* What else happens when a record of this log is deleted. */
+const DELETE_EFFECT: Record<LogId, string> = {
+  onboarding: "The member will be asked to tick the five onboarding boxes again on their next visit.",
+  vital_clone: "The member will be asked for Vital Clone consent again the next time they open Vital Clone.",
+  billing: "A White Glove card saved under these terms stays saved, but is no longer linked to them.",
+  waivers: "The signed waiver is removed from White Glove › Waivers too.",
+};
+
+const CLEAR_CHOICES = [
+  { value: "all", label: "Clear this log", days: null as number | null },
+  { value: "30", label: "Clear older than 30 days", days: 30 },
+  { value: "90", label: "Clear older than 90 days", days: 90 },
 ];
 
 const PAGE = 100;
@@ -167,6 +183,48 @@ export function ComplianceConsents() {
     }
   }
 
+  const { isSuper: canDelete } = useAdminMe();
+  const { requestDelete, confirmDialog } = useConfirmDelete();
+  function deleteRecord(r: Row) {
+    requestDelete({
+      noun: "consent record",
+      label: `${meta.label} — ${r.member_name || r.member_email || "deleted account"}, ${when(timeOf(log, r))}`,
+      message: `${DELETE_EFFECT[log]} The delete is recorded in the audit log.`,
+      onConfirm: async () => {
+        try {
+          await adminApi.del(`/compliance/${log}/${r.id}`);
+          toast.success("Consent record deleted");
+          setOpen(null);
+          refetch();
+        } catch (err) {
+          toast.error(err instanceof Error ? err.message : "Could not delete this record");
+        }
+      },
+    });
+  }
+  function clearLog(choice: string) {
+    const c = CLEAR_CHOICES.find((x) => x.value === choice);
+    if (!c) return;
+    const before = c.days ? new Date(Date.now() - c.days * 86_400_000).toISOString() : null;
+    requestDelete({
+      title: c.days ? `Clear ${meta.label} records older than ${c.days} days?` : `Clear the ${meta.label} log?`,
+      label: "",
+      confirmLabel: "Clear",
+      message: `${c.days ? "Every record from before " + new Date(before!).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "Every record in this log"} is permanently deleted. Download the CSV first if you need a copy. ${DELETE_EFFECT[log]}`,
+      onConfirm: async () => {
+        try {
+          const { cleared } = await adminApi.del<{ cleared: number }>(`/compliance/${log}${before ? `?before=${encodeURIComponent(before)}` : ""}`);
+          toast.success(`${meta.label}: ${cleared} record${cleared === 1 ? "" : "s"} cleared`);
+          setOpen(null);
+          setPage(1);
+          refetch();
+        } catch (err) {
+          toast.error(err instanceof Error ? err.message : "Could not clear this log");
+        }
+      },
+    });
+  }
+
   const btn: React.CSSProperties = { background: "rgba(255,255,255,0.06)", color: TEXT, border: "1px solid rgba(91,110,225,0.18)" };
 
   return (
@@ -177,7 +235,7 @@ export function ComplianceConsents() {
           <div style={{ color: "#AEB9F5", fontSize: 12.5, fontWeight: 700, letterSpacing: "0.1em", ...MONO }}>COMPLIANCE · AUDIT TRAIL</div>
           <h3 style={{ fontFamily: "var(--font-display)", fontSize: 24, color: "#EFF2F9", marginTop: 4 }}>Consent Records</h3>
           <p style={{ color: MUTED, fontSize: 14.5, marginTop: 4, maxWidth: 720 }}>
-            Every consent members have given, with the time, IP address, browser and the exact words shown. Records can't be edited or deleted.
+            Every consent members have given, with the time, IP address, browser and the exact words shown.{canDelete ? " A super admin can delete records; each delete is recorded in the audit log." : ""}
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
@@ -188,6 +246,19 @@ export function ComplianceConsents() {
             style={{ background: "linear-gradient(180deg,#7E6BD8,#5B6EE1)", color: "#fff", opacity: exporting ? 0.6 : 1 }}>
             <Download size={14} /> {exporting ? "Exporting…" : "Download CSV"}
           </button>
+          {canDelete && (
+            <label className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold"
+              style={{ background: "rgba(252,129,129,0.08)", color: "#FC8181", border: "1px solid rgba(252,129,129,0.2)",
+                cursor: (current?.total ?? 0) === 0 ? "not-allowed" : "pointer", opacity: (current?.total ?? 0) === 0 ? 0.5 : 1 }}>
+              <Trash2 size={14} />
+              <select value="" disabled={(current?.total ?? 0) === 0} aria-label={`Clear the ${meta.label} log`}
+                onChange={(e) => { clearLog(e.target.value); e.currentTarget.value = ""; }}
+                style={{ background: "transparent", color: "#FC8181", border: "none", outline: "none", fontSize: 14, fontWeight: 600, cursor: "inherit", appearance: "none" }}>
+                <option value="" disabled hidden>Clear…</option>
+                {CLEAR_CHOICES.map((c) => <option key={c.value} value={c.value} style={{ color: "#141B2D" }}>{c.label}</option>)}
+              </select>
+            </label>
+          )}
         </div>
       </div>
 
@@ -238,7 +309,8 @@ export function ComplianceConsents() {
           const old = version && current?.currentVersion && version !== current.currentVersion;
           return (
             <div key={r.id} className="border-b" style={{ borderColor: "rgba(91,110,225,0.06)", background: i % 2 ? "rgba(255,255,255,0.025)" : "transparent" }}>
-              <button onClick={() => setOpen(isOpen ? null : r.id)} className="w-full text-left flex items-center gap-3 px-4 sm:px-5 py-3 flex-wrap">
+              <div className="flex items-center">
+              <button onClick={() => setOpen(isOpen ? null : r.id)} className="flex-1 min-w-0 text-left flex items-center gap-3 px-4 sm:px-5 py-3 flex-wrap">
                 {isOpen ? <ChevronDown size={15} color={MUTED} /> : <ChevronRight size={15} color={MUTED} />}
                 <div style={{ flex: "1 1 220px", minWidth: 0 }}>
                   <div style={{ color: TEXT, fontSize: 15.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -263,6 +335,13 @@ export function ComplianceConsents() {
                   <span style={{ color: MUTED, fontSize: 13.5, ...MONO, whiteSpace: "nowrap" }}>{ipOf(log, r) || "no IP"}</span>
                 </div>
               </button>
+              {canDelete && (
+                <button onClick={() => deleteRecord(r)} title="Delete this record" aria-label="Delete this consent record"
+                  className="flex-shrink-0 flex items-center justify-center" style={{ color: "#FC8181", width: 44, height: 44, marginRight: 8 }}>
+                  <Trash2 size={15} />
+                </button>
+              )}
+              </div>
 
               {isOpen && (
                 <div className="px-4 sm:px-12 pb-4 grid gap-4">
@@ -301,9 +380,10 @@ export function ComplianceConsents() {
         })}
 
         <div className="px-5 py-3 flex justify-end" style={{ background: "rgba(10,10,15,0.6)" }}>
-          <Pill>Append-only record · {current?.total ?? 0} total</Pill>
+          <Pill>{current?.total ?? 0} total</Pill>
         </div>
       </div>
+      {confirmDialog}
     </div>
   );
 }

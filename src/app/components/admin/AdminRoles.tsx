@@ -5,7 +5,7 @@ import {
   Crown, Users, BarChart3, DollarSign, HardDrive, UserCheck,
   TrendingUp, Bell, Star, Settings, Mail, FileText, Key,
   AlertTriangle, Save, ToggleLeft, ToggleRight, RefreshCw, Copy,
-  Handshake, Code, Loader2, AlertCircle
+  Handshake, Code, Loader2, AlertCircle, Trash2
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "../../context/AuthContext";
@@ -15,6 +15,7 @@ import { useAdminMe } from "../../hooks/useAdminMe";
 import { copyToClipboard, copyWithToast } from "../../utils/clipboard";
 import { TwoFactorSettingsCard } from "../twofa/TwoFactorSettingsCard";
 import { publicOrigin } from "../../utils/publicOrigin";
+import { useConfirmDelete } from "../ConfirmDelete";
 
 const CARD: React.CSSProperties = { background:"#101728", border:"1px solid rgba(91,110,225,0.16)", borderRadius:20 };
 const INPUT: React.CSSProperties = { background:"#141B2E", border:"1px solid rgba(91,110,225,0.3)", borderRadius:10, padding:"8px 12px", fontSize:16, color:"#FFFFFF", outline:"none", width:"100%" };
@@ -225,17 +226,20 @@ function PermissionRow({
 
 /* ── Admin account card ──────────────────────────────────────────── */
 function AdminCard({
-  admin, onUpdate, onRevoke, onResend, isSelf, viewerIsSuper, viewerCanEdit
+  admin, onUpdate, onRevoke, onResend, onDelete, isSelf, viewerIsSuper, viewerCanEdit, viewerCanDelete
 }: {
   admin: AdminAccount;
   onUpdate: (id: string, changes: Partial<AdminAccount>) => Promise<boolean>;
   onRevoke: (id: string) => Promise<boolean>;
   onResend: (id: string) => Promise<void>;
+  onDelete: (admin: AdminAccount) => void;
   isSelf: boolean;
   /** Only a super admin may change roles/permissions or resend invites, never on themselves (adminAccounts.ts). */
   viewerIsSuper: boolean;
   /** admin_team edit: suspend / reactivate a non-super admin. */
   viewerCanEdit: boolean;
+  /** admin_team delete: remove the team member entirely (never yourself; a super admin only by a super admin). */
+  viewerCanDelete: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [editingPerms, setEditingPerms] = useState(false);
@@ -309,6 +313,13 @@ function AdminCard({
                 className="flex items-center gap-1 px-3 py-1.5 rounded-2xl text-xs"
                 style={{ background:"rgba(246,173,85,0.08)", color:"#F6AD55", border:"1px solid rgba(246,173,85,0.2)" }}>
                 <Send size={11}/> Resend Invite
+              </button>
+            )}
+            {viewerCanDelete && !isSelf && (viewerIsSuper || !isSuper) && (
+              <button onClick={() => onDelete(admin)} aria-label={`Delete ${admin.name}`}
+                className="flex items-center gap-1 px-3 py-1.5 rounded-2xl text-xs"
+                style={{ background:"rgba(194,84,84,0.12)", color:"#FC8181", border:"1px solid rgba(252,129,129,0.3)" }}>
+                <Trash2 size={11}/> Delete
               </button>
             )}
             <button onClick={() => setExpanded(!expanded)} style={{ color:"#8A9AB8" }}>
@@ -471,6 +482,24 @@ export function AdminRoles() {
     }
   }
   async function revokeAdmin(id: string) { return updateAdmin(id, { status:"suspended" }); }
+  const { requestDelete, confirmDialog } = useConfirmDelete();
+  function deleteAdmin(admin: AdminAccount) {
+    requestDelete({
+      label: `${admin.name} (${admin.email})`,
+      noun: "team member",
+      message: "Their admin access and admin record are removed. If the sign-in is admin-only it is deleted too; if they also pay for their own vault, that member account is kept.",
+      onConfirm: async () => {
+        try {
+          const res = await adminApi.del<{ loginDeleted: boolean; loginKeptReason: string | null }>(`/admin-accounts/${admin.id}`);
+          toast.success(res.loginDeleted ? `${admin.name} and their sign-in were deleted` : `${admin.name} was removed from the admin team`);
+          if (res.loginKeptReason) toast.info(res.loginKeptReason);
+          refetch();
+        } catch (err) {
+          toast.error(err instanceof Error ? err.message : "Could not delete this team member");
+        }
+      },
+    });
+  }
   async function resendInvite(id: string) {
     try {
       const res = await adminApi.post<{ account: DBAdminAccount; inviteToken?: string; emailed?: boolean; emailError?: string }>(`/admin-accounts/${id}/resend-invite`);
@@ -635,7 +664,7 @@ export function AdminRoles() {
           <div className="text-center py-10" style={{ color:"#8A9AB8" }}>No admin accounts match your filter.</div>
         )}
         {filtered.map(admin => (
-          <AdminCard key={admin.id} admin={admin} onUpdate={updateAdmin} onRevoke={revokeAdmin} onResend={resendInvite} isSelf={!!authUser?.email && admin.email?.toLowerCase() === authUser.email.toLowerCase()} viewerIsSuper={viewerIsSuper} viewerCanEdit={can("admin_team", "edit")}/>
+          <AdminCard key={admin.id} admin={admin} onUpdate={updateAdmin} onRevoke={revokeAdmin} onResend={resendInvite} onDelete={deleteAdmin} isSelf={!!authUser?.email && admin.email?.toLowerCase() === authUser.email.toLowerCase()} viewerIsSuper={viewerIsSuper} viewerCanEdit={can("admin_team", "edit")} viewerCanDelete={can("admin_team", "delete")}/>
         ))}
       </div>
 
@@ -863,6 +892,7 @@ export function AdminRoles() {
           </div>
         </div>
       )}
+      {confirmDialog}
     </div>
   );
 }

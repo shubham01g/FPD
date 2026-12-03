@@ -1,5 +1,6 @@
 import { Hono } from "npm:hono";
 import { adminClient } from "../lib/supabaseAdmin.ts";
+import { markDeleted } from "../lib/auditMeta.ts";
 import { isLivemode } from "../lib/stripe.ts";
 import { EMAIL_CONFIGURED, linkOrigin, noticeEmail, sendEmail } from "../lib/email.ts";
 
@@ -155,6 +156,28 @@ partnerships.patch("/:id", async (c) => {
   if (error) return c.json({ error: error.message }, 500);
   if (!data) return c.json({ error: "Partner not found" }, 404);
   return c.json({ partner: data });
+});
+
+// DELETE /admin/partnerships/:id — removes the partner. Its referred-account
+// links and Enterprise API keys go with it (so the keys stop working at once);
+// commission rows and payouts are kept for accounting, and any white-label
+// config is unlinked rather than deleted (migration 20261203120001). The
+// contact's own FPD member account is not touched.
+partnerships.delete("/:id", async (c) => {
+  const id = c.req.param("id");
+  const db = adminClient();
+  const { data: partner, error: findErr } = await db
+    .from("partners").select("id, organization_name, contact_email").eq("id", id).maybeSingle();
+  if (findErr) return c.json({ error: findErr.message }, 500);
+  if (!partner) return c.json({ error: "Partner not found" }, 404);
+
+  const { count: keptCommissions } = await db
+    .from("partner_commissions").select("id", { count: "exact", head: true }).eq("partner_id", id);
+  const { error } = await db.from("partners").delete().eq("id", id);
+  if (error) return c.json({ error: error.message }, 500);
+
+  markDeleted(c, { kind: "partner", name: partner.organization_name, email: partner.contact_email, keptCommissions: keptCommissions ?? 0 });
+  return c.json({ deleted: true, keptCommissions: keptCommissions ?? 0 });
 });
 
 export default partnerships;

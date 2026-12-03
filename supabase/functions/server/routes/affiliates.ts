@@ -1,5 +1,6 @@
 import { Hono } from "npm:hono";
 import { adminClient } from "../lib/supabaseAdmin.ts";
+import { markDeleted } from "../lib/auditMeta.ts";
 
 const affiliates = new Hono();
 
@@ -56,6 +57,28 @@ affiliates.patch("/:id", async (c) => {
   if (error) return c.json({ error: error.message }, 500);
   if (!data) return c.json({ error: "Affiliate not found" }, 404);
   return c.json({ affiliate: data });
+});
+
+// DELETE /admin/affiliates/:id — removes the affiliate account. Referral links
+// go with it; commission rows and payouts are kept for accounting (migration
+// 20261203120001: commissions are unlinked, with the name kept as text). The
+// person's own FPD member account is not touched.
+affiliates.delete("/:id", async (c) => {
+  const id = c.req.param("id");
+  const db = adminClient();
+  const { data: aff, error: findErr } = await db
+    .from("affiliates").select("id, referral_code, users(email, full_name)").eq("id", id).maybeSingle();
+  if (findErr) return c.json({ error: findErr.message }, 500);
+  if (!aff) return c.json({ error: "Affiliate not found" }, 404);
+
+  const { count: keptCommissions } = await db
+    .from("affiliate_commissions").select("id", { count: "exact", head: true }).eq("affiliate_id", id);
+  const { error } = await db.from("affiliates").delete().eq("id", id);
+  if (error) return c.json({ error: error.message }, 500);
+
+  const user = (Array.isArray(aff.users) ? aff.users[0] : aff.users) as { email?: string; full_name?: string } | null;
+  markDeleted(c, { kind: "affiliate", name: user?.full_name ?? aff.referral_code, email: user?.email ?? null, keptCommissions: keptCommissions ?? 0 });
+  return c.json({ deleted: true, keptCommissions: keptCommissions ?? 0 });
 });
 
 export default affiliates;

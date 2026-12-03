@@ -1,6 +1,7 @@
 import { Hono } from "npm:hono";
 import { adminClient } from "../lib/supabaseAdmin.ts";
 import type { AdminUser } from "../middleware/adminAuth.ts";
+import { markDeleted } from "../lib/auditMeta.ts";
 
 const audit = new Hono();
 
@@ -31,23 +32,41 @@ audit.get("/", async (c) => {
   return c.json({ logs: data, total: count, page, pageSize });
 });
 
-// DELETE /admin/audit — wipes every entry. Super admins only: the log is the
-// record of what admins did, so an admin whose role merely has "delete" on the
-// audit module must not be able to erase their own tracks. The auditLog
-// middleware runs after this handler, so the clear itself is the first entry
-// in the fresh log.
+// DELETE /admin/audit[?before=ISO] — wipes every entry, or only the entries
+// older than `before`. Super admins only: the log is the record of what admins
+// did, so an admin whose role merely has "delete" on the audit module must not
+// be able to erase their own tracks. The auditLog middleware runs after this
+// handler, so the clear itself is the first entry in the fresh log.
 audit.delete("/", async (c) => {
   const actor = c.get("admin" as never) as AdminUser;
   if (!(actor.permissions === null || actor.role === "super_admin")) {
     return c.json({ error: "Only a super admin can clear the audit log" }, 403);
   }
+  const before = c.req.query("before");
+  if (before && Number.isNaN(Date.parse(before))) return c.json({ error: "'before' must be a date" }, 400);
+
   // PostgREST refuses an unfiltered delete; this filter matches every row.
-  const { error, count } = await adminClient()
-    .from("audit_logs")
-    .delete({ count: "exact" })
-    .not("id", "is", null);
+  let q = adminClient().from("audit_logs").delete({ count: "exact" }).not("id", "is", null);
+  if (before) q = q.lt("created_at", new Date(before).toISOString());
+  const { error, count } = await q;
   if (error) return c.json({ error: error.message }, 500);
+  markDeleted(c, { kind: "audit log", name: before ? `entries before ${before}` : "all entries", count: count ?? 0 });
   return c.json({ cleared: count ?? 0 });
+});
+
+// DELETE /admin/audit/:id — one entry. Super admins only, as above; the
+// removal is itself logged, naming the entry that was removed.
+audit.delete("/:id", async (c) => {
+  const actor = c.get("admin" as never) as AdminUser;
+  if (!(actor.permissions === null || actor.role === "super_admin")) {
+    return c.json({ error: "Only a super admin can delete audit entries" }, 403);
+  }
+  const id = c.req.param("id");
+  const { data, error } = await adminClient().from("audit_logs").delete().eq("id", id).select("action, actor_email, created_at").maybeSingle();
+  if (error) return c.json({ error: error.message }, 500);
+  if (!data) return c.json({ error: "Audit entry not found" }, 404);
+  markDeleted(c, { kind: "audit entry", name: data.action, email: data.actor_email, at: data.created_at });
+  return c.json({ deleted: true });
 });
 
 export default audit;
