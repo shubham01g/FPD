@@ -609,7 +609,7 @@ Processed on the 1st of each month. Minimum payout: $50. Payment via ACH or PayP
 
 ## 11. Admin Portal — Command Center
 
-> **Backend status (Milestone 3):** the tabs described below are the `MasterAdmin.tsx` Command Center — its Overview/Analytics/Revenue/Storage tabs are still demo data. The *separate* top-level admin screens (ID Verification, Affiliate Admin, Partnership Admin, Payouts, Email Templates, White Label, Subscription Config, $199 Fee, Enterprise API, Admin Team & Roles) are now backed by a real API — see the README's [§38 Admin Backend API](README.md#38-admin-backend-api-milestone-3) for routes, and its Developer Handoff Checklist for what's still outstanding (most notably: admin login is still fake, so none of this can be exercised against a live project yet).
+> **Backend status (Milestone 3):** the tabs described below are the `MasterAdmin.tsx` Command Center — its Overview/Analytics/Revenue/Storage tabs read live data from `/admin/analytics` (panels whose data isn't collected say so instead of showing numbers). The *separate* top-level admin screens (ID Verification, Affiliate Admin, Partnership Admin, Payouts, Email Templates, White Label, Subscription Config, $199 Fee, Enterprise API, Admin Team & Roles) are now backed by a real API — see the README's [§38 Admin Backend API](README.md#38-admin-backend-api-milestone-3) for routes, and its Developer Handoff Checklist for what's still outstanding (most notably: admin login is still fake, so none of this can be exercised against a live project yet).
 
 ### How to Access
 

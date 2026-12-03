@@ -24,7 +24,8 @@ type Obj = Record<string, any>;
 interface Ledger {
   table: "affiliate_commissions" | "partner_commissions";
   owner: "affiliate_id" | "partner_id";
-  /** Columns copied from the earned row onto its reversals. */
+  /** Columns copied from the earned row onto its reversals. The name is one of
+   *  them: once the owner is deleted, it is all that says whose row it is. */
   link: string[];
   recalc: (ownerId: string) => Promise<void>;
 }
@@ -37,11 +38,11 @@ async function rpc(name: string, args: Record<string, unknown>) {
 }
 
 const AFFILIATE: Ledger = {
-  table: "affiliate_commissions", owner: "affiliate_id", link: ["referral_id"],
+  table: "affiliate_commissions", owner: "affiliate_id", link: ["referral_id", "affiliate_name"],
   recalc: (id) => rpc("recalc_affiliate_totals", { p_affiliate: id }),
 };
 const PARTNER: Ledger = {
-  table: "partner_commissions", owner: "partner_id", link: ["partner_account_id"],
+  table: "partner_commissions", owner: "partner_id", link: ["partner_account_id", "partner_name"],
   recalc: (id) => rpc("recalc_partner_totals", { p_partner: id }),
 };
 const LEDGERS = [AFFILIATE, PARTNER];

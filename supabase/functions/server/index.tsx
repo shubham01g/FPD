@@ -15,6 +15,7 @@ import analytics from "./routes/analytics.ts";
 import users from "./routes/users.ts";
 import verification from "./routes/verification.ts";
 import audit from "./routes/audit.ts";
+import reports from "./routes/reports.ts";
 import adminCompliance from "./routes/adminCompliance.ts";
 import affiliates from "./routes/affiliates.ts";
 import partnerships from "./routes/partnerships.ts";
@@ -126,6 +127,9 @@ admin.use("/analytics/payments", requireAnyModulePermission(["analytics", "reven
 admin.use("/analytics/storage", requireAnyModulePermission(["analytics", "storage"]));
 admin.use("/analytics/demographics", requireModulePermission("analytics"));
 admin.use("/analytics/engagement", requireModulePermission("analytics"));
+// Churn, growth vs churn, retention, vault completion and the health tiles:
+// the Overview tab shows growth vs churn and the churn KPI too.
+admin.use("/analytics/health", requireAnyModulePermission(["analytics", "overview"]));
 admin.use("/users", requireModulePermission("users"));
 admin.use("/users/*", requireModulePermission("users"));
 admin.use("/verification", requireModulePermission("verification"));
@@ -135,6 +139,14 @@ admin.use("/audit/*", requireModulePermission("audit"));
 // Compliance & Consents (the consent evidence records) sits with the audit log.
 admin.use("/compliance", requireModulePermission("audit"));
 admin.use("/compliance/*", requireModulePermission("audit"));
+// Reports & Downloads sources (routes/reports.ts): each report needs the
+// permission of the data it exports. The download history is every admin's.
+admin.use("/reports/churn", requireAnyModulePermission(["users", "analytics", "revenue"]));
+admin.use("/reports/storage-alerts", requireAnyModulePermission(["users", "analytics", "storage"]));
+admin.use("/reports/emails", requireModulePermission("users"));
+admin.use("/reports/white-glove-billing", requireAnyModulePermission(["white_glove", "analytics", "revenue"]));
+admin.use("/reports/push", requireModulePermission("notifications"));
+admin.use("/reports/user-export/*", requireModulePermission("users"));
 admin.use("/affiliates", requireModulePermission("affiliates"));
 admin.use("/affiliates/*", requireModulePermission("affiliates"));
 admin.use("/partnerships", requireModulePermission("partners"));
@@ -191,6 +203,7 @@ admin.route("/analytics", analytics);
 admin.route("/users", users);
 admin.route("/verification", verification);
 admin.route("/audit", audit);
+admin.route("/reports", reports);
 admin.route("/compliance", adminCompliance);
 admin.route("/affiliates", affiliates);
 admin.route("/partnerships", partnerships);

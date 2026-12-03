@@ -487,7 +487,7 @@ export function AdminRoles() {
     requestDelete({
       label: `${admin.name} (${admin.email})`,
       noun: "team member",
-      message: "Their admin access and admin record are removed. If the sign-in is admin-only it is deleted too; if they also pay for their own vault, that member account is kept.",
+      message: "Their admin access and admin record are removed. Unless they have a paid membership, their sign-in and everything in their own vault are permanently deleted too. A complimentary plan does not count as paid.",
       onConfirm: async () => {
         try {
           const res = await adminApi.del<{ loginDeleted: boolean; loginKeptReason: string | null }>(`/admin-accounts/${admin.id}`);

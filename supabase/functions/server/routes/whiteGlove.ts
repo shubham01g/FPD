@@ -133,23 +133,26 @@ whiteGlove.delete("/clients/:id", async (c) => {
   if (!client) return c.json({ error: "Client not found" }, 404);
   const user = (Array.isArray(client.users) ? client.users[0] : client.users) as { full_name?: string; email?: string; waive_reason?: string | null } | null;
 
-  const { error: delErr } = await db.from("wg_clients").delete().eq("id", id);
-  if (delErr) return c.json({ error: delErr.message }, 500);
-
+  // The wg_clients row goes last: if an earlier step fails, the client is still
+  // listed and Remove can simply be pressed again.
   const enrolmentWaiver = user?.waive_reason === "White Glove enrolment";
   const { error: flagErr } = await db.from("users")
     .update({ white_glove: false, ...(enrolmentWaiver ? { subscription_waived: false, waive_reason: null } : {}) })
     .eq("id", client.user_id);
-  if (flagErr) return c.json({ error: `Removed, but the account flag failed: ${flagErr.message}` }, 500);
+  if (flagErr) return c.json({ error: `Not removed: the account flag failed: ${flagErr.message}` }, 500);
 
   let waiverEnded = false;
-  const { data: comp } = await db.from("subscriptions").select("*").eq("id", `comp_${client.user_id}`).maybeSingle();
+  const { data: comp, error: compFindErr } = await db.from("subscriptions").select("*").eq("id", `comp_${client.user_id}`).maybeSingle();
+  if (compFindErr) return c.json({ error: `Not removed: could not read the plan waiver: ${compFindErr.message}` }, 500);
   if (comp && comp.status === "active" && comp.comp_reason === "White Glove enrolment") {
     const now = new Date().toISOString();
     const { error: compErr } = await db.rpc("provision_subscription", { p: { ...comp, status: "canceled", canceled_at: now, ended_at: now } });
-    if (compErr) return c.json({ error: `Removed, but the plan waiver could not be ended: ${compErr.message}` }, 500);
+    if (compErr) return c.json({ error: `Not removed: the plan waiver could not be ended: ${compErr.message}` }, 500);
     waiverEnded = true;
   }
+
+  const { error: delErr } = await db.from("wg_clients").delete().eq("id", id);
+  if (delErr) return c.json({ error: delErr.message }, 500);
 
   markDeleted(c, { kind: "White Glove client", name: user?.full_name ?? null, email: user?.email ?? null, waiverEnded });
   c.set("auditTargetId" as never, client.user_id as never);

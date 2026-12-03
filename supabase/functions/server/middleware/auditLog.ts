@@ -41,7 +41,7 @@ export async function auditLog(c: Context, next: Next) {
   const severity = (c.get("auditSeverity") as "info" | "warning" | "critical" | undefined) ?? "info";
 
   try {
-    await adminClient().from("audit_logs").insert({
+    const { error } = await adminClient().from("audit_logs").insert({
       actor_id: admin.id,
       actor_email: admin.email,
       action: `${method} ${path}`,
@@ -51,6 +51,8 @@ export async function auditLog(c: Context, next: Next) {
       metadata,
       ip_address: c.req.header("x-forwarded-for") ?? undefined,
     });
+    // supabase-js returns a failed insert instead of throwing it.
+    if (error) console.error("audit log write failed:", error.message);
   } catch (err) {
     // Never fail the request because audit logging failed — just surface it server-side.
     console.error("audit log write failed:", err);

@@ -263,7 +263,7 @@ export function AdminSettings({ onNavigate }: { onNavigate?: (page: AdminPageId)
   const deleteAdmin = (a: AdminAccountRow) => requestDelete({
     label: `${a.name} (${a.email})`,
     noun: "team member",
-    message: "Their admin access and admin record are removed. If the sign-in is admin-only it is deleted too; if they also pay for their own vault, that member account is kept.",
+    message: "Their admin access and admin record are removed. Unless they have a paid membership, their sign-in and everything in their own vault are permanently deleted too. A complimentary plan does not count as paid.",
     onConfirm: async () => {
       try {
         const res = await adminApi.del<{ loginDeleted: boolean; loginKeptReason: string | null }>(`/admin-accounts/${a.id}`);
@@ -373,16 +373,17 @@ export function AdminSettings({ onNavigate }: { onNavigate?: (page: AdminPageId)
   const EXPORTS: { label: string; desc: string; path: string; file: string; only?: string }[] = [
     { label:"All Users & Profiles",    desc:"Full user database including plans and metadata",   path:"/users?pageSize=100", file:"users.csv" },
     { label:"Transaction History",     desc:"Every payment record (test and live)",                path:"/analytics/payments",  file:"transactions.csv" },
-    { label:"Affiliate & Partner Data", desc:"Referral links, commissions, and payouts",         path:"/affiliates",          file:"affiliates.csv" },
+    { label:"Affiliate Data",           desc:"Affiliates with referral codes, tiers, referrals and earnings", path:"/affiliates", file:"affiliates.csv" },
+    { label:"Partner Data",             desc:"Partners with organization, tier, accounts and earnings",       path:"/partnerships", file:"partners.csv" },
     { label:"Payouts",                  desc:"Affiliate and partner payout records",             path:"/payouts",             file:"payouts.csv" },
-    { label:"Audit Log",                desc:"Admin activity history (latest 200 events)",       path:"/audit?pageSize=200",  file:"audit-log.csv" },
+    { label:"Audit Log",                desc:"Full admin activity history",                       path:"/audit?pageSize=200",  file:"audit-log.csv" },
     { label:"Feature Flag History",     desc:"Log of all flag changes with timestamps",          path:"/audit?pageSize=200",  file:"feature-flag-history.csv", only:"/settings/flags" },
   ];
 
-  /* Paged endpoints (users caps at 100 a page) are read to the end. */
+  /* Paged endpoints (users caps at 100 a page, the audit log at 200) are read to the end. */
   async function fetchRows(path: string, only?: string): Promise<Record<string, unknown>[]> {
     const rows: Record<string, unknown>[] = [];
-    const paged = path.startsWith("/users");
+    const paged = path.startsWith("/users") || path.startsWith("/audit");
     for (let page = 1; page <= (paged ? 200 : 1); page++) {
       const url = paged ? `${path}${path.includes("?") ? "&" : "?"}page=${page}` : path;
       const res = await adminApi.get<Record<string, unknown>>(url);
