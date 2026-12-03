@@ -84,6 +84,8 @@ interface ReportDef {
   formats?: Format[];
   /** The report is about one member, picked before generating. */
   perUser?: boolean;
+  /** Super admins only, as the server enforces (routes/reports.ts). */
+  superOnly?: boolean;
   /** Why a report with no source can't be generated. */
   unavailable?: string;
 }
@@ -179,7 +181,7 @@ const REPORTS: ReportDef[] = [
     source: () => fetchAllPages("/compliance/waivers", "rows", 200), dateField:"signed_at" },
   { id:"gdpr_export", name:"GDPR / Data Request Export", category:"compliance", icon:<Shield size={16}/>, color:"#FC8181",
     description:"Everything stored for one member: profile, every vault section, contacts, document list, billing and consents (the PIN-locked Secret Vault is never included). Each export is written to the audit log.",
-    source: async () => [], perUser: true, formats: ["JSON"],
+    source: async () => [], perUser: true, superOnly: true, formats: ["JSON"],
     fields:[["profile","Profile"],["vault","Vault sections"],["contacts","Contacts"],["documents","Documents (metadata)"],["billing","Subscriptions & payments"],["consents","Consents"]] },
 
   // Marketing
@@ -455,7 +457,8 @@ export function ReportsDownloads() {
 
       // Kept on the server so the history survives a refresh (no file is stored).
       adminApi.post("/reports/history", {
-        reportId: report.id, reportName: report.perUser && member ? `${report.name} — ${member.label}` : report.name,
+        reportId: report.id, // Every admin can read this list, so a member export shows an id, not a name.
+        reportName: report.perUser && member ? `${report.name} — member ${member.id.slice(0, 8)}` : report.name,
         format: fmt, dateRange: report.dateField ? RANGE_LABEL[range] : null, rows: rowCount, sizeBytes: blob.size,
       }).then(() => refetchHistory()).catch(() => { /* the download itself succeeded */ });
     } catch (err) {
@@ -509,7 +512,7 @@ export function ReportsDownloads() {
     });
   }
 
-  const allowed = (r: ReportDef) => !r.source || !REPORT_MODULES[r.id] || REPORT_MODULES[r.id].some(m => can(m));
+  const allowed = (r: ReportDef) => (!r.superOnly || isSuper) && (!r.source || !REPORT_MODULES[r.id] || REPORT_MODULES[r.id].some(m => can(m)));
   const filtered = REPORTS.filter(r =>
     !meLoading && allowed(r) &&
     (activeCategory === "all" || r.category === activeCategory) &&

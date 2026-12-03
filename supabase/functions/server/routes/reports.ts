@@ -7,7 +7,7 @@
 //   GET    /emails             emails FPD recorded sending (billing + reminders)
 //   GET    /white-glove-billing  White Glove setup fees and session charges
 //   GET    /push               every push / email campaign with open counts
-//   GET    /user-export/:id    one member's full data (GDPR request); audited
+//   GET    /user-export/:id    one member's full data (GDPR request); super admin, audited
 //   GET    /history            saved download history
 //   POST   /history            record a download
 //   DELETE /history[/:id]      clear it (a super admin: everyone's; others: their own)
@@ -191,8 +191,19 @@ reports.get("/push", async (c) => {
 // section (the same tables a Legacy Contact receives, lib/accessSections.ts),
 // contacts, document list (names and sizes, not the files), billing and
 // consents. The PIN-locked Secret Vault is never included. Reading it is a
-// GET, which the auditLog middleware skips, so the export is logged here.
+// GET, which the auditLog middleware skips, so the export is logged here, and
+// nothing is returned unless that entry was written. Super admins only: most
+// roles can view Users, and this is a member's whole vault.
+// Key material and link-token hashes are security data, not the member's
+// answers, and the vault verifier would allow offline passphrase guessing.
+const EXPORT_OMIT = new Set(["vault_salt", "vault_verifier", "encryption_key_hash",
+  "invite_token_hash", "invite_token_expires_at", "delivery_token_hash", "delivery_token_expires_at"]);
+const withoutSecrets = (row: Obj): Obj => Object.fromEntries(Object.entries(row).filter(([k]) => !EXPORT_OMIT.has(k)));
+/** One row per member, keyed by user_id: these have no id column to page by. */
+const NO_ID = new Set(["funeral_plans", "medical_emergency_info"]);
+
 reports.get("/user-export/:id", async (c) => {
+  if (!isSuperAdmin(c)) return c.json({ error: "Only a super admin can export a member's data" }, 403);
   const id = c.req.param("id");
   const db = adminClient();
   try {
@@ -201,18 +212,18 @@ reports.get("/user-export/:id", async (c) => {
     if (!profile) return c.json({ error: "User not found" }, 404);
 
     const tables = [...new Set(SECTIONS.flatMap((s) => s.tables.map((t) => t.table)))];
-    const vault: Record<string, Obj[]> = {};
-    for (const table of tables) {
-      const col = ownerColumn(table);
-      const { data, error: e } = await db.from(table).select("*").eq(col, id);
-      if (e) throw new Error(`${table}: ${e.message}`);
-      vault[table] = data ?? [];
-    }
-    const own = async (table: string, col: string, select = "*") => {
-      const { data, error: e } = await db.from(table).select(select).eq(col, id);
-      if (e) throw new Error(`${table}: ${e.message}`);
-      return data ?? [];
+    const own = async (table: string, col: string, select = "*"): Promise<Obj[]> => {
+      try {
+        const rows = await fetchAll<Obj>((from, to) =>
+          db.from(table).select(select).eq(col, id).order(NO_ID.has(table) ? col : "id").range(from, to) as unknown as
+            PromiseLike<{ data: Obj[] | null; error: { message: string } | null }>);
+        return rows.map(withoutSecrets);
+      } catch (e) {
+        throw new Error(`${table}: ${(e as Error).message}`);
+      }
     };
+    const vault: Record<string, Obj[]> = {};
+    for (const table of tables) vault[table] = await own(table, ownerColumn(table));
     const docs = (await own("vault_documents", "user_id", "id, name, description, category, folder_id, file_path, file_type, file_size_bytes, uploaded_at"))
       .filter((d: Obj) => d.category !== "secret" && !String(d.file_path ?? "").includes("/secret/"))
       .map(({ file_path: _p, ...d }: Obj) => d);
@@ -226,17 +237,18 @@ reports.get("/user-export/:id", async (c) => {
     ]);
 
     const actor = c.get("admin" as never) as AdminUser;
-    await db.from("audit_logs").insert({
+    const { error: auditErr } = await db.from("audit_logs").insert({
       actor_id: actor.id, actor_email: actor.email, action: `GET /admin/reports/user-export/${id}`,
       target_type: "users", target_id: id, severity: "warning",
       metadata: { exported: { kind: "member data (GDPR export)", name: profile.full_name, email: profile.email } },
       ip_address: c.req.header("x-forwarded-for") ?? undefined,
     });
+    if (auditErr) throw new Error(`The export could not be recorded in the audit log, so it was stopped: ${auditErr.message}`);
 
     return c.json({
       exportedAt: new Date().toISOString(),
       exportedBy: actor.email,
-      profile,
+      profile: withoutSecrets(profile),
       vault,
       contacts,
       documents: docs,

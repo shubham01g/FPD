@@ -147,8 +147,9 @@ adminAccounts.patch("/:id", async (c) => {
 //    with no admin_accounts row as an unrestricted super admin, so the row
 //    must never be gone while the flag is still on.
 // 2. The admin_accounts row is deleted.
-// 3. "Smart delete": the sign-in is deleted too when it is admin-only. A
-//    person who also pays for their own vault keeps their member account.
+// 3. "Smart delete": the sign-in is deleted too, unless the person pays for
+//    their own vault. If that can't be checked, the sign-in is kept. An account
+//    that only shares the row's email and never had admin access is kept too.
 // A sub-admin can't delete a super admin, so the actor of any super-admin
 // delete is itself a super admin: the last super admin can never be removed.
 adminAccounts.delete("/:id", async (c) => {
@@ -170,13 +171,20 @@ adminAccounts.delete("/:id", async (c) => {
   // The sign-in this admin row belongs to. A pending invite has none yet.
   let userId: string | null = target.user_id ?? null;
   if (!userId && target.status !== "invited") {
-    const { data: u } = await db.from("users").select("id").ilike("email", target.email).maybeSingle();
+    // _ and % are LIKE wildcards. A failed lookup must stop here: deleting the
+    // row while is_admin is still on would make this person a super admin.
+    const { data: u, error } = await db.from("users").select("id")
+      .ilike("email", String(target.email).replace(/[\\%_]/g, "\\$&")).maybeSingle();
+    if (error) return c.json({ error: `Could not find their sign-in: ${error.message}` }, 500);
     userId = u?.id ?? null;
   }
 
+  let isAdminLogin = !!target.user_id;
   if (userId) {
-    const { error } = await db.from("users").update({ is_admin: false }).eq("id", userId);
+    const { data: cleared, error } = await db.from("users").update({ is_admin: false })
+      .eq("id", userId).eq("is_admin", true).select("id");
     if (error) return c.json({ error: `Could not remove admin access: ${error.message}` }, 500);
+    if (cleared?.length) isAdminLogin = true;
   }
   const { error: delErr } = await db.from("admin_accounts").delete().eq("id", id);
   if (delErr) return c.json({ error: delErr.message }, 500);
@@ -184,15 +192,24 @@ adminAccounts.delete("/:id", async (c) => {
   let loginDeleted = false;
   let loginKeptReason: string | null = null;
   if (userId) {
-    const { data: liveSubs } = await db.from("subscriptions").select("id")
+    const { data: liveSubs, error: subsErr } = await db.from("subscriptions").select("id")
       .eq("user_id", userId).in("status", ["active", "trialing", "past_due"]);
     const paying = (liveSubs ?? []).some((s) => !String(s.id).startsWith("comp_"));
-    if (paying) {
+    if (!isAdminLogin) {
+      loginKeptReason = "The account with this email is a member account without admin access, so it was kept.";
+    } else if (subsErr) {
+      loginKeptReason = `Their sign-in was kept: could not check for a paid membership (${subsErr.message}).`;
+    } else if (paying) {
       loginKeptReason = "They also have a paid membership, so their member account was kept.";
     } else {
-      const result = await deleteUserCompletely(userId, actor.id);
-      if (result.ok) loginDeleted = true;
-      else loginKeptReason = `Their sign-in was kept: ${result.error}`;
+      // The admin row is already gone, so a throw here must not skip the audit entry.
+      try {
+        const result = await deleteUserCompletely(userId, actor.id);
+        if (result.ok) loginDeleted = true;
+        else loginKeptReason = `Their sign-in was kept: ${result.error}`;
+      } catch (err) {
+        loginKeptReason = `Their sign-in may not be fully deleted: ${err instanceof Error ? err.message : err}`;
+      }
     }
   }
 

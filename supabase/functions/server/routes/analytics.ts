@@ -413,7 +413,8 @@ analytics.get("/engagement", async (c) => {
 // GET /admin/analytics/health — the Figma panels that need subscription
 // history and per-member counts: churn, growth vs churn, retention, vault
 // completion and the Platform Health tiles. Paid plan subscriptions only
-// (no comps, no test-mode rows) for churn, retention, ARPU and LTV.
+// (no comps, no test-mode rows) for churn, retention, ARPU and LTV. Every
+// per-member tile leaves admins out of both sides of the division.
 analytics.get("/health", async (c) => {
   const db = adminClient();
   type Sub = { id: string; plan_id: string | null; interval: string | null; status: string; created_at: string; canceled_at: string | null; ended_at: string | null };
@@ -435,18 +436,27 @@ analytics.get("/health", async (c) => {
       db.from("subscription_plans").select("id, price_monthly, price_annual").then(({ data, error }) => { if (error) throw new Error(error.message); return data ?? []; }),
       db.rpc("admin_vault_completion").then(({ data, error }) => { if (error) throw new Error(error.message); return (data ?? []) as { filled: number; members: number | string }[]; }),
       count(db.from("users").select("id", { count: "exact", head: true }).eq("is_admin", false)),
-      count(db.from("legacy_continuation_fees").select("id", { count: "exact", head: true }).eq("status", "paid")),
+      count(db.from("legacy_continuation_fees").select("id, users!legacy_continuation_fees_user_id_fkey!inner(is_admin)", { count: "exact", head: true })
+        .eq("status", "paid").eq("users.is_admin", false)),
       count(db.from("wg_clients").select("id", { count: "exact", head: true }).in("status", ["intake", "active"])),
       count(db.from("contacts").select("id", { count: "exact", head: true }).not("id_verified_at", "is", null)),
-      count(db.from("vault_documents").select("id", { count: "exact", head: true })),
-      count(db.from("account_2fa_settings").select("user_id", { count: "exact", head: true }).eq("enabled", true)),
+      count(db.from("vault_documents").select("id, users!inner(is_admin)", { count: "exact", head: true }).eq("users.is_admin", false)),
+      // account_2fa_settings points at auth.users, so it can't be joined to
+      // users: admins are taken out by id.
+      Promise.all([
+        fetchAll<{ user_id: string }>((from, to) => db.from("account_2fa_settings").select("user_id").eq("enabled", true).order("user_id").range(from, to)),
+        fetchAll<{ id: string }>((from, to) => db.from("users").select("id").eq("is_admin", true).order("id").range(from, to)),
+      ]).then(([on, admins]) => {
+        const adminIds = new Set(admins.map((a) => a.id));
+        return on.filter((r) => !adminIds.has(r.user_id)).length;
+      }),
       Promise.all(monthStarts.map((start, i) => {
         const end = i < monthStarts.length - 1 ? monthStarts[i + 1] : new Date(now.getFullYear(), now.getMonth() + 1, 1);
         return count(db.from("users").select("id", { count: "exact", head: true })
           .gte("created_at", start.toISOString()).lt("created_at", end.toISOString()));
       })),
-      fetchAll<{ overage_bytes: number }>((from, to) => db.from("storage_usage").select("user_id, overage_bytes")
-        .eq("billing_period", now.toISOString().slice(0, 7)).order("user_id").range(from, to)),
+      fetchAll<{ overage_bytes: number }>((from, to) => db.from("storage_usage").select("user_id, overage_bytes, users!inner(is_admin)")
+        .eq("users.is_admin", false).eq("billing_period", now.toISOString().slice(0, 7)).order("user_id").range(from, to)),
     ]);
 
     const t = (iso: string | null) => (iso ? Date.parse(iso) : NaN);

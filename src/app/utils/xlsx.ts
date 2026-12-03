@@ -24,7 +24,7 @@ function cell(ref: string, v: unknown, header = false): string {
   if (!header && typeof v === "number" && Number.isFinite(v)) return `<c r="${ref}"><v>${v}</v></c>`;
   if (!header && typeof v === "boolean") return `<c r="${ref}" t="b"><v>${v ? 1 : 0}</v></c>`;
   // Excel caps a cell at 32,767 characters.
-  const text = esc(String(v)).slice(0, 32_000);
+  const text = esc(String(v).slice(0, 32_000)); // cut before escaping, never inside "&amp;"
   return `<c r="${ref}" t="inlineStr"${header ? ' s="1"' : ""}><is><t xml:space="preserve">${text}</t></is></c>`;
 }
 

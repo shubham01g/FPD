@@ -691,7 +691,12 @@ export function AccountSettings() {
                 </div>
                 <div className="field">
                   <label>COUNTRY</label>
-                  <select value={country} onChange={e => setCountry(e.target.value)}>
+                  <select value={country} onChange={e => {
+                    setCountry(e.target.value);
+                    // A region typed for another country isn't in the US list: the
+                    // dropdown would look empty while still saving it.
+                    if (e.target.value === "United States" && !US_STATES.includes(usState)) setUsState("");
+                  }}>
                     <option value="">Select...</option>
                     {["United States","Canada","United Kingdom","Australia","Ireland","Germany","France","Spain","Mexico","India","Other"].map(c => (
                       <option key={c} value={c}>{c}</option>
