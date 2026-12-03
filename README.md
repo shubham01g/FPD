@@ -447,7 +447,7 @@ These are known and not yet fixed:
 
 - **Crypto payments are a simulation.** The `cryptoPayments` flag is on, and the "Pay with Crypto" buttons (Continuation Fee, Partner and White Label onboarding) show a checkout that "confirms" after a few seconds. No processor is connected, and nothing is recorded server-side, so nothing is unlocked. The screen still says the payment was confirmed. Turn the flag off in **Admin → Settings** until a processor is wired.
 - **Encryption wording.** Only the Password Manager, Auto Pay & Subs credentials, 2FA details and the Secret Vault are encrypted in the browser (see [§6](#6-security-and-encryption)). The published legal text claims more.
-- **Reports & Downloads** generates reports in the browser from the admin API. There's no stored download history table yet.
+- **Reports & Downloads** builds every file (CSV, XLSX, JSON) in the browser from the admin API; the server keeps only the Download History (`report_downloads`), never the files. Email opens and bounces live in SendGrid, so the Transactional Email Report lists what FPD sent, not delivery stats.
 - **Legacy Management** (`/admin/legacy`) is a stub.
 - **Enterprise API** keys can be issued and revoked, but no gateway enforces them or logs their usage yet.
 - **Vercel previews** have no Supabase environment variables, so PR preview deployments can't sign in.
