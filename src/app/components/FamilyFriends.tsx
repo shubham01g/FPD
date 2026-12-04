@@ -6,6 +6,7 @@ import {
   Send, CheckCircle, Layers, Smartphone, FileUp
 } from "lucide-react";
 import { toast } from "sonner";
+import { deviceContactsSupported, devicePickerUnavailableText, contactsExportSteps, CONTACTS_FILE_ACCEPT } from "../utils/deviceContacts";
 import { prepareImage } from "../utils/imageInput";
 import { tables, db } from "../services/supabase";
 import { useAuth } from "../context/AuthContext";
@@ -257,7 +258,7 @@ function BulkImportModal({ onClose, onImport }: {
   const [group, setGroup] = useState<Contact["group"]>("friends");
   const [importing, setImporting] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-  const deviceSupported = typeof navigator !== "undefined" && "contacts" in navigator && "ContactsManager" in window;
+  const deviceSupported = deviceContactsSupported();
 
   function loadRows(parsed: Omit<ParsedContact,"selected">[]) {
     if (parsed.length === 0) { toast.error("No contacts found in that file"); return; }
@@ -325,7 +326,7 @@ function BulkImportModal({ onClose, onImport }: {
                 <div className="flex-1">
                   <div style={{ color:TEXT, fontSize:16, fontWeight:600 }}>Import From Device Contacts</div>
                   <div style={{ color:MUTED, fontSize:13.5, marginTop:2 }}>
-                    {deviceSupported ? "Pick contacts straight from your phone in a couple taps." : "Not supported in this browser — use file upload below instead."}
+                    {deviceSupported ? "Pick contacts straight from your phone in a couple taps." : devicePickerUnavailableText()}
                   </div>
                 </div>
               </button>
@@ -334,14 +335,14 @@ function BulkImportModal({ onClose, onImport }: {
                 <div className="imico"><FileUp size={20}/></div>
                 <div className="flex-1">
                   <div style={{ color:TEXT, fontSize:16, fontWeight:600 }}>Upload a Contacts File</div>
-                  <div style={{ color:MUTED, fontSize:13.5, marginTop:2 }}>Import a .vcf (vCard) or .csv export from your phone or email provider.</div>
+                  <div style={{ color:MUTED, fontSize:13.5, marginTop:2 }}>Choose a .vcf (vCard) or .csv file you exported from your phone or email. This does not open your phone's contacts list.</div>
                 </div>
               </button>
-              <input ref={fileRef} type="file" accept=".vcf,.csv,text/vcard,text/csv" style={{ display:"none" }}
+              <input ref={fileRef} type="file" accept={CONTACTS_FILE_ACCEPT} style={{ display:"none" }}
                 onChange={e => { const f = e.target.files?.[0]; if (f) handleFile(f); e.target.value=""; }}/>
 
               <p className="import-hint">
-                Tip: Most phones can export contacts as a .vcf file (iPhone: Contacts → Select All → Share → Save as vCard. Android: Contacts → Settings → Export).
+                {contactsExportSteps()}
               </p>
             </>
           )}
@@ -524,7 +525,8 @@ const FF_CSS = `
 
 /* bulk import */
 .fpd-ff .import-method{width:100%;display:flex;align-items:center;gap:14px;padding:16px;border-radius:18px;text-align:left;border:1px solid rgba(255,255,255,0.08);background:rgba(255,255,255,0.02);cursor:pointer;font-family:var(--font-body);}
-.fpd-ff .import-method:disabled{opacity:.45;cursor:not-allowed;}
+.fpd-ff .import-method:disabled{cursor:not-allowed;border-style:dashed;}
+.fpd-ff .import-method:disabled .imico,.fpd-ff .import-method:disabled .flex-1>div:first-child{opacity:.45;}
 .fpd-ff .import-method .imico{width:44px;height:44px;border-radius:14px;flex-shrink:0;display:flex;align-items:center;justify-content:center;background:rgba(91,110,225,0.14);color:${ACCENT2};}
 .fpd-ff .import-hint{color:${MUTED};font-size:13.5px;line-height:1.6;padding:2px 2px 0;}
 .fpd-ff .import-list{max-height:280px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;}

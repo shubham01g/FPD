@@ -1,8 +1,12 @@
-import React, { useState } from "react";
-import { Heart, AlertTriangle, Pill, Phone, Plus, Trash2, X, Pencil, Check, Building2, Stethoscope, ShieldCheck, Droplet } from "lucide-react";
+import React, { useRef, useState } from "react";
+import { Heart, AlertTriangle, Pill, Phone, Plus, Trash2, X, Pencil, Check, Building2, Stethoscope, ShieldCheck, Droplet, FileText, Upload, Eye } from "lucide-react";
 import { useDemo, type Allergy, type Medication, type EmergencyInfo } from "../context/DemoContext";
 import { toast } from "sonner";
 import { AttachDocumentField } from "./AttachDocumentField";
+import { ScanButton } from "./DocumentScanner";
+import { useConfirmDelete } from "./ConfirmDelete";
+import { openStoredFile } from "../services/storedFiles";
+import { checkUpload, showQuotaRefusal } from "../utils/storageQuota";
 import heroMedicalPhoto from "../../imports/medicalinfo_hero_photo.webp";
 
 /* ── Royal Vault Blue palette (matched to the redesigned dashboard, calendar, AI assistant, file cabinet, legacy vault, folders, final wishes & wills) ── */
@@ -16,7 +20,7 @@ const POS     = "#5FBE91";
 const WARN    = "#D9A55E";
 const NEG     = "#D06B6B";
 
-type Tab = "emergency" | "allergies" | "medications";
+type Tab = "emergency" | "allergies" | "medications" | "records";
 
 const sevStyle: Record<Allergy["severity"], { bg: string; color: string; label: string }> = {
   severe:   { bg: "rgba(208,107,107,0.14)", color: NEG,  label: "SEVERE" },
@@ -332,8 +336,30 @@ function AddMedModal({ editing, onClose, onSave }: { editing: Medication | null;
 export function MedicalInfo() {
   const {
     allergies, medications, addAllergy, removeAllergy, updateAllergy, addMedication, removeMedication, updateMedication,
-    emergencyInfo, saveEmergencyInfo,
+    emergencyInfo, saveEmergencyInfo, docs, addDoc, deleteDoc,
   } = useDemo();
+  /* Medical records live in the File Cabinet's Medical folder, so a file
+     uploaded here and one filed from the cabinet are the same list. */
+  const records = docs.filter(x => x.category === "medical" && !x.folderId);
+  const recordInput = useRef<HTMLInputElement>(null);
+  const [uploadingRecords, setUploadingRecords] = useState(false);
+  const { requestDelete, confirmDialog } = useConfirmDelete();
+  /* Uploads and scans are saved as this member's own cabinet documents (not
+     "linked" attachments), so deleting one also frees its storage. */
+  async function uploadRecords(files: FileList | File[] | null) {
+    if (!files || files.length === 0) return;
+    const list = Array.from(files);
+    const quota = await checkUpload(list.reduce((n, f) => n + f.size, 0));
+    if (quota && !quota.allowed) { showQuotaRefusal(quota.reason); return; }
+    setUploadingRecords(true);
+    await Promise.all(list.map(f => addDoc({
+      name: f.name, category: "medical",
+      size: Number((f.size / 1024 / 1024).toFixed(1)), sizeUnit: "MB",
+      type: f.type.startsWith("image") ? "image" : f.type.includes("pdf") ? "pdf" : "other",
+      status: "pending", encrypted: false,
+    }, f))).finally(() => setUploadingRecords(false));
+  }
+  const pickRecords = () => { setTab("records"); recordInput.current?.click(); };
   const [tab, setTab] = useState<Tab>("emergency");
   const [showAddAllergy, setShowAddAllergy] = useState(false);
   const [showAddMed, setShowAddMed] = useState(false);
@@ -358,6 +384,7 @@ export function MedicalInfo() {
     { id: "emergency" as Tab, label: "Emergency Info", icon: <Phone size={14} /> },
     { id: "allergies" as Tab, label: `Allergies (${allergies.length})`, icon: <AlertTriangle size={14} /> },
     { id: "medications" as Tab, label: `Medications (${medications.length})`, icon: <Pill size={14} /> },
+    { id: "records" as Tab, label: `Medical Records (${records.length})`, icon: <FileText size={14} /> },
   ];
 
   const severeCount = allergies.filter(a => a.severity === "severe").length;
@@ -388,6 +415,9 @@ export function MedicalInfo() {
               </button>
               <button className="hbtn ghost" onClick={() => { setEditingAllergy(null); setShowAddAllergy(true); }}>
                 <AlertTriangle size={15}/> Add Allergy
+              </button>
+              <button className="hbtn ghost" onClick={pickRecords} disabled={uploadingRecords}>
+                <Upload size={15}/> {uploadingRecords ? "Uploading…" : "Upload Medical Records"}
               </button>
             </div>
           </div>
@@ -628,6 +658,50 @@ export function MedicalInfo() {
           </div>
         )}
 
+        {/* ── Medical Records ── */}
+        {tab === "records" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <div className="toolbar">
+              <p>Lab results, test reports, discharge papers, vaccination cards and any other medical paperwork. Each file is also kept in your File Cabinet under Medical.</p>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button className="btn-primary" onClick={pickRecords} disabled={uploadingRecords}><Upload size={14} /> {uploadingRecords ? "Uploading…" : "Upload Records"}</button>
+                <ScanButton folder="medical" size="sm" label="Scan a Record" onUpload={scan => { void uploadRecords([scan.file]); }} />
+              </div>
+            </div>
+
+            {records.length === 0 && (
+              <div className="card empty">
+                <div className="ei"><FileText size={22} /></div>
+                <div className="et">No medical records uploaded yet.</div>
+              </div>
+            )}
+
+            <div className="rlist">
+              {records.map(r => (
+                <div key={r.id} className="card pad">
+                  <div className="rtop">
+                    <div style={{ display: "flex", alignItems: "flex-start", gap: 14, minWidth: 0 }}>
+                      <div className="rico"><FileText size={20} /></div>
+                      <div style={{ minWidth: 0 }}>
+                        <div className="rtitle" style={{ overflowWrap: "anywhere" }}>{r.name}</div>
+                        <div className="rsub">{r.uploaded}{r.sourceSection ? ` · from ${r.sourceSection}` : ""}</div>
+                      </div>
+                    </div>
+                    <div className="racts">
+                      <button className="redit" onClick={() => openStoredFile(r.filePath, r.name)} title="Open record"><Eye size={16} /></button>
+                      <button className="rdel" title="Delete record" onClick={() => requestDelete({
+                        noun: "medical record", label: r.name,
+                        message: r.linked ? "It is removed from this list and the File Cabinet. The record it is attached to keeps its copy." : "The file is permanently deleted from your vault and File Cabinet.",
+                        onConfirm: () => deleteDoc(r.id),
+                      })}><Trash2 size={16} /></button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* ── Medications ── */}
         {tab === "medications" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -671,6 +745,9 @@ export function MedicalInfo() {
           </div>
         )}
       </div>
+      <input ref={recordInput} type="file" multiple accept=".pdf,image/*,.doc,.docx,.txt" style={{ display: "none" }}
+        onChange={e => { void uploadRecords(e.target.files); e.target.value = ""; }} />
+      {confirmDialog}
       {showAddAllergy && (
         <AddAllergyModal
           editing={editingAllergy}
