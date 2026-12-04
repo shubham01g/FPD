@@ -185,9 +185,14 @@ function TopNav({ onStart, onSignIn, page, onNavigate }: { onStart: () => void; 
           (client, 2026-11-23: it crowded the row; move it to the footer). It
           is in the footer's Programs column. Below xl the links collapse into
           the menu and the row falls back to a spacer + small gaps. */}
-      <div className="max-w-[1440px] mx-auto flex items-center gap-1 xl:gap-0 xl:justify-between px-6 py-3.5">
-        <button onClick={() => go("home")} className="flex items-center flex-shrink-0">
-          <FpdLogo variant="inline" height={52} />
+      {/* Phones: the 52px logo + tagline, Get Started and the menu button were
+          wider than a 360-412px screen, and .fpd-landing's overflow-x:hidden
+          clipped the menu button off the right edge (client, 2026-12-04).
+          Below 480px the logo, padding and button shrink so all three fit. */}
+      <div className="max-w-[1440px] mx-auto flex items-center gap-1 xl:gap-0 xl:justify-between px-3 min-[480px]:px-6 py-3.5">
+        <button onClick={() => go("home")} className="flex items-center flex-shrink-0" aria-label="Final Pass Down home">
+          <span className="hidden min-[480px]:block"><FpdLogo variant="inline" height={52} /></span>
+          <span className="min-[480px]:hidden"><FpdLogo variant="inline" height={40} /></span>
         </button>
         {NAV_LINKS.map(([l, id]) => (
           <button key={l} onClick={() => go(id)} className={`fpd-shine hidden xl:block ${NAV_ITEM} ${page === id ? "fpd-underline-on" : ""}`}
@@ -199,8 +204,10 @@ function TopNav({ onStart, onSignIn, page, onNavigate }: { onStart: () => void; 
           <Mail size={14} /> Contact Us
         </button>
         <button onClick={onSignIn} className={`fpd-shine hidden sm:block ${NAV_ITEM}`} style={NAV_ITEM_STYLE}>Sign In</button>
-        <div className="flex-shrink-0"><PrimaryBtn onClick={onStart} compact>Get Started</PrimaryBtn></div>
-        <button className="xl:hidden p-2 rounded-lg" style={{ color: TEXT }} onClick={() => setOpen(o => !o)}>{open ? <X size={20} /> : <Menu size={20} />}</button>
+        <div className="flex-shrink-0"><PrimaryBtn onClick={onStart} compact className="fpd-nav-cta">Get Started</PrimaryBtn></div>
+        <button className="xl:hidden flex-shrink-0 flex items-center justify-center rounded-xl ml-1" aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open}
+          style={{ color: TEXT, width: 42, height: 42, background: "rgba(91,110,225,0.14)", border: "1px solid rgba(91,110,225,0.35)" }}
+          onClick={() => setOpen(o => !o)}>{open ? <X size={22} /> : <Menu size={22} />}</button>
       </div>
       {open && (
         <div className="xl:hidden px-6 pb-4 flex flex-col gap-1" style={{ background: "rgba(7,10,18,0.98)", borderBottom: "1px solid rgba(91,110,225,0.14)" }}>
@@ -236,6 +243,10 @@ const LANDING_CSS = `
   /* 15px at 0.22em tracking wrapped onto a second line that then sat behind
      the floating action buttons. */
   .fpd-hero-tag{font-size:12px;letter-spacing:0.14em;}
+}
+@media (max-width:479px){
+  /* Header: room for logo + Get Started + the menu button on a phone. */
+  .fpd-nav-cta{padding:8px 12px !important;font-size:14px !important;}
 }
 @media (max-width:399px){
   /* The homepage kicker still needs ~310px; small phones show the short form. */
