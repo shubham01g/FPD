@@ -1,39 +1,13 @@
-import { copyToClipboard, copyWithToast } from "../../utils/clipboard";
-import React, { useMemo, useState } from "react";
-import { Handshake, Building, Search, Eye, Edit, CheckCircle, XCircle, Send, X, Copy, Loader2, AlertCircle, Trash2 } from "lucide-react";
+import { copyWithToast } from "../../utils/clipboard";
+import React, { useState } from "react";
+import { Handshake, Building, Search, Eye, Edit, CheckCircle, XCircle, Send, X, Copy, Loader2, AlertCircle, Trash2, Gift, LayoutDashboard } from "lucide-react";
 import { toast } from "sonner";
 import { adminApi } from "../../services/adminApi";
 import { useAdminFetch, ADMIN_LIVE_POLL_MS } from "../../hooks/useAdminFetch";
 import { useAdminMe } from "../../hooks/useAdminMe";
 import { useConfirmDelete } from "../ConfirmDelete";
 import { publicOrigin } from "../../utils/publicOrigin";
-
-interface PartnerRow {
-  id: string;
-  organization_name: string;
-  organization_type: string;
-  contact_email: string;
-  tier: 1 | 2 | 3;
-  commission_rate: number;
-  total_accounts: number;
-  monthly_recurring: number;
-  total_earned: number;
-  status: "active" | "inactive" | "suspended" | "invited";
-  joined_at: string;
-  partner_code?: string;
-  /** From the partner application (migration 057). */
-  contact_phone?: string | null;
-  website?: string | null;
-  application_notes?: string | null;
-}
-
-interface PartnerAccountRow {
-  id: string;
-  plan: string;
-  commission: number;
-  referred_at: string;
-  users: { email: string; full_name: string } | null;
-}
+import { ORG_TYPES, orgTypeLabel, PartnerEditModal, type PartnerRow } from "./PartnerEditModal";
 
 const tierColors = { 1: "#5BA7D6", 2: "#5B6EE1", 3: "#48BB78" };
 const tierLabels = { 1: "Tier 1 · 20%", 2: "Tier 2 · 25%", 3: "Tier 3 · 30%" };
@@ -41,24 +15,23 @@ const tierLabels = { 1: "Tier 1 · 20%", 2: "Tier 2 · 25%", 3: "Tier 3 · 30%" 
 const MONO: React.CSSProperties = { fontFamily: "var(--font-mono)" };
 const GLASS: React.CSSProperties = { background:"#101728", border:"1px solid rgba(255,255,255,0.06)", boxShadow:"0 10px 34px -18px rgba(0,0,0,0.6)", borderRadius:22 };
 
-function SendInviteModal({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
+function SendInviteModal({ onClose, onCreated, canWaive }: { onClose: () => void; onCreated: () => void; canWaive: boolean }) {
   const [email, setEmail] = useState("");
   const [orgName, setOrgName] = useState("");
   const [orgType, setOrgType] = useState("law_firm");
   const [note, setNote] = useState("");
+  const [waive, setWaive] = useState(false);
+  const [waiveReason, setWaiveReason] = useState("");
   const [sending, setSending] = useState(false);
   const [created, setCreated] = useState<{ partner_code: string } | null>(null);
   const [emailed, setEmailed] = useState(false);
 
-  const orgTypes = [
-    { id:"law_firm", label:"Law Firm" }, { id:"financial", label:"Financial Advisor" },
-    { id:"insurance", label:"Insurance Agency" }, { id:"funeral", label:"Funeral Home" },
-    { id:"medical", label:"Medical / Healthcare" }, { id:"senior", label:"Senior Care" },
-    { id:"bank", label:"Bank / Credit Union" }, { id:"other", label:"Other" },
-  ];
+  const orgTypes = ORG_TYPES;
 
   // The Partner Program signup page; ?ref= credits this partner record.
   const onboardingLink = created ? `${publicOrigin()}/partner?ref=${created.partner_code}` : null;
+  const dashboardLink = `${publicOrigin()}/partner`;
+  const activation = waive ? "When they sign in through it and confirm their details, their partner dashboard opens (setup fee waived)." : "When they sign up and pay the setup fee through it, this partner record is activated.";
 
   const send = async () => {
     if (!email.trim()) { toast.error("Email address is required"); return; }
@@ -67,6 +40,7 @@ function SendInviteModal({ onClose, onCreated }: { onClose: () => void; onCreate
     try {
       const res = await adminApi.post<{ partner: { partner_code: string }; emailed?: boolean }>("/partnerships", {
         organizationName: orgName, organizationType: orgType, contactEmail: email, note: note || undefined,
+        waiveSetupFee: waive, waiveReason: waive && waiveReason.trim() ? waiveReason.trim() : undefined,
       });
       setCreated(res.partner);
       setEmailed(Boolean(res.emailed));
@@ -80,17 +54,17 @@ function SendInviteModal({ onClose, onCreated }: { onClose: () => void; onCreate
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background:"rgba(0,0,0,0.6)", backdropFilter:"blur(8px)" }}>
-      <div className="w-full max-w-lg rounded-2xl p-7" style={GLASS}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3" style={{ background:"rgba(0,0,0,0.6)", backdropFilter:"blur(8px)" }}>
+      <div className="w-full max-w-lg rounded-2xl p-5 sm:p-7 max-h-[92vh] overflow-y-auto" style={GLASS}>
         <div className="flex items-center justify-between mb-6">
           <div>
             <h3 style={{ fontFamily:"var(--font-display)", fontSize:22.5, color:"#E8EDF5" }}>{created ? "Partner Added" : "Add a Pending Partner"}</h3>
             <p style={{ color:"#8A9AB8", fontSize:15, marginTop:2 }}>
               {created
                 ? (emailed
-                  ? `We emailed this link to ${email.trim()}. When they sign up and pay the setup fee through it, this partner record is activated.`
-                  : "The invite email couldn't be sent. Send them this link yourself. When they sign up and pay the setup fee through it, this partner record is activated.")
-                : "Creates a pending partner record and emails them an invite link with your note. Signing up and paying through the link activates it."}
+                  ? `We emailed this link to ${email.trim()}. ${activation}`
+                  : `The invite email couldn't be sent. Send them this link yourself. ${activation}`)
+                : "Creates a pending partner record and emails them an invite link with your note. Signing up and paying through the link activates it, or just signing up if you waive the setup fee."}
             </p>
           </div>
           <button onClick={onClose} style={{ color:"#8A9AB8" }}><X size={16}/></button>
@@ -104,6 +78,14 @@ function SendInviteModal({ onClose, onCreated }: { onClose: () => void; onCreate
               <button onClick={() => { void copyWithToast(onboardingLink!, "Link copied!"); }}
                 style={{ color:"#6E90C9", flexShrink:0 }}><Copy size={12}/></button>
             </div>
+            <div className="flex items-center gap-2 px-3 py-2 rounded-2xl" style={{ background:"rgba(91,110,225,0.05)", border:"1px solid rgba(91,110,225,0.12)" }}>
+              <span style={{ color:"#8A9AB8", fontSize:12.5, ...MONO, flexShrink:0 }}>PARTNER DASHBOARD:</span>
+              <span style={{ color:"#6E90C9", fontSize:12.5, flex:1 }} className="truncate">{dashboardLink}</span>
+              <button onClick={() => { void copyWithToast(dashboardLink, "Link copied!"); }}
+                style={{ color:"#6E90C9", flexShrink:0 }}><Copy size={12}/></button>
+            </div>
+            <p style={{ color:"#8A9AB8", fontSize:13 }}>Once active, they sign in at the dashboard link; their referral link is inside it. They also get a welcome email with the dashboard link.</p>
+            {waive && <p className="flex items-center gap-1.5" style={{ color:"#AEB9F5", fontSize:13.5 }}><Gift size={13}/> $599 setup fee waived</p>}
             <button onClick={onClose} className="w-full py-3 rounded-2xl font-semibold text-sm"
               style={{ background:"linear-gradient(135deg,#5B6EE1,#5B6EE1)", color:"#F0F4FA" }}>
               Done
@@ -144,6 +126,24 @@ function SendInviteModal({ onClose, onCreated }: { onClose: () => void; onCreate
               style={{ background:"#141B2E", border:"1px solid rgba(91,110,225,0.3)", color:"#FFFFFF", fontSize:16, outline:"none" }}/>
           </div>
 
+          {canWaive && (
+            <div className="rounded-2xl px-4 py-3" style={{ background: waive ? "rgba(91,110,225,0.1)" : "rgba(91,110,225,0.04)", border:`1px solid ${waive ? "#5B6EE1" : "rgba(91,110,225,0.12)"}` }}>
+              <label className="flex items-start gap-3 cursor-pointer">
+                <input type="checkbox" checked={waive} onChange={e => setWaive(e.target.checked)}
+                  className="mt-1" style={{ width:18, height:18, accentColor:"#5B6EE1" }}/>
+                <span>
+                  <span className="flex items-center gap-1.5" style={{ color:"#E8EDF5", fontSize:15.5, fontWeight:600 }}><Gift size={14}/> Waive $599 setup fee</span>
+                  <span style={{ color:"#8A9AB8", fontSize:13.5, display:"block", marginTop:2 }}>They skip payment: signing in through the link and confirming their details opens their partner dashboard at once.</span>
+                </span>
+              </label>
+              {waive && (
+                <input value={waiveReason} onChange={e => setWaiveReason(e.target.value)} placeholder="Reason (optional, admins only) — e.g. Founding partner"
+                  className="w-full px-3 py-2 rounded-xl mt-3"
+                  style={{ background:"#141B2E", border:"1px solid rgba(91,110,225,0.3)", color:"#FFFFFF", fontSize:14.5, outline:"none" }}/>
+              )}
+            </div>
+          )}
+
           <div className="flex gap-3 pt-2">
             <button onClick={send} disabled={sending}
               className="flex-1 flex items-center justify-center gap-2 py-3 rounded-2xl font-semibold text-sm"
@@ -164,12 +164,7 @@ export function PartnershipAdmin() {
   const [showInvite, setShowInvite] = useState(false);
   const [savingId, setSavingId] = useState<string | null>(null);
 
-  const [detailPartner, setDetailPartner] = useState<PartnerRow | null>(null);
-  const [accounts, setAccounts] = useState<PartnerAccountRow[] | null>(null);
-  const [accountsLoading, setAccountsLoading] = useState(false);
-  const [editTier, setEditTier] = useState<1 | 2 | 3>(1);
-  const [editRate, setEditRate] = useState("");
-  const [savingEdit, setSavingEdit] = useState(false);
+  const [detail, setDetail] = useState<{ id: string; editable: boolean } | null>(null);
 
   const { data, loading, error, refetch } = useAdminFetch(
     () => adminApi.get<{ partners: PartnerRow[] }>("/partnerships"),
@@ -185,45 +180,15 @@ export function PartnershipAdmin() {
 
   const partners = data?.partners ?? [];
 
-  async function openDetail(partner: PartnerRow) {
-    setDetailPartner(partner);
-    setEditTier(partner.tier);
-    setEditRate(String(partner.commission_rate));
-    setAccounts(null);
-    setAccountsLoading(true);
-    try {
-      const res = await adminApi.get<{ accounts: PartnerAccountRow[] }>(`/partnerships/${partner.id}/accounts`);
-      setAccounts(res.accounts);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to load referred accounts");
-    } finally {
-      setAccountsLoading(false);
-    }
-  }
+  // Kept as an id so the window shows fresh data after a save / refetch.
+  const detailPartner = detail ? partners.find((p) => p.id === detail.id) ?? null : null;
 
-  async function saveEdit() {
-    if (!detailPartner) return;
-    const rate = Number(editRate);
-    if (!Number.isFinite(rate) || rate < 0 || rate > 1) {
-      toast.error("Commission rate must be a decimal between 0 and 1 (e.g. 0.20 for 20%)");
-      return;
-    }
-    setSavingEdit(true);
-    try {
-      await adminApi.patch(`/partnerships/${detailPartner.id}`, { tier: editTier, commission_rate: rate });
-      toast.success("Partner updated");
-      setDetailPartner(null);
-      refetch();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to update partner");
-    } finally {
-      setSavingEdit(false);
-    }
-  }
-
-  const filtered = partners.filter(
-    (p) => p.organization_name.toLowerCase().includes(search.toLowerCase()) || p.contact_email.includes(search) || p.id.includes(search)
+  const q = search.trim().toLowerCase();
+  const filtered = partners.filter((p) =>
+    !q || p.organization_name.toLowerCase().includes(q) || p.contact_email.toLowerCase().includes(q) || p.id.includes(q)
+    || (p.partner_code ?? "").toLowerCase().includes(q) || (p.contact_name ?? "").toLowerCase().includes(q)
   );
+  const portalLink = `${publicOrigin()}/partner`;
 
   const totalAccounts = partners.filter(p => p.status === "active").reduce((s, p) => s + p.total_accounts, 0);
   const totalMRR = partners.filter(p => p.status === "active").reduce((s, p) => s + Number(p.monthly_recurring), 0);
@@ -240,7 +205,7 @@ export function PartnershipAdmin() {
         try {
           await adminApi.del(`/partnerships/${partner.id}`);
           toast.success("Partner deleted");
-          if (detailPartner?.id === partner.id) setDetailPartner(null);
+          if (detail?.id === partner.id) setDetail(null);
           refetch();
         } catch (err) {
           toast.error(err instanceof Error ? err.message : "Could not delete this partner");
@@ -275,14 +240,23 @@ export function PartnershipAdmin() {
             <h1 style={{ fontFamily: "var(--font-display)", fontSize: 32.5, color: "var(--foreground)" }}>Partnership Management</h1>
             <p style={{ color: "var(--muted-foreground)", fontSize: 17.5, marginTop: 4 }}>Monitor strategic partners, account growth, and lifetime recurring commissions.</p>
           </div>
-          <button onClick={() => setShowInvite(true)}
-            className="flex items-center gap-2 px-5 py-2.5 rounded-2xl font-bold text-sm flex-shrink-0"
-            style={{ background:"linear-gradient(135deg,#5BA7D6,#7E6BD8)", color:"#04080F", boxShadow:"0 0 20px rgba(91,167,214,0.35)" }}>
-            <Send size={14}/> Send Onboarding Invite
-          </button>
+          <div className="flex flex-col items-end gap-2 flex-shrink-0">
+            {can("partners", "edit") && (
+              <button onClick={() => setShowInvite(true)}
+                className="flex items-center gap-2 px-5 py-2.5 rounded-2xl font-bold text-sm"
+                style={{ background:"linear-gradient(135deg,#5BA7D6,#7E6BD8)", color:"#04080F", boxShadow:"0 0 20px rgba(91,167,214,0.35)" }}>
+                <Send size={14}/> Send Onboarding Invite
+              </button>
+            )}
+            <button onClick={() => { void copyWithToast(portalLink, "Partner portal link copied"); }}
+              title="Partners sign in here to see their dashboard and referral link"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl" style={{ background:"rgba(91,110,225,0.08)", border:"1px solid rgba(91,110,225,0.2)", color:"#AEB9F5", fontSize:13.5 }}>
+              <LayoutDashboard size={13}/> Partner portal: <span style={MONO}>{portalLink.replace(/^https?:\/\//, "")}</span> <Copy size={12}/>
+            </button>
+          </div>
         </div>
       </div>
-      {showInvite && <SendInviteModal onClose={() => setShowInvite(false)} onCreated={refetch}/>}
+      {showInvite && <SendInviteModal onClose={() => setShowInvite(false)} onCreated={refetch} canWaive={can("partners", "edit")}/>}
 
       {error && (
         <div className="flex items-center gap-3 px-4 py-3 rounded-xl" style={{ background: "rgba(252,129,129,0.1)", border: "1px solid rgba(252,129,129,0.25)" }}>
@@ -391,7 +365,10 @@ export function PartnershipAdmin() {
               </div>
               <div>
                 <div style={{ color: "var(--foreground)", fontSize: 16 }}>{partner.organization_name}</div>
-                <div style={{ color: "var(--muted-foreground)", fontSize: 14 }}>{partner.organization_type} · {partner.contact_email}</div>
+                <div style={{ color: "var(--muted-foreground)", fontSize: 14 }}>
+                  {orgTypeLabel(partner.organization_type)} · {partner.contact_email}
+                  {partner.status === "invited" && partner.setup_fee_waived && <span style={{ color: "#AEB9F5" }}> · fee waived</span>}
+                </div>
               </div>
             </div>
             <div className="flex items-center gap-1.5">
@@ -412,15 +389,24 @@ export function PartnershipAdmin() {
               {partner.status.toUpperCase()}
             </div>
             <div className="flex items-center gap-2">
-              <button onClick={() => openDetail(partner)} style={{ color: "#6FAE8B" }}><Eye size={14} /></button>
-              <button onClick={() => openDetail(partner)} style={{ color: "var(--muted-foreground)" }}><Edit size={14} /></button>
-              <button
-                disabled={savingId === partner.id}
-                onClick={() => toggleStatus(partner)}
-                style={{ color: partner.status === "active" ? "#FC8181" : "#D99A6B", opacity: savingId === partner.id ? 0.5 : 1 }}
-              >
-                {partner.status === "active" ? <XCircle size={14} /> : <CheckCircle size={14} />}
-              </button>
+              <button onClick={() => setDetail({ id: partner.id, editable: false })} title="View details"
+                aria-label={`View ${partner.organization_name}`} style={{ color: "#6FAE8B" }}><Eye size={14} /></button>
+              {can("partners", "edit") && (
+                <button onClick={() => setDetail({ id: partner.id, editable: true })} title="Edit organization"
+                  aria-label={`Edit ${partner.organization_name}`} style={{ color: "var(--muted-foreground)" }}><Edit size={14} /></button>
+              )}
+              {/* An invite activates when the partner accepts it, not from here. */}
+              {partner.status !== "invited" && can("partners", "edit") && (
+                <button
+                  disabled={savingId === partner.id}
+                  onClick={() => toggleStatus(partner)}
+                  title={partner.status === "active" ? "Suspend partner" : "Reactivate partner"}
+                  aria-label={partner.status === "active" ? `Suspend ${partner.organization_name}` : `Reactivate ${partner.organization_name}`}
+                  style={{ color: partner.status === "active" ? "#FC8181" : "#D99A6B", opacity: savingId === partner.id ? 0.5 : 1 }}
+                >
+                  {partner.status === "active" ? <XCircle size={14} /> : <CheckCircle size={14} />}
+                </button>
+              )}
               {can("partners", "delete") && (
                 <button onClick={() => deletePartner(partner)} title="Delete partner"
                   aria-label={`Delete partner ${partner.organization_name}`} style={{ color: "#FC8181" }}>
@@ -434,62 +420,10 @@ export function PartnershipAdmin() {
       </>
       )}
 
-      {/* Partner detail / edit */}
-      {detailPartner && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.75)", backdropFilter: "blur(4px)" }}>
-          <div className="w-full max-w-lg rounded-2xl border p-7 max-h-[90vh] overflow-y-auto" style={{ background: "var(--card)", borderColor: "var(--border)" }}>
-            <div className="flex items-start justify-between mb-4">
-              <div>
-                <h3 style={{ fontFamily: "var(--font-display)", fontSize: 22.5, color: "var(--foreground)" }}>{detailPartner.organization_name}</h3>
-                <div style={{ color: "var(--muted-foreground)", fontSize: 15 }}>{detailPartner.contact_email} · {detailPartner.organization_type}</div>
-                {(detailPartner.contact_phone || detailPartner.website) && (
-                  <div style={{ color: "var(--muted-foreground)", fontSize: 14 }}>{[detailPartner.contact_phone, detailPartner.website].filter(Boolean).join(" · ")}</div>
-                )}
-                {detailPartner.application_notes && (
-                  <div style={{ color: "var(--foreground)", fontSize: 14, marginTop: 6, lineHeight: 1.5 }}>&ldquo;{detailPartner.application_notes}&rdquo;</div>
-                )}
-              </div>
-              <button onClick={() => setDetailPartner(null)} style={{ color: "var(--muted-foreground)" }}>✕</button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 mb-5">
-              <div>
-                <label style={{ color: "var(--muted-foreground)", fontSize: 14, display: "block", marginBottom: 4 }}>Tier</label>
-                <select value={editTier} onChange={(e) => setEditTier(Number(e.target.value) as 1 | 2 | 3)} className="w-full px-3 py-2 rounded-xl" style={{ background: "var(--secondary)", color: "var(--foreground)", fontSize: 16 }}>
-                  <option value={1}>Tier 1</option>
-                  <option value={2}>Tier 2</option>
-                  <option value={3}>Tier 3</option>
-                </select>
-              </div>
-              <div>
-                <label style={{ color: "var(--muted-foreground)", fontSize: 14, display: "block", marginBottom: 4 }}>Commission Rate</label>
-                <input value={editRate} onChange={(e) => setEditRate(e.target.value)} placeholder="0.20" className="w-full px-3 py-2 rounded-xl" style={{ background: "var(--secondary)", color: "var(--foreground)", fontSize: 16 }} />
-              </div>
-            </div>
-            <button onClick={saveEdit} disabled={savingEdit} className="w-full py-2.5 rounded-2xl font-semibold disabled:opacity-50 mb-6" style={{ background: "rgba(91,110,225,0.18)", color: "#AEB9F5", fontSize: 16 }}>
-              {savingEdit ? "Saving…" : "Save Changes"}
-            </button>
-
-            <h4 style={{ color: "var(--foreground)", fontSize: 17, marginBottom: 10 }}>Referred Accounts</h4>
-            {accountsLoading && <div style={{ color: "var(--muted-foreground)", fontSize: 15 }}>Loading…</div>}
-            {!accountsLoading && (accounts?.length ?? 0) === 0 && (
-              <div style={{ color: "var(--muted-foreground)", fontSize: 15 }}>No referred accounts yet.</div>
-            )}
-            {!accountsLoading && accounts && accounts.length > 0 && (
-              <div className="space-y-2">
-                {accounts.map((a) => (
-                  <div key={a.id} className="flex items-center justify-between px-3 py-2 rounded-xl" style={{ background: "rgba(255,255,255,0.06)" }}>
-                    <div>
-                      <div style={{ color: "var(--foreground)", fontSize: 15 }}>{a.users?.full_name ?? "Referred member"}</div>
-                      <div style={{ color: "var(--muted-foreground)", fontSize: 13 }}>{a.plan} · {new Date(a.referred_at).toLocaleDateString()}</div>
-                    </div>
-                    <span style={{ color: "#D99A6B", fontSize: 14, fontFamily: "var(--font-mono)" }}>${Number(a.commission).toFixed(2)}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
+      {/* Partner detail (eye) / Edit Organization (pencil) */}
+      {detail && detailPartner && (
+        <PartnerEditModal key={`${detailPartner.id}-${detail.editable}`} partner={detailPartner}
+          editable={detail.editable && can("partners", "edit")} onClose={() => setDetail(null)} onSaved={refetch}/>
       )}
       {confirmDialog}
     </div>
