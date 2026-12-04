@@ -344,7 +344,9 @@ export function MedicalInfo() {
   const recordInput = useRef<HTMLInputElement>(null);
   const [uploadingRecords, setUploadingRecords] = useState(false);
   const { requestDelete, confirmDialog } = useConfirmDelete();
-  async function uploadRecords(files: FileList | null) {
+  /* Uploads and scans are saved as this member's own cabinet documents (not
+     "linked" attachments), so deleting one also frees its storage. */
+  async function uploadRecords(files: FileList | File[] | null) {
     if (!files || files.length === 0) return;
     const list = Array.from(files);
     const quota = await checkUpload(list.reduce((n, f) => n + f.size, 0));
@@ -663,7 +665,7 @@ export function MedicalInfo() {
               <p>Lab results, test reports, discharge papers, vaccination cards and any other medical paperwork. Each file is also kept in your File Cabinet under Medical.</p>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 <button className="btn-primary" onClick={pickRecords} disabled={uploadingRecords}><Upload size={14} /> {uploadingRecords ? "Uploading…" : "Upload Records"}</button>
-                <ScanButton folder="medical" size="sm" label="Scan a Record" store={{ sectionLabel: "Medical Info" }} onUpload={() => undefined} />
+                <ScanButton folder="medical" size="sm" label="Scan a Record" onUpload={scan => { void uploadRecords([scan.file]); }} />
               </div>
             </div>
 
