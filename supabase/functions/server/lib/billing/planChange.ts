@@ -13,7 +13,7 @@
 import { adminClient } from "../supabaseAdmin.ts";
 import { stripe } from "../stripe.ts";
 import { idOf } from "../stripeShapes.ts";
-import { CatalogError, cents, planPrice, type Interval, type PlanRow } from "./catalog.ts";
+import { CatalogError, cents, passPrice, planPrice, type Interval, type PlanRow } from "./catalog.ts";
 import { ACCESS_STATUSES, provisionSubscription, retrieveSubscription } from "./provision.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -59,6 +59,9 @@ export interface PlanChangeResult {
 
 export async function changePlan(userId: string, planId: string, interval: Interval): Promise<PlanChangeResult> {
   const row = await paidRow(userId, "plan");
+  // Starter is a one-time 14-day pass for new accounts, never a plan to switch to.
+  const pass = await passPrice(planId);
+  if (pass) throw new PlanChangeError(`${pass.plan.name} is a ${pass.days}-day plan for new accounts and can't be switched to.`, 400);
   const db = adminClient();
   const [{ data: current }, target] = await Promise.all([
     db.from("subscription_plans").select("*").eq("id", row.plan_id).maybeSingle<PlanRow>(),

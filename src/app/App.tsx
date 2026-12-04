@@ -4,7 +4,8 @@ import { Toaster } from "sonner";
 import { supabase } from "./services/supabase";
 import { trackPageView, trackHeartbeat, HEARTBEAT_INTERVAL_MS } from "./services/engagement";
 import { DemoProvider, useDemo } from "./context/DemoContext";
-import { PlanWall, PastDueBanner } from "./components/PlanWall";
+import { PlanWall, PastDueBanner, StarterPassBanner } from "./components/PlanWall";
+import { starterDaysLeft, starterPassEnded, useStarterPass } from "./utils/planCatalog";
 import { usePaymentReturn } from "./hooks/usePaymentReturn";
 import { captureReferral } from "./utils/referral";
 
@@ -356,6 +357,10 @@ function UserRoute() {
   // acknowledgements). Every member accepts the current version once.
   const legal = useLegalConsent(authUser?.id);
 
+  // Starter is $1.99 once for 14 days. The database moves an ended pass back
+  // to "no plan" every 15 minutes; this closes the vault on the dot.
+  const starter = useStarterPass(authUser?.id, user.plan);
+
   useEffect(() => {
     if (!authUser) return;
     const interval = setInterval(() => {
@@ -417,7 +422,11 @@ function UserRoute() {
   // plan yet ("none") chooses one before the vault opens; a paid (or comped)
   // plan that ended — cancelled, or the card kept failing — gets the same
   // choice, worded as reactivating. Nothing stored is lost.
-  const walled = user.plan === "none" || user.planStatus === "cancelled";
+  // Wait for the Starter pass before choosing between vault and wall, so an
+  // ended Starter never flashes the vault and a used one is never re-offered.
+  if (!starter.loaded && (user.plan === "none" || user.plan === "starter")) return null;
+  const starterEnded = starterPassEnded(starter.pass);
+  const walled = user.plan === "none" || user.planStatus === "cancelled" || (user.plan === "starter" && starterEnded);
   // Just paid: the webhook lifts the wall within seconds, so don't flash it.
   if (walled && confirming) {
     return (
@@ -427,7 +436,8 @@ function UserRoute() {
     );
   }
   if (walled) {
-    return <PlanWall reason={user.plan === "none" ? "choose" : "cancelled"} onSignOut={leave}
+    return <PlanWall reason={starterEnded && (user.plan === "none" || user.plan === "starter") ? "starter_ended" : user.plan === "none" ? "choose" : "cancelled"}
+      starterUsed={Boolean(starter.pass)} onSignOut={leave}
       onOpenShared={hasShared ? () => navigate("/access") : undefined}/>;
   }
 
@@ -492,6 +502,9 @@ function UserRoute() {
         onOpenShared={hasShared ? () => navigate("/access") : undefined}
       >
         {user.planStatus === "past_due" && <PastDueBanner/>}
+        {user.plan === "starter" && starter.pass && !starterEnded && (
+          <StarterPassBanner daysLeft={starterDaysLeft(starter.pass)} endsAt={starter.pass.endsAt} onChoose={() => setUserPage("storage-usage")}/>
+        )}
         {renderUserPage()}
       </Layout>
       {/* Not over Vital Clone: its own assistant button sits in the same corner of the frame. */}

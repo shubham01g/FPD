@@ -42,7 +42,7 @@ const KB = CARLOS_TOPICS;
    fees, add-on prices and support email (GET /public/platform), so Carlos
    can't drift from what checkout charges. Until they load, the answers use
    wording that needs no number. */
-interface LivePlan { id: string; name: string; price_monthly: number; price_annual: number; storage_gb: number; max_contacts: number; overage_rate: number; billable: boolean }
+interface LivePlan { id: string; name: string; price_monthly: number; price_annual: number; storage_gb: number; max_contacts: number; overage_rate: number; billable: boolean; pass_days?: number | null }
 const liveCtx: GuideContext = { supportEmail: FPD_EMAIL.support };
 let liveLoaded = false;
 async function loadLiveContext() {
@@ -55,8 +55,10 @@ async function loadLiveContext() {
     if (platform.support?.email) liveCtx.supportEmail = platform.support.email;
     const gb = (n: number) => (n >= 1024 ? `${n / 1024} TB` : `${n} GB`);
     // Only plans that are sold: there is no free plan (migration 059).
-    const rows = (plans ?? []).filter(pl => pl.billable && pl.price_monthly > 0).map(pl =>
-      `| ${pl.name} | $${pl.price_monthly.toFixed(2)} | $${pl.price_annual.toFixed(2)}/yr | ${gb(pl.storage_gb)} | ${pl.max_contacts < 0 ? "Unlimited" : pl.max_contacts} | $${pl.overage_rate.toFixed(2)}/GB |`);
+    // Starter (pass_days) is paid once for 14 days and never renews.
+    const rows = (plans ?? []).filter(pl => pl.billable && pl.price_monthly > 0).map(pl => pl.pass_days
+      ? `| ${pl.name} | $${Number(pl.price_monthly).toFixed(2)} once for ${pl.pass_days} days (no renewal, then choose a plan) | — | ${gb(pl.storage_gb)} | ${pl.max_contacts < 0 ? "Unlimited" : pl.max_contacts} | Stops at ${gb(pl.storage_gb)} |`
+      : `| ${pl.name} | $${pl.price_monthly.toFixed(2)} | $${pl.price_annual.toFixed(2)}/yr | ${gb(pl.storage_gb)} | ${pl.max_contacts < 0 ? "Unlimited" : pl.max_contacts} | $${pl.overage_rate.toFixed(2)}/GB |`);
     if (rows.length) liveCtx.plansTable = `| Plan | Monthly | Yearly | Storage | Contacts | Overage |\n|------|---------|--------|---------|----------|---------|\n${rows.join("\n")}`;
     const fee = platform.continuationFee;
     if (fee && fee.amount > 0) { liveCtx.feeAmount = fee.amount; liveCtx.feeMonths = fee.months; }

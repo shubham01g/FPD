@@ -287,7 +287,7 @@ export function StorageUsage({ onNavigate }: { onNavigate?: (page: string) => vo
 
   const choosePlan = (planId: string, planName: string, priceMonthly: number, priceAnnual: number) => {
     if (comped) { toast.info("Your plan was provided by Final Pass Down. Contact support to change it."); return; }
-    if (!paidSub) { setPurchase({ kind: "plan", planId, planName, interval }); return; }
+    if (!paidSub) { setPurchase({ kind: "plan", planId, planName, interval, passDays: plans.find(p => p.id === planId)?.passDays ?? null }); return; }
     const cur = plans.find(p => p.id === paidSub.plan_id);
     const curEq = cur ? (paidSub.interval === "year" ? cur.priceAnnual / 12 : cur.priceMonthly) : 0;
     const newEq = interval === "year" ? priceAnnual / 12 : priceMonthly;
@@ -307,7 +307,7 @@ export function StorageUsage({ onNavigate }: { onNavigate?: (page: string) => vo
   const drMonthly = products.dr_addon_month?.amountCents ?? 499;
   const drYearly = products.dr_addon_year?.amountCents ?? 4788;
   const drAdminGranted = !drSub && drStateActive;
-  const bestSaving = Math.max(0, ...plans.filter(p => p.billable).map(annualSavingPct));
+  const bestSaving = Math.max(0, ...plans.filter(p => p.billable && !p.passDays).map(annualSavingPct));
 
   const kpis = [
     { label: "Storage Used", value: `${used} GB`, sub: `of ${total} GB included`, icon: <HardDrive size={14}/>, dot: getBarColor(percent) },
@@ -345,6 +345,7 @@ export function StorageUsage({ onNavigate }: { onNavigate?: (page: string) => vo
               <div className="sub-meta">
                 {comped ? "Provided by Final Pass Down. No charge."
                   : paidSub ? `${paidSub.interval === "year" ? formatPrice(currentPlan?.priceAnnual ?? 0) + "/yr" : formatPrice(currentPlan?.priceMonthly ?? 0) + "/mo"} · ${paidSub.cancel_at_period_end ? `Ends ${longDate(paidSub.current_period_end)}` : `Renews ${longDate(paidSub.current_period_end)}`}`
+                  : user.plan === "starter" && summary?.starterPass ? `${formatPrice(currentPlan?.priceMonthly ?? 0)} paid once for ${summary.starterPass.days} days · Ends ${longDate(summary.starterPass.ends_at)}. Choose a plan below to keep your vault open after that.`
                   : user.plan === "none" ? "No plan yet. Choose one below to open your vault."
                   : "No card subscription on this account yet."}
               </div>
@@ -561,27 +562,29 @@ export function StorageUsage({ onNavigate }: { onNavigate?: (page: string) => vo
             </div>
           </div>
           <div className="plan-grid">
-            {plans.filter(p => p.billable).map(plan => {
-              const isCurrent = plan.id === user.plan && (!paidSub || paidSub.interval === interval) && user.planStatus !== "cancelled";
-              const price = interval === "year" ? plan.priceAnnual : plan.priceMonthly;
+            {plans.filter(p => p.billable && !(p.passDays && (paidSub || (summary?.starterPass && user.plan !== p.id)))).map(plan => {
+              // Starter: $1.99 once for 14 days, one per account, never a plan to switch to.
+              const pass = plan.passDays;
+              const isCurrent = plan.id === user.plan && (pass || !paidSub || paidSub.interval === interval) && user.planStatus !== "cancelled";
+              const price = pass ? plan.priceMonthly : interval === "year" ? plan.priceAnnual : plan.priceMonthly;
               return (
                 <div key={plan.id} className={`plan-card ${isCurrent ? "current" : ""}`}>
                   {isCurrent && <div className="plan-tag">CURRENT PLAN</div>}
                   <div className="plan-name">{plan.name}</div>
                   <div className="flex items-baseline gap-1" style={{ marginBottom: 4 }}>
                     <span className="plan-price">{formatPrice(price)}</span>
-                    <span className="plan-price-sub">/{interval === "year" ? "yr" : "mo"}</span>
+                    <span className="plan-price-sub">/{pass ? `${pass} days` : interval === "year" ? "yr" : "mo"}</span>
                   </div>
                   <div className="plan-detail" style={{ marginBottom: 8, fontSize: 14, minHeight: 20 }}>
-                    {interval === "year" ? `${formatPrice(+(plan.priceAnnual / 12).toFixed(2))}/mo billed yearly` : ""}
+                    {pass ? "One time, no renewal" : interval === "year" ? `${formatPrice(+(plan.priceAnnual / 12).toFixed(2))}/mo billed yearly` : ""}
                   </div>
                   <div className="plan-detail" style={{ marginBottom: 4 }}>{formatStorage(plan.storageGb)} storage</div>
-                  <div className="plan-detail" style={{ marginBottom: 12, fontSize: 14 }}>{plan.overageRate > 0 ? `Overage: ${usd(plan.overageRate)}/GB` : "No overage"}</div>
+                  <div className="plan-detail" style={{ marginBottom: 12, fontSize: 14 }}>{plan.overageRate > 0 ? `Overage: ${usd(plan.overageRate)}/GB` : pass ? `Stops at ${formatStorage(plan.storageGb)}` : "No overage"}</div>
                   {!isCurrent && plan.billable && (
                     <button disabled={busy !== null || summary?.billingPaused}
                       onClick={() => choosePlan(plan.id, plan.name, plan.priceMonthly, plan.priceAnnual)}
                       className={`plan-btn ${!paidSub || plan.storageGb >= (currentPlan?.storageGb ?? 0) ? "up" : "down"}`}>
-                      {!paidSub ? `Choose ${plan.name}` : plan.id === paidSub.plan_id ? `Switch to ${interval === "year" ? "yearly" : "monthly"}` : plan.storageGb > (currentPlan?.storageGb ?? 0) ? "Upgrade" : "Downgrade"}
+                      {!paidSub ? (pass ? `Start ${pass}-day ${plan.name}` : `Choose ${plan.name}`) : plan.id === paidSub.plan_id ? `Switch to ${interval === "year" ? "yearly" : "monthly"}` : plan.storageGb > (currentPlan?.storageGb ?? 0) ? "Upgrade" : "Downgrade"}
                     </button>
                   )}
                 </div>

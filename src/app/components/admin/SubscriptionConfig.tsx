@@ -15,6 +15,8 @@ interface PlanConfig {
   overageRate: number;
   maxContacts: number; // UI sentinel 999 = unlimited; DB stores -1
   color: string;
+  /** Starter: paid once for this many days (no annual price, no overage, no catalog sync). */
+  passDays: number | null;
 }
 
 interface DBPlan {
@@ -26,6 +28,7 @@ interface DBPlan {
   overage_rate: number;
   max_contacts: number;
   billable?: boolean;
+  pass_days?: number | null;
 }
 
 /* Add-on and one-time prices (billing_products). */
@@ -48,6 +51,7 @@ function toPlanConfig(p: DBPlan): PlanConfig {
     overageRate: Number(p.overage_rate),
     maxContacts: p.max_contacts === -1 ? 999 : p.max_contacts,
     color: PLAN_COLORS[p.id] ?? "#6E90C9",
+    passDays: p.pass_days ?? null,
   };
 }
 
@@ -126,13 +130,14 @@ export function SubscriptionConfig() {
         const o = original[p.id];
         return !o || o.price !== p.price || o.annualPrice !== p.annualPrice || o.storage !== p.storage || o.overageRate !== p.overageRate || o.maxContacts !== p.maxContacts;
       });
-      const priceChanged = changed.some(p => original[p.id]?.price !== p.price || original[p.id]?.annualPrice !== p.annualPrice)
+      // Starter (passDays) is charged with inline price data, so its price needs no catalog sync.
+      const priceChanged = changed.some(p => !p.passDays && (original[p.id]?.price !== p.price || original[p.id]?.annualPrice !== p.annualPrice))
         || products.some(p => originalProducts[p.slug] !== p.amount_cents);
       await Promise.all([
         ...changed.map((p) => adminApi.patch(`/pricing/plans/${p.id}`, {
-          ...(p.billable ? { price_monthly: p.price, price_annual: Math.round(p.annualPrice * 100) / 100 } : {}),
+          ...(p.billable ? { price_monthly: p.price, price_annual: p.passDays ? p.price : Math.round(p.annualPrice * 100) / 100 } : {}),
           storage_gb: p.storage,
-          overage_rate: p.overageRate,
+          overage_rate: p.passDays ? 0 : p.overageRate,
           max_contacts: p.maxContacts === 999 ? -1 : p.maxContacts,
         })),
         ...products.filter(p => originalProducts[p.slug] !== p.amount_cents)
@@ -223,7 +228,7 @@ export function SubscriptionConfig() {
             <div className="grid md:grid-cols-3 gap-6">
               {/* Monthly price */}
               {plan.billable && <div>
-                <label style={{ color: "var(--muted-foreground)", fontSize: 15, display: "block", marginBottom: 8 }}>MONTHLY PRICE ($)</label>
+                <label style={{ color: "var(--muted-foreground)", fontSize: 15, display: "block", marginBottom: 8 }}>{plan.passDays ? "PRICE ($), PAID ONCE" : "MONTHLY PRICE ($)"}</label>
                 <div className="flex items-center gap-2 px-4 py-3 rounded-2xl border" style={{ background: "rgba(255,255,255,0.08)", borderColor: "var(--border)" }}>
                   <DollarSign size={14} color="var(--gold)" />
                   <input
@@ -236,12 +241,13 @@ export function SubscriptionConfig() {
                   />
                 </div>
                 <div style={{ color: "var(--muted-foreground)", fontSize: 14, marginTop: 4 }}>
-                  {original[plan.id] && original[plan.id].price !== plan.price ? "Changed: needs Sync catalog" : "Billed monthly"}
+                  {plan.passDays ? `Charged once for ${plan.passDays} days, never renews. No Sync catalog needed.`
+                    : original[plan.id] && original[plan.id].price !== plan.price ? "Changed: needs Sync catalog" : "Billed monthly"}
                 </div>
               </div>}
 
-              {/* Annual price */}
-              {plan.billable && <div>
+              {/* Annual price (none for Starter: it is paid once) */}
+              {plan.billable && !plan.passDays && <div>
                 <label style={{ color: "var(--muted-foreground)", fontSize: 15, display: "block", marginBottom: 8 }}>ANNUAL PRICE ($)</label>
                 <div className="flex items-center gap-2 px-4 py-3 rounded-2xl border" style={{ background: "rgba(255,255,255,0.08)", borderColor: "var(--border)" }}>
                   <DollarSign size={14} color="var(--gold)" />
@@ -279,6 +285,11 @@ export function SubscriptionConfig() {
               {/* Overage rate */}
               <div>
                 <label style={{ color: "var(--muted-foreground)", fontSize: 15, display: "block", marginBottom: 8 }}>OVERAGE RATE ($/GB)</label>
+                {plan.passDays ? (
+                  <div style={{ color: "var(--muted-foreground)", fontSize: 15, lineHeight: 1.5, paddingTop: 6 }}>
+                    None. A one-time plan has no monthly bill to add overage to, so uploads stop at the storage limit.
+                  </div>
+                ) : (<>
                 <div className="flex items-center gap-2 px-4 py-3 rounded-2xl border" style={{ background: "rgba(255,255,255,0.08)", borderColor: "var(--border)" }}>
                   <DollarSign size={14} color="#FC8181" />
                   <input
@@ -292,6 +303,7 @@ export function SubscriptionConfig() {
                   <span style={{ color: "var(--muted-foreground)" }}>/GB</span>
                 </div>
                 <div style={{ color: "var(--muted-foreground)", fontSize: 14, marginTop: 4 }}>Applied after storage limit is exceeded</div>
+                </>)}
               </div>
 
               {/* Max contacts */}

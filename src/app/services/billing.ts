@@ -36,7 +36,8 @@ export type ProductLine = "plan" | "dr_addon";
 export type ConsentPurpose = "plan" | "dr_addon" | "wg_card_on_file";
 
 export interface BillingStatus { checkoutEnabled: boolean; testMode: boolean; }
-export interface Consent { text: string; version: string; amountCents: number; }
+/** passDays is set for a one-time pass (Starter: $1.99 once for 14 days). */
+export interface Consent { text: string; version: string; amountCents: number; passDays?: number; }
 
 export interface SubscriptionRow {
   id: string; product_line: ProductLine; plan_id: string | null; product_slug: string | null; status: string;
@@ -56,8 +57,12 @@ export interface BillingSummary {
   usage: UsagePeriod | null; capCents: number; capIsDefault: boolean; overageBlocked: boolean;
   wgCard: { brand: string; last4: string } | null;
   continuationFee: { id: string; paid_at: string | null; activated_at: string | null; expires_at: string | null } | null;
+  /** The account's Starter pass ($1.99 once, 14 days), if it ever bought one. */
+  starterPass: StarterPass | null;
   hasCustomer: boolean; checkoutEnabled: boolean; billingPaused: boolean; consentRequired: boolean; livemode: boolean;
 }
+
+export interface StarterPass { plan_id: string; days: number; started_at: string; ends_at: string; refunded_at: string | null; }
 
 export interface PlanChangeResult { applied: "now" | "period_end" | "pending_payment"; effectiveAt: string | null; planId: string; interval: Interval; }
 
