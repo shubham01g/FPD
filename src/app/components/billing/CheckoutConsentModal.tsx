@@ -15,7 +15,8 @@ import { billing, BillingError, formatUsd, notifyBillingChanged, type Consent, t
    upgrades now with a prorated charge, downgrades at the end of the period. */
 
 export type Purchase =
-  | { kind: "plan"; planId: string; planName: string; interval: Interval }
+  /** passDays: a one-time pass (Starter, 14 days) instead of a subscription. */
+  | { kind: "plan"; planId: string; planName: string; interval: Interval; passDays?: number | null }
   | { kind: "change"; planId: string; planName: string; interval: Interval; direction: "up" | "down"; priceLabel: string; effectiveAt?: string | null }
   | { kind: "dr_addon"; interval: Interval }
   | { kind: "wg_setup" };
@@ -44,7 +45,7 @@ const CSS = `
 
 function title(p: Purchase): { title: string; sub: string } {
   switch (p.kind) {
-    case "plan": return { title: `${p.planName} plan`, sub: p.interval === "year" ? "Billed yearly" : "Billed monthly" };
+    case "plan": return { title: `${p.planName} plan`, sub: p.passDays ? `One-time payment for ${p.passDays} days. Does not renew.` : p.interval === "year" ? "Billed yearly" : "Billed monthly" };
     case "change": return { title: `Switch to ${p.planName}`, sub: p.interval === "year" ? "Billed yearly" : "Billed monthly" };
     case "dr_addon": return { title: "Disaster Recovery Protection", sub: p.interval === "year" ? "Yearly add-on" : "Monthly add-on" };
     case "wg_setup": return { title: "White Glove setup", sub: "One-time setup, card saved for sessions" };
@@ -136,7 +137,7 @@ export function CheckoutConsentModal({ purchase, page, onClose, onChanged }: {
             {!consent && !loadError && <p className="fpd-pay-note">Loading the terms…</p>}
             {consent && (<>
               <div className="fpd-pay-amount">
-                <span>{purchase.kind === "wg_setup" ? "Due today" : "Due today, then each renewal"}</span>
+                <span>{purchase.kind === "wg_setup" ? "Due today" : consent.passDays ? `Due today, one time (${consent.passDays} days)` : "Due today, then each renewal"}</span>
                 <strong>{formatUsd(consent.amountCents)}</strong>
               </div>
               <label className="fpd-pay-consent">

@@ -15,6 +15,8 @@ export type Interval = "month" | "year";
 export interface PlanRow {
   id: string; name: string; price_monthly: number; price_annual: number; storage_gb: number;
   overage_rate: number; is_active: boolean; billable: boolean;
+  /** Days of a plan sold as a one-time pass (Starter: 14); NULL for a subscription plan. */
+  pass_days: number | null;
   stripe_product_id: string | null; stripe_price_id_monthly: string | null; stripe_price_id_annual: string | null;
   synced_price_monthly_cents: number | null; synced_price_annual_cents: number | null;
 }
@@ -46,6 +48,20 @@ export async function planPrice(planId: string, interval: Interval): Promise<{ p
     throw new CatalogError("This price is being updated. Please try again in a few minutes.");
   }
   return { plan, priceId, amountCents };
+}
+
+/** A plan sold as a one-time pass (Starter): its price is the plan's
+ *  price_monthly, charged once by Checkout in payment mode with inline price
+ *  data, so it needs no synced recurring price. Returns null for a normal
+ *  subscription plan. */
+export async function passPrice(planId: string): Promise<{ plan: PlanRow; amountCents: number; days: number } | null> {
+  const { data: plan } = await adminClient().from("subscription_plans").select("*").eq("id", planId).maybeSingle<PlanRow>();
+  if (!plan?.pass_days) return null;
+  if (!plan.is_active) throw new CatalogError("That plan is not available", 400);
+  if (!plan.billable) throw new CatalogError("That plan isn't sold", 400);
+  const amountCents = cents(plan.price_monthly);
+  if (amountCents < 50) throw new CatalogError("That plan isn't sold", 400);
+  return { plan, amountCents, days: plan.pass_days };
 }
 
 export async function productPrice(slug: string): Promise<{ product: ProductRow; priceId: string; amountCents: number }> {
@@ -180,6 +196,8 @@ export async function syncCatalog(dryRun: boolean): Promise<SyncResult> {
   ]);
 
   for (const plan of (plans ?? []) as PlanRow[]) {
+    // Starter is a one-time pass charged with inline price data: no recurring prices.
+    if (plan.pass_days) continue;
     let productId = plan.stripe_product_id;
     for (const interval of ["month", "year"] as Interval[]) {
       const amountCents = cents(interval === "year" ? plan.price_annual : plan.price_monthly);

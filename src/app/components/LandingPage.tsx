@@ -727,9 +727,11 @@ function FamilyStory({ onStart }: { onStart: () => void }) {
 }
 
 /* ── PRICING (5 tiers + annual toggle) ────────────────────────── */
-type Plan = { id: string; name: string; price: number; priceAnnual: number; storage: string; contacts: number; color: string; popular: boolean; features: string[]; overage: number };
+/* passDays: a plan paid once for that many days (Starter: $1.99 for 14 days, then
+ * the customer chooses a paid plan); null for a monthly/yearly plan. */
+type Plan = { id: string; name: string; price: number; priceAnnual: number; storage: string; contacts: number; color: string; popular: boolean; features: string[]; overage: number; passDays: number | null };
 
-interface DBPlan { id: string; name: string; price_monthly: number; price_annual: number; storage_gb: number; max_contacts: number; overage_rate: number; }
+interface DBPlan { id: string; name: string; price_monthly: number; price_annual: number; storage_gb: number; max_contacts: number; overage_rate: number; pass_days?: number | null; }
 
 /* Marketing copy (feature bullets, color, "most popular" flag) isn't admin-editable data —
  * it stays here, keyed by the same plan id as subscription_plans, and is merged with the
@@ -745,11 +747,11 @@ const PLAN_META: Record<string, Pick<Plan, "color" | "popular" | "features">> = 
 /* Same 5 plans, same numbers, kept as a fallback so the pricing page still
  * renders if the backend isn't reachable (no project connected yet, etc). */
 const FALLBACK_PLANS: Plan[] = [
-  { id: "starter", name: "Starter", price: 1.99, priceAnnual: 19.10, storage: "1 GB", contacts: 1, overage: 0.50, ...PLAN_META.starter },
-  { id: "foundation", name: "Foundation", price: 9.99, priceAnnual: 95.90, storage: "50 GB", contacts: 3, overage: 0.40, ...PLAN_META.foundation },
-  { id: "family_archive", name: "Legacy Archive", price: 24.99, priceAnnual: 239.90, storage: "250 GB", contacts: -1, overage: 0.40, ...PLAN_META.family_archive },
-  { id: "legacy_pro", name: "Legacy Pro", price: 49.99, priceAnnual: 479.90, storage: "500 GB", contacts: -1, overage: 0.40, ...PLAN_META.legacy_pro },
-  { id: "legacy_vault", name: "Legacy Vault", price: 129.99, priceAnnual: 1247.90, storage: "1 TB", contacts: -1, overage: 0.40, ...PLAN_META.legacy_vault },
+  { id: "starter", name: "Starter", price: 1.99, priceAnnual: 1.99, storage: "1 GB", contacts: 1, overage: 0, passDays: 14, ...PLAN_META.starter },
+  { id: "foundation", name: "Foundation", price: 9.99, priceAnnual: 95.90, storage: "50 GB", contacts: 3, overage: 0.40, passDays: null, ...PLAN_META.foundation },
+  { id: "family_archive", name: "Legacy Archive", price: 24.99, priceAnnual: 239.90, storage: "250 GB", contacts: -1, overage: 0.40, passDays: null, ...PLAN_META.family_archive },
+  { id: "legacy_pro", name: "Legacy Pro", price: 49.99, priceAnnual: 479.90, storage: "500 GB", contacts: -1, overage: 0.40, passDays: null, ...PLAN_META.legacy_pro },
+  { id: "legacy_vault", name: "Legacy Vault", price: 129.99, priceAnnual: 1247.90, storage: "1 TB", contacts: -1, overage: 0.40, passDays: null, ...PLAN_META.legacy_vault },
 ];
 
 function formatStorage(gb: number): string {
@@ -769,16 +771,19 @@ function Pricing({ onStart }: { onStart: () => void }) {
   const PLANS: Plan[] = sold.length
     ? sold.map(p => ({
         id: p.id, name: p.name, price: Number(p.price_monthly), priceAnnual: Number(p.price_annual),
-        storage: formatStorage(p.storage_gb), contacts: p.max_contacts, overage: Number(p.overage_rate),
+        storage: formatStorage(p.storage_gb), contacts: p.max_contacts, overage: Number(p.overage_rate), passDays: p.pass_days ?? null,
         ...(PLAN_META[p.id] ?? { color: "#6E90C9", popular: false, features: [] }),
       }))
     : FALLBACK_PLANS;
+  // Starter: paid once for passDays (14), never renews.
+  const starter = PLANS.find(p => p.passDays);
+  const starterLine = starter ? `${starter.name} is a one-time $${starter.price.toFixed(2)} for ${starter.passDays} days and never renews.` : "";
 
   return (
     <>
     <PageBanner poster="/media/pricing-bg.jpg" tone="deep" overlay={0.6}
       kicker="Simple pricing" title={<>Invest in Your<br />Family's Future</>}
-      sub="Pick a plan and pay by card, monthly or yearly. Every plan includes its storage; anything above it is billed per GB at the plan's overage rate (the peak each month), never more than the monthly limit you set." />
+      sub={`${starter ? `Try ${starter.name} for ${starter.passDays} days for a one-time $${starter.price.toFixed(2)}, or pick` : "Pick"} a plan and pay by card, monthly or yearly. Every plan includes its storage; on monthly and yearly plans anything above it is billed per GB at the plan's overage rate (the peak each month), never more than the monthly limit you set.`} />
     <section id="pricing" className="relative py-16 sm:py-28 px-6">
       <div className="max-w-7xl mx-auto">
         <div className="flex items-center justify-center gap-3 mb-12">
@@ -788,9 +793,10 @@ function Pricing({ onStart }: { onStart: () => void }) {
           </button>
           <span style={{ color: annual ? "#6FAE8B" : MUTED, fontSize: 17.5 }}>Annual <span style={{ color: "#D99A6B", fontSize: 15 }}>Save up to 20%</span></span>
         </div>
-        {/* Plan cards: only what differs between plans. 5 across on wide screens,
-            3 + 2 (centred) on laptops, 2 on tablets, 1 on phones. Every card has the
-            same rows in the same order so prices, rows and buttons line up. */}
+        {/* Plan cards: price, the rows that differ, then every feature the plan
+            includes. 5 across on wide screens, 3 + 2 (centred) on laptops, 2 on
+            tablets, 1 on phones. Every card has the same rows in the same order so
+            prices, rows and buttons line up. */}
         <div className="grid grid-cols-1 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-5 gap-5 pt-3 fpd-stagger">
           {PLANS.map((plan, i) => {
             // Each card spans 2 of 4 (tablet) / 2 of 6 (laptop) columns; a short last row is
@@ -806,10 +812,13 @@ function Pricing({ onStart }: { onStart: () => void }) {
             const rows: { label: string; value: string; accent?: boolean }[] = [
               { label: "Storage", value: plan.storage },
               { label: "Contacts", value: contacts },
-              { label: "Overage", value: plan.overage > 0 ? `$${plan.overage.toFixed(2)}/GB` : "Stops at limit", accent: plan.overage > 0 },
+              { label: "Overage", value: plan.overage > 0 ? `$${plan.overage.toFixed(2)}/GB` : `Stops at ${plan.storage}`, accent: plan.overage > 0 },
               { label: "Support", value: priority ? "Priority" : "Email" },
+              ...(plan.passDays ? [{ label: "Length", value: `${plan.passDays} days`, accent: true }] : []),
             ];
-            const note = annual ? `Billed $${plan.priceAnnual.toFixed(2)}/yr` : "Billed monthly";
+            // Starter is paid once for 14 days: the same in Monthly and Annual.
+            const pass = plan.passDays;
+            const note = pass ? "Paid once · no renewal" : annual ? `Billed $${plan.priceAnnual.toFixed(2)}/yr` : "Billed monthly";
             return (
               <div key={plan.id}
                 className={`relative rounded-2xl flex flex-col glow-surface fpd-hover-lift p-6 ${place}`}
@@ -821,13 +830,13 @@ function Pricing({ onStart }: { onStart: () => void }) {
 
                 <div className="flex items-baseline gap-1 mt-4 whitespace-nowrap">
                   <span style={{ ...DISPLAY, fontSize: "clamp(30px, 18cqi, 44px)", lineHeight: 1, fontWeight: 800, color: TEXT, letterSpacing: "-0.02em" }}>
-                    {`$${annual ? (plan.priceAnnual / 12).toFixed(2) : plan.price}`}
+                    {`$${pass ? plan.price.toFixed(2) : annual ? (plan.priceAnnual / 12).toFixed(2) : plan.price}`}
                   </span>
-                  <span style={{ color: MUTED, fontSize: 15 }}>/mo</span>
+                  <span style={{ color: MUTED, fontSize: 15 }}>{pass ? `/${pass} days` : "/mo"}</span>
                 </div>
-                <div className="mt-2 truncate" style={{ color: MUTED, fontSize: 13.5 }}>{note}</div>
+                <div className="mt-2 truncate" style={{ color: pass ? plan.color : MUTED, fontSize: 13.5 }}>{note}</div>
 
-                <dl className="mt-5 mb-6 flex-1" style={{ borderTop: "1px solid rgba(91,110,225,0.14)" }}>
+                <dl className="mt-5" style={{ borderTop: "1px solid rgba(91,110,225,0.14)" }}>
                   {rows.map(r => (
                     <div key={r.label} className="flex items-center justify-between gap-3 py-2.5" style={{ borderBottom: "1px solid rgba(91,110,225,0.08)" }}>
                       <dt style={{ color: MUTED, fontSize: 14 }}>{r.label}</dt>
@@ -836,38 +845,34 @@ function Pricing({ onStart }: { onStart: () => void }) {
                   ))}
                 </dl>
 
+                {pass && (
+                  <p className="mt-3" style={{ color: SOFT, fontSize: 13.5, lineHeight: 1.5 }}>
+                    After {pass} days, choose a plan to keep using your vault. One Starter per account.
+                  </p>
+                )}
+
+                <div className="mt-4 mb-6 flex-1">
+                  <div style={{ ...MONO, color: MUTED, fontSize: 11.5, letterSpacing: "0.1em", marginBottom: 10 }}>INCLUDES</div>
+                  <ul className="flex flex-col gap-2">
+                    {plan.features.map(f => (
+                      <li key={f} className="flex items-start gap-2">
+                        <CheckCircle2 size={14} color={plan.color} style={{ marginTop: 3, flexShrink: 0 }} />
+                        <span style={{ color: SOFT, fontSize: 14, lineHeight: 1.45 }}>{f}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
                 <button onClick={onStart} className="w-full py-3 rounded-xl font-semibold text-sm fpd-btn-lift"
                   style={plan.popular ? { background: `linear-gradient(135deg,${PRIMARY},${ACCENT})`, color: "#fff", boxShadow: "0 8px 24px rgba(91,110,225,0.4)" } : { background: "rgba(91,110,225,0.08)", color: "#6FAE8B", border: "1px solid rgba(91,110,225,0.25)" }}>
-                  Get Started
+                  {pass ? `Start ${pass}-day Starter` : "Get Started"}
                 </button>
               </div>
             );
           })}
         </div>
 
-        {/* Everything every plan gets, listed once instead of repeated in each card. */}
-        {(() => {
-          const covered = new Set(["Legacy Storage", "Email Support", "Priority Support"]); // shown in the card rows
-          const shared = (PLANS[0]?.features ?? []).filter(f => !covered.has(f) && PLANS.every(p => p.features.includes(f)));
-          if (!shared.length) return null;
-          return (
-            <div className="mt-8 rounded-2xl glow-surface" style={{ background: CARD, border: "1px solid rgba(91,110,225,0.16)", padding: "26px 28px" }}>
-              <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1 mb-5">
-                <div style={{ ...DISPLAY, fontSize: 20, fontWeight: 700, color: TEXT }}>Every plan includes</div>
-                <div style={{ color: MUTED, fontSize: 14 }}>Legacy &amp; Guardian Contacts on all plans, up to each plan's limit</div>
-              </div>
-              <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-3">
-                {shared.map(f => (
-                  <li key={f} className="flex items-center gap-2.5">
-                    <CheckCircle2 size={16} color="#6FAE8B" style={{ flexShrink: 0 }} />
-                    <span style={{ color: SOFT, fontSize: 15.5 }}>{f}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          );
-        })()}
-        <p className="text-center mt-8" style={{ color: MUTED, fontSize: 16 }}>All plans billed in USD. No contracts. Cancel anytime. Overage auto-billed at end of cycle.</p>
+        <p className="text-center mt-8" style={{ color: MUTED, fontSize: 16 }}>All plans billed in USD. No contracts. Cancel anytime. Overage auto-billed at end of cycle. {starterLine}</p>
 
         {/* Optional add-on — Disaster Recovery Protection */}
         <div className="mt-14 rounded-2xl glow-surface p-6 sm:px-[34px] sm:py-8" style={{ background: CARD, border: "1.5px solid rgba(217,154,107,0.35)" }}>

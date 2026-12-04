@@ -168,6 +168,8 @@ async function onCheckoutCompleted(sessionId: string) {
     await provisionOrUndoDuplicate(sub, true);
   }
 
+  if (purchase === "starter_pass") await onStarterPassPaid(session, userId);
+
   if (purchase === "continuation_fee") {
     const pi = idOf(session.payment_intent);
     const { data: existing } = await db.from("legacy_continuation_fees").select("id")
@@ -209,6 +211,67 @@ async function onCheckoutCompleted(sessionId: string) {
   if (purchase === "partner_setup" || purchase === "wl_setup") await onOrgSetupPaid(session, userId, purchase);
 
   await must(db.from("billing_consents").update({ completed_at: nowIso() }).eq("checkout_session_id", session.id).is("completed_at", null), "billing_consents update");
+}
+
+/* Starter paid: $1.99 once for 14 days (migration 20261204120001). The pass
+   starts when Stripe confirms the payment; one per account (user_id is the
+   key), so a redelivered event changes nothing. apply_user_entitlements puts
+   the account on Starter until ends_at; expire_starter_passes() (pg_cron,
+   every 15 minutes) moves it back to "choose a plan" afterwards.
+   A payment that can't become a pass (a second Starter checkout paid, or one
+   paid after a monthly/yearly plan was bought) is refunded in full. */
+async function onStarterPassPaid(session: Obj, userId: string) {
+  const db = adminClient();
+  const planId = String(session.metadata?.planId ?? "starter");
+  const days = parseInt(String(session.metadata?.passDays ?? "14"), 10) || 14;
+  const pi = idOf(session.payment_intent);
+
+  const [{ data: existing }, { data: liveSub }] = await Promise.all([
+    db.from("starter_passes").select("stripe_checkout_session_id").eq("user_id", userId).maybeSingle(),
+    db.from("subscriptions").select("id").eq("user_id", userId).eq("product_line", "plan")
+      .in("status", ["active", "trialing", "past_due"]).limit(1),
+  ]);
+  if (existing?.stripe_checkout_session_id === session.id) return; // redelivered event, already done
+  if (existing || liveSub?.length) {
+    await refundUnusablePass(session, userId, existing ? "a second Starter purchase" : "Starter bought while a plan was already active");
+    return;
+  }
+
+  const started = new Date();
+  const ends = new Date(started.getTime() + days * 86_400_000);
+  const { error } = await db.from("starter_passes").insert({
+    user_id: userId, plan_id: planId, days, amount_cents: session.amount_total ?? 0,
+    started_at: started.toISOString(), ends_at: ends.toISOString(),
+    stripe_checkout_session_id: session.id, stripe_payment_intent_id: pi, livemode: isLivemode(),
+  });
+  if (error?.code === "23505") {
+    // Two Starter payments landing at the same moment: the other one won.
+    await refundUnusablePass(session, userId, "a second Starter purchase");
+    return;
+  }
+  if (error) throw new Error(`starter_passes insert failed: ${error.message}`);
+  const { error: rpcErr } = await db.rpc("apply_user_entitlements", { p_user: userId });
+  if (rpcErr) throw new Error(`apply_user_entitlements failed: ${rpcErr.message}`);
+  await recordPayment({
+    userId, type: "subscription", amountCents: session.amount_total ?? 0, description: `Starter plan — ${days} days`,
+    paymentIntentId: pi, chargeId: idOf(session.payment_intent?.latest_charge), paidAt: started.toISOString(),
+  });
+}
+
+async function refundUnusablePass(session: Obj, userId: string, why: string) {
+  const pi = idOf(session.payment_intent);
+  if (!pi) throw new Error(`checkout ${session.id}: Starter payment has no payment intent to refund`);
+  const refund = await stripe<Obj>("POST", "/refunds", {
+    payment_intent: pi, reason: "duplicate", metadata: { source: "duplicate", userId },
+  }, { idempotencyKey: `starter-pass-refund:${pi}` });
+  await must(adminClient().from("billing_refunds").upsert({
+    user_id: userId, stripe_refund_id: refund.id, stripe_charge_id: idOf(refund.charge),
+    amount_cents: refund.amount ?? 0, reason: `Starter refunded: ${why}`, source: "duplicate", livemode: isLivemode(),
+  }, { onConflict: "stripe_refund_id" }), "billing_refunds record");
+  await alertAdmin(`starter-dup:${pi}`, "Starter payment refunded", [
+    `Account ${userId} paid for Starter again (${why}).`,
+    `The ${usd(refund.amount ?? 0)} payment was refunded automatically; their account was not changed.`,
+  ]);
 }
 
 /* Partner Program / White Label setup paid (migration 053). Idempotent on
@@ -510,6 +573,16 @@ async function onChargeRefunded(chargeId: string) {
 
   if (fully) {
     if (pi) await must(db.from("legacy_continuation_fees").update({ status: "refunded" }).eq("stripe_payment_intent_id", pi), "continuation fee refund");
+    if (pi) {
+      // A refunded Starter pass ends at once.
+      const { data: ended, error: passErr } = await db.from("starter_passes")
+        .update({ refunded_at: nowIso() }).eq("stripe_payment_intent_id", pi).is("refunded_at", null).select("user_id");
+      if (passErr) throw new Error(`starter_passes refund failed: ${passErr.message}`);
+      for (const r of ended ?? []) {
+        const { error: rpcErr } = await db.rpc("apply_user_entitlements", { p_user: r.user_id });
+        if (rpcErr) throw new Error(`apply_user_entitlements failed: ${rpcErr.message}`);
+      }
+    }
     if (invoiceId) await must(db.from("wg_session_billing").update({ status: "refunded" }).eq("stripe_invoice_id", invoiceId), "wg session refund");
     if (pi) {
       // A refunded White Label setup takes the unlock back (the row stays,

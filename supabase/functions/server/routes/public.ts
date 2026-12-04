@@ -77,7 +77,7 @@ pub.get("/message/:token", async (c) => {
 pub.get("/plans", async (c) => {
   const { data, error } = await adminClient()
     .from("subscription_plans")
-    .select("id, name, price_monthly, price_annual, storage_gb, max_contacts, overage_rate, billable")
+    .select("id, name, price_monthly, price_annual, storage_gb, max_contacts, overage_rate, billable, pass_days")
     .eq("is_active", true)
     .order("price_monthly", { ascending: true });
 

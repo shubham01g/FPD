@@ -19,7 +19,14 @@ export function consentText(input: {
   amountCents: number;
   interval?: "month" | "year" | null;
   blockCents?: number;
+  /** A plan sold as a one-time pass (Starter): paid once, never renews. */
+  passDays?: number | null;
 }): string {
+  if (input.purpose === "plan" && input.passDays) {
+    return `I agree that Final Pass Down will charge my card ${usd(input.amountCents)} once for ${input.passDays} days of ` +
+      `${input.name}. It does not renew and nothing else is charged. After ${input.passDays} days my vault is locked until ` +
+      `I choose a paid plan; everything I stored is kept. Starter can be bought once per account.`;
+  }
   if (input.purpose === "wg_card_on_file") {
     return `I agree that Final Pass Down will charge my card ${usd(input.amountCents)} now for ${input.name}, ` +
       `save the card, and charge it ${usd(input.blockCents ?? 0)} for each 30-minute block of White Glove session time ` +

@@ -100,7 +100,7 @@ export interface Notification {
 export interface UserProfile {
   name: string; email: string; phone: string;
   /** "none" until the account buys a plan (migration 059; there is no free plan). */
-  plan: "none"|"foundation"|"family_archive"|"legacy_pro"|"legacy_vault";
+  plan: "none"|"starter"|"foundation"|"family_archive"|"legacy_pro"|"legacy_vault";
   storageUsed: number; storageLimit: number; avatar: string;
   /* Profile photo (users.avatar_url): a record-photos storage path, "" if none. */
   photoUrl: string;
@@ -121,7 +121,7 @@ export interface UserProfile {
 
 /* Fallback only; the real allowances are read from subscription_plans. */
 const PLAN_STORAGE_GB: Record<UserProfile["plan"], number> = {
-  none: 0, foundation: 50, family_archive: 250, legacy_pro: 500, legacy_vault: 1024,
+  none: 0, starter: 1, foundation: 50, family_archive: 250, legacy_pro: 500, legacy_vault: 1024,
 };
 
 const EMPTY_USER: UserProfile = {

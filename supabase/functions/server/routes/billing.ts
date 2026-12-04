@@ -11,7 +11,7 @@ import type { Context } from "npm:hono";
 import { adminClient } from "../lib/supabaseAdmin.ts";
 import { isLivemode, stripe, stripeMode } from "../lib/stripe.ts";
 import { billingPaused, consentRequired, returnOrigin, taxEnabled } from "../lib/billingConfig.ts";
-import { CatalogError, planPrice, productPrice, type Interval } from "../lib/billing/catalog.ts";
+import { CatalogError, passPrice, planPrice, productPrice, type Interval } from "../lib/billing/catalog.ts";
 import { findCustomer, getOrCreateCustomer } from "../lib/billing/customers.ts";
 import { CONSENT_VERSION, consentText, type ConsentPurpose } from "../lib/billing/consent.ts";
 import { portalConfigurationId } from "../lib/billing/setup.ts";
@@ -117,6 +117,11 @@ billing.get("/consent-text", async (c) => {
   const iv = interval(c.req.query("interval"));
   try {
     if (purpose === "plan") {
+      const pass = await passPrice(c.req.query("planId") ?? "");
+      if (pass) {
+        const { plan, amountCents, days } = pass;
+        return c.json({ text: consentText({ purpose, name: `the ${plan.name} plan`, amountCents, passDays: days }), version: CONSENT_VERSION, amountCents, passDays: days });
+      }
       const { plan, amountCents } = await planPrice(c.req.query("planId") ?? "", iv);
       return c.json({ text: consentText({ purpose, name: `the ${plan.name} plan`, amountCents, interval: iv }), version: CONSENT_VERSION, amountCents });
     }
@@ -139,7 +144,7 @@ billing.get("/summary", async (c) => {
   const user = c.get("user");
   const db = adminClient();
   const livemode = isLivemode();
-  const [account, { data: subs }, { data: period }, { data: cap }, { data: card }, { data: fee }, { data: plans }] = await Promise.all([
+  const [account, { data: subs }, { data: period }, { data: cap }, { data: card }, { data: fee }, { data: plans }, { data: starterPass }] = await Promise.all([
     loadAccount(user.id),
     db.from("subscriptions").select("id, product_line, plan_id, product_slug, status, interval, current_period_end, cancel_at_period_end, cancel_at, pending_plan_id, pending_interval, pending_change_at, comp_reason")
       .eq("user_id", user.id).order("updated_at", { ascending: false }).limit(20),
@@ -149,6 +154,7 @@ billing.get("/summary", async (c) => {
     db.from("wg_payment_methods").select("card_brand, card_last4, livemode").eq("user_id", user.id).maybeSingle(),
     db.from("legacy_continuation_fees").select("id, paid_at, activated_at, expires_at").eq("user_id", user.id).eq("status", "paid").limit(1),
     db.from("subscription_plans").select("id, name, price_monthly, storage_gb, overage_rate"),
+    db.from("starter_passes").select("plan_id, days, started_at, ends_at, refunded_at").eq("user_id", user.id).maybeSingle(),
   ]);
   if (!account) return c.json({ error: "Account not found" }, 404);
 
@@ -171,6 +177,7 @@ billing.get("/summary", async (c) => {
     overageBlocked: account.overage_blocked,
     wgCard: card && card.livemode === livemode && card.card_last4 ? { brand: card.card_brand, last4: card.card_last4 } : null,
     continuationFee: fee?.[0] ?? null,
+    starterPass: starterPass ?? null,
     hasCustomer: stripeMode() ? Boolean(await findCustomer(user.id)) : false,
     checkoutEnabled: Boolean(stripeMode()) && !billingPaused(),
     billingPaused: billingPaused(),
@@ -198,6 +205,35 @@ billing.post("/checkout/plan", async (c) => {
   }
 
   try {
+    // Starter: $1.99 once for 14 days (migration 20261204120001), one per account.
+    const pass = await passPrice(String(body.planId ?? ""));
+    if (pass) {
+      const { plan, amountCents, days } = pass;
+      const { data: used } = await adminClient().from("starter_passes").select("user_id").eq("user_id", user.id).maybeSingle();
+      if (used) return c.json({ error: `${plan.name} can only be bought once per account. Please choose another plan.` }, 409);
+      const text = consentText({ purpose: "plan", name: `the ${plan.name} plan`, amountCents, passDays: days });
+      const consentProblem = checkConsent(c, body.consent, text);
+      if (consentProblem) return consentProblem;
+
+      const customer = await getOrCreateCustomer(user.id, account.email, account.full_name);
+      const metadata = { userId: user.id, planId: plan.id, passDays: String(days), purchaseType: "starter_pass" };
+      const session = await stripe<{ id: string; url: string }>("POST", "/checkout/sessions", {
+        ...sessionBase(origin, page, customer, user.id),
+        mode: "payment",
+        line_items: [{
+          quantity: 1,
+          price_data: {
+            currency: "usd", unit_amount: amountCents,
+            ...(plan.stripe_product_id ? { product: plan.stripe_product_id } : { product_data: { name: `${plan.name} plan — ${days} days` } }),
+          },
+        }],
+        metadata,
+        payment_intent_data: { metadata, description: `${plan.name} plan — ${days} days` },
+      });
+      await recordConsent(c, { userId: user.id, purpose: "plan", planId: plan.id, interval: null, amountCents, text, sessionId: session.id });
+      return c.json({ url: session.url });
+    }
+
     const { plan, priceId, amountCents } = await planPrice(String(body.planId ?? ""), iv);
     const text = consentText({ purpose: "plan", name: `the ${plan.name} plan`, amountCents, interval: iv });
     const consentProblem = checkConsent(c, body.consent, text);
