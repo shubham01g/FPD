@@ -514,7 +514,12 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
       if (uploadedPath) await db.removeVaultFile(uploadedPath).catch(() => undefined);
       const reason = quotaReasonFromError(err);
       if (reason) { toast.dismiss(tid); showQuotaRefusal(reason); }
-      else toast.error("Could not upload document", { id: tid });
+      else {
+        // Say why, so a refusal (e.g. a storage policy) can be reported and fixed.
+        const why = err && typeof err === "object" && "message" in err ? String((err as { message: unknown }).message) : "";
+        toast.error(why ? `Could not upload document: ${why}` : "Could not upload document", { id: tid });
+        console.error("addDoc failed", err);
+      }
     }
   }, [uid]);
 
