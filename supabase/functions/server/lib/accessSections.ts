@@ -38,6 +38,7 @@ export const SECTIONS: SectionSpec[] = [
   ] },
   { key: "financial", label: "Financial Records", folders: ["financial"], tables: [
     { table: "financial_records", label: "Accounts", only: { column: "section", values: ["personal", "portfolios", "retirement"] } },
+    { table: "financial_records", label: "Debts & Loans", only: { column: "section", values: ["debts"] } },
   ] },
   { key: "insurance", label: "Insurance", folders: ["insurance"], tables: [
     { table: "financial_records", label: "Policies", only: { column: "section", values: ["insurance"] } },
@@ -118,7 +119,9 @@ export function sectionsFor(kind: "legacy" | "guardian", folders: string[]): Sec
 export interface Field { label: string; value: string | null; encrypted?: boolean }
 export interface PortalRow { id: string; title: string; fields: Field[]; photoPaths: string[] }
 
-const SKIP = new Set(["id", "user_id", "owner_user_id", "created_at", "updated_at", "source_memory_id", "is_private"]);
+const SKIP = new Set(["id", "user_id", "owner_user_id", "created_at", "updated_at", "source_memory_id", "is_private",
+  // Plaid bookkeeping on financial_records (migration 20261208120001).
+  "source", "plaid_item_id", "plaid_account_id"]);
 const TITLE_KEYS = ["name", "title", "asset_name", "full_name", "item", "provider", "provider_name", "service_name",
   "allergen", "institution", "pet_name", "doc_type", "company", "employer", "address", "category"];
 
@@ -172,8 +175,23 @@ export function formatRow(row: Record<string, unknown>, ownerId: string, fallbac
     // JSONB details: one field per inner key, so the layout matches the rest.
     if (key === "details" && raw && typeof raw === "object" && !Array.isArray(raw)) {
       for (const [dk, dv] of Object.entries(raw as Record<string, unknown>)) {
+        // Accounts linked through Plaid: say so, and show only the owner names
+        // the bank reported (the rest of the block is bookkeeping).
+        if (dk === "plaid" && dv && typeof dv === "object") {
+          const owners = (dv as { owner_names?: unknown }).owner_names;
+          fields.push({ label: "Source", value: "Linked from the bank through Plaid" });
+          if (Array.isArray(owners) && owners.length) fields.push({ label: "Account owners (from the bank)", value: owners.map(String).join(", ") });
+          continue;
+        }
         const t = text(dv);
         if (t) fields.push({ label: humanize(dk), value: t });
+      }
+      continue;
+    }
+    if (key === "balance_as_of") {
+      const d = typeof raw === "string" ? new Date(raw) : null;
+      if (d && !Number.isNaN(d.getTime())) {
+        fields.push({ label: "Balance as of", value: d.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" }) });
       }
       continue;
     }

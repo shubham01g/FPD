@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { Shield, TrendingUp, Briefcase, DollarSign, Receipt, Plus, Edit2, User, X, FileText, CheckCircle, Trash2 } from "lucide-react";
+import { Shield, TrendingUp, Briefcase, DollarSign, Receipt, Plus, Edit2, User, X, FileText, CheckCircle, Trash2, CreditCard, Landmark, Lock } from "lucide-react";
+import { PlaidConnectPanel } from "./plaid/PlaidConnectPanel";
 import { useConfirmDelete } from "./ConfirmDelete";
 import { toast } from "sonner";
 import { tables } from "../services/supabase";
@@ -20,7 +21,7 @@ const POS     = "#5FBE91";
 const WARN    = "#D9A55E";
 const NEG     = "#D06B6B";
 
-type Tab = "insurance" | "personal" | "portfolios" | "retirement" | "taxes" | "business";
+type Tab = "insurance" | "personal" | "portfolios" | "retirement" | "debts" | "taxes" | "business";
 
 
 
@@ -39,6 +40,7 @@ const tabConfig = [
   { id: "personal" as Tab, label: "Personal", icon: <User size={14} /> },
   { id: "portfolios" as Tab, label: "Investments", icon: <TrendingUp size={14} /> },
   { id: "retirement" as Tab, label: "Retirement", icon: <DollarSign size={14} /> },
+  { id: "debts" as Tab, label: "Debts & Loans", icon: <CreditCard size={14} /> },
   { id: "taxes" as Tab, label: "Tax Records", icon: <Receipt size={14} /> },
   { id: "business" as Tab, label: "Business", icon: <Briefcase size={14} /> },
 ];
@@ -85,6 +87,7 @@ const FIN_CSS = `
 .fpd-fin .btn-primary{display:inline-flex;align-items:center;gap:8px;padding:10px 17px;border-radius:99px;background:linear-gradient(180deg,#7E6BD8,#5B6EE1);color:#fff;font-size:15.5px;font-weight:600;box-shadow:0 8px 20px -8px rgba(91,110,225,0.7),inset 0 1px 0 rgba(255,255,255,0.035);transition:filter .18s,transform .18s;border:none;cursor:pointer;font-family:var(--font-body);flex-shrink:0;}
 .fpd-fin .btn-primary:hover{filter:brightness(1.08);transform:translateY(-1px);}
 .fpd-fin .btn-sec{display:inline-flex;align-items:center;gap:7px;padding:9px 15px;border-radius:99px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);color:${MUTED};font-size:15.5px;font-weight:600;cursor:pointer;font-family:var(--font-body);}
+.fpd-fin .btn-sec:disabled{opacity:0.45;cursor:not-allowed;}
 
 /* segmented tabs */
 .fpd-fin .seg{display:flex;gap:3px;padding:3px;border-radius:16px;background:#0F1624;border:1px solid rgba(255,255,255,0.08);width:fit-content;flex-wrap:wrap;}
@@ -168,6 +171,23 @@ const FIN_CSS = `
 
 type FieldDef = { label: string; key: string; placeholder?: string; type?: string; heading?: string; third?: boolean };
 
+/* Accounts linked through Plaid (source = plaid): the bank supplies these
+   fields, so they are read-only in the edit form (the database trigger
+   guard_plaid_managed_columns enforces it too). Name, beneficiary, notes and
+   contact stay editable. */
+const PLAID_LOCKED = new Set(["balance", "value", "bank", "institution", "lender", "accountNum"]);
+const isLinked = (r: Record<string, any> | undefined) => r?._source === "plaid";
+
+function LinkedBadge({ r }: { r: Record<string, any> }) {
+  if (!isLinked(r)) return null;
+  const asOf = r._asOf ? new Date(r._asOf).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : null;
+  return (
+    <span className="rtag" style={{ display: "inline-flex", alignItems: "center", gap: 5, marginTop: 6 }}>
+      <Landmark size={11} /> Linked via Plaid{asOf ? ` · balance as of ${asOf}` : ""}
+    </span>
+  );
+}
+
 /* Contact person + mailing address, shared by every tab except Insurance
    (which has its own Agent). Lives in `details` JSONB like the rest. */
 const contactFields: FieldDef[] = [
@@ -202,8 +222,10 @@ function ContactTiles({ r }: { r: Record<string, any> }) {
   );
 }
 
-function AddModal({ title, submitLabel, fields, initial, initialDoc, folder = "financial", onClose, onAdd }: {
+function AddModal({ title, submitLabel, fields, initial, initialDoc, folder = "financial", locked, onClose, onAdd }: {
   title: string;
+  /** Field keys shown read-only (values the bank supplied through Plaid). */
+  locked?: Set<string>;
   submitLabel?: string;
   fields: FieldDef[];
   initial?: Record<string, string>;
@@ -236,8 +258,9 @@ function AddModal({ title, submitLabel, fields, initial, initialDoc, folder = "f
             <React.Fragment key={f.key}>
               {f.heading && <div className="fhead">{f.heading}</div>}
               <div className={`field${f.third ? " third" : ""}`}>
-                <label>{f.label}</label>
-                <input type={f.type || "text"} value={form[f.key] ?? ""} onChange={e => setForm(p => ({ ...p, [f.key]: e.target.value }))} placeholder={f.placeholder || ""} />
+                <label>{f.label}{locked?.has(f.key) && <span title="From your bank through Plaid" style={{ marginLeft: 6, opacity: 0.7 }}><Lock size={11} /></span>}</label>
+                <input type={f.type || "text"} value={form[f.key] ?? ""} readOnly={locked?.has(f.key)} style={locked?.has(f.key) ? { opacity: 0.6, cursor: "not-allowed" } : undefined}
+                  onChange={e => { if (!locked?.has(f.key)) setForm(p => ({ ...p, [f.key]: e.target.value })); }} placeholder={f.placeholder || ""} />
               </div>
             </React.Fragment>
           ))}
@@ -271,6 +294,7 @@ export function FinancialRecords({ insuranceOnly = false, onNavigate }: { insura
   const [personalList, setPersonalList] = useState<any[]>([]);
   const [investments, setInvestments] = useState<any[]>([]);
   const [retirement, setRetirement]   = useState<any[]>([]);
+  const [debts, setDebts]             = useState<any[]>([]);
   const [taxList, setTaxList]         = useState<any[]>([]);
   const [bizList, setBizList]         = useState<any[]>([]);
   // Receipts marked tax-deductible, totalled per tax year for the Taxes tab.
@@ -284,16 +308,18 @@ export function FinancialRecords({ insuranceOnly = false, onNavigate }: { insura
     if (!authUser) return;
     const { data, error } = await tables.financialRecords.list(authUser.id);
     if (error) { toast.error(`Could not load financial records: ${error.message}`); return; }
-    const bySection: Record<string, any[]> = { insurance: [], personal: [], portfolios: [], retirement: [], taxes: [], business: [] };
+    const bySection: Record<string, any[]> = { insurance: [], personal: [], portfolios: [], retirement: [], debts: [], taxes: [], business: [] };
     for (const r of data ?? []) {
       const details = (r.details ?? {}) as Record<string, unknown>;
       const docs = (r.document_urls as string[] | null) ?? [];
-      (bySection[String(r.section)] ??= []).push({ ...details, id: String(r.id), attachedDoc: docs[0] ?? null, documents: docs });
+      // _source/_asOf are display-only (Plaid badge, locked fields); persist() never writes them.
+      (bySection[String(r.section)] ??= []).push({ ...details, id: String(r.id), attachedDoc: docs[0] ?? null, documents: docs, _source: r.source ?? "manual", _asOf: r.balance_as_of ?? null });
     }
     setPolicies(bySection.insurance);
     setPersonalList(bySection.personal);
     setInvestments(bySection.portfolios);
     setRetirement(bySection.retirement);
+    setDebts(bySection.debts);
     setTaxList(bySection.taxes);
     setBizList(bySection.business);
 
@@ -328,8 +354,8 @@ export function FinancialRecords({ insuranceOnly = false, onNavigate }: { insura
     const row = {
       section,
       // title is NOT NULL; each tab has a different "primary" field.
-      title: String(record.type || record.accountName || record.institution || record.year || record.businessName || "Untitled"),
-      institution: record.carrier || record.bank || record.institution || null,
+      title: String((section === "debts" ? record.accountName || record.type : record.type || record.accountName) || record.institution || record.year || record.businessName || "Untitled"),
+      institution: record.carrier || record.bank || record.institution || record.lender || null,
       account_type: record.accountType || record.type || null,
       account_number_masked: record.accountNum || null,
       amount: record.coverage || record.balance || record.value || record.revenue || record.refund || null,
@@ -383,6 +409,7 @@ export function FinancialRecords({ insuranceOnly = false, onNavigate }: { insura
   const personalFields: FieldDef[] = [{ label: "Account Name", key: "accountName", placeholder: "e.g. Primary Checking" }, { label: "Bank", key: "bank", placeholder: "e.g. Wells Fargo" }, { label: "Account Type", key: "accountType", placeholder: "e.g. Checking, Savings" }, { label: "Account Number (last 4)", key: "accountNum", placeholder: "XXXX-1234" }, { label: "Balance", key: "balance", placeholder: "e.g. $8,000" }, { label: "Beneficiary", key: "beneficiary", placeholder: "e.g. Payable on Death (POD) name" }, { label: "Notes", key: "notes" }, ...contactFields];
   const portfolioFields: FieldDef[] = [{ label: "Institution", key: "institution", placeholder: "e.g. Fidelity Investments" }, { label: "Account Type", key: "accountType", placeholder: "e.g. Brokerage, Roth IRA" }, { label: "Account Number (last 4)", key: "accountNum", placeholder: "XXXX-1234" }, { label: "Estimated Value", key: "value", placeholder: "e.g. $50,000" }, { label: "Holdings", key: "holdings", placeholder: "e.g. S&P 500 Index" }, { label: "Beneficiary", key: "beneficiary" }, { label: "Contact", key: "contact" }, ...contactFields];
   const retirementFields: FieldDef[] = [{ label: "Account Type", key: "type", placeholder: "e.g. 401(k), IRA, Pension" }, { label: "Employer (if 401k)", key: "employer", placeholder: "Optional" }, { label: "Institution", key: "institution" }, { label: "Account Number (last 4)", key: "accountNum", placeholder: "XXXX-1234" }, { label: "Balance", key: "balance", placeholder: "e.g. $120,000" }, { label: "Contributions", key: "contributions", placeholder: "e.g. $500/month" }, { label: "Vesting", key: "vested", placeholder: "e.g. 100%" }, { label: "Beneficiary", key: "beneficiary" }, ...contactFields];
+  const debtFields: FieldDef[] = [{ label: "Account Name", key: "accountName", placeholder: "e.g. Chase Sapphire, Home mortgage" }, { label: "Type", key: "type", placeholder: "Credit card, Mortgage, Auto loan, Student loan, Personal loan, Line of credit" }, { label: "Lender", key: "lender", placeholder: "e.g. Chase, Wells Fargo" }, { label: "Account Number (last 4)", key: "accountNum", placeholder: "XXXX-1234" }, { label: "Balance Owed", key: "balance", placeholder: "e.g. $4,200" }, { label: "Monthly Payment", key: "monthlyPayment", placeholder: "e.g. $350/month" }, { label: "Interest Rate", key: "interestRate", placeholder: "e.g. 6.5%" }, { label: "Payment Due Day", key: "dueDay", placeholder: "e.g. 15th of the month" }, { label: "Co-signer / Joint Holder", key: "cosigner", placeholder: "Optional" }, { label: "Notes", key: "notes", placeholder: "e.g. autopay from checking, payoff instructions" }, ...contactFields];
   const taxFields: FieldDef[] = [{ label: "Tax Year", key: "year", placeholder: "e.g. 2026" }, { label: "Filed Date", key: "filedDate", placeholder: "e.g. Apr 15, 2027" }, { label: "Filed With", key: "filedWith", placeholder: "e.g. TurboTax, H&R Block" }, { label: "Result", key: "refund", placeholder: "e.g. $1,200 refund or $800 owed" }, { label: "Accountant", key: "accountant", placeholder: "Name or Self-prepared" }, { label: "Accountant Phone", key: "accountantPhone", type: "tel" }, { label: "Document Location", key: "documents", placeholder: "e.g. 2026_1040.pdf in Legacy Vault" }, ...contactFields];
   const businessFields: FieldDef[] = [{ label: "Business Name", key: "businessName" }, { label: "Entity Type", key: "type", placeholder: "e.g. LLC, S-Corp, Sole Proprietor" }, { label: "EIN", key: "ein", placeholder: "XX-XXXXXXX" }, { label: "Bank", key: "bank" }, { label: "Account Number (last 4)", key: "accountNum", placeholder: "XXXX-1234" }, { label: "Annual Revenue", key: "revenue", placeholder: "e.g. ~$60,000/year" }, { label: "Accountant", key: "accountant" }, { label: "Accountant Phone", key: "accountantPhone", type: "tel" }, { label: "Notes / Transfer Instructions", key: "notes" }, ...contactFields];
 
@@ -452,7 +479,7 @@ export function FinancialRecords({ insuranceOnly = false, onNavigate }: { insura
             </>) : (<>
               <div className="eyebrow"><DollarSign size={12} /> Financial Records</div>
               <h1 className="pg-h1">Financial Records</h1>
-              <div className="pg-sub">Personal bank accounts, investments, retirement accounts, taxes, and business information.</div>
+              <div className="pg-sub">Personal bank accounts, investments, retirement accounts, debts and loans, taxes, and business information.</div>
             </>)}
           </div>
         </div>
@@ -481,6 +508,10 @@ export function FinancialRecords({ insuranceOnly = false, onNavigate }: { insura
         </div>}
 
         <div ref={contentRef}>
+        {/* Optional: fill these tabs from the bank through Plaid (hidden unless switched on). */}
+        {!insuranceOnly && (["personal", "portfolios", "retirement", "debts"] as Tab[]).includes(tab) && (
+          <div style={{ marginBottom: 16 }}><PlaidConnectPanel onChanged={() => void reload()} /></div>
+        )}
         {/* ── Insurance ── */}
         {tab === "insurance" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -529,6 +560,7 @@ export function FinancialRecords({ insuranceOnly = false, onNavigate }: { insura
                       <div>
                         <div className="rtitle">{acct.accountName}</div>
                         <div className="rsub">{acct.bank} · {acct.accountType}</div>
+                        <LinkedBadge r={acct} />
                       </div>
                     </div>
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -563,6 +595,7 @@ export function FinancialRecords({ insuranceOnly = false, onNavigate }: { insura
                       <div>
                         <div className="rtitle">{p.institution}</div>
                         <div className="rsub">{p.accountType} · {p.accountNum}</div>
+                        <LinkedBadge r={p} />
                       </div>
                     </div>
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -598,6 +631,7 @@ export function FinancialRecords({ insuranceOnly = false, onNavigate }: { insura
                         <span className="rtag">{r.type}</span>
                         <div className="rtitle">{r.institution}</div>
                         <div className="rsub">{r.employer && `${r.employer} · `}{r.accountNum}</div>
+                        <LinkedBadge r={r} />
                       </div>
                     </div>
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -613,6 +647,49 @@ export function FinancialRecords({ insuranceOnly = false, onNavigate }: { insura
                   </div>
                   <ContactTiles r={r} />
                   {(r as any).attachedDoc && <button type="button" className="docpill" style={{ cursor: "pointer", border: "none" }} onClick={() => void openStoredFile((r as any).attachedDoc, attachmentDisplayName((r as any).attachedDoc))}><FileText size={12} /> {attachmentDisplayName((r as any).attachedDoc)}</button>}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* ── Debts & Loans ── */}
+        {tab === "debts" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <div className="toolbar"><button className="btn-primary" onClick={() => setShowAdd("debts")}><Plus size={14} /> Add Debt or Loan</button></div>
+            {!debts.length && (
+              <div className="card pad"><div className="rsub" style={{ lineHeight: 1.6 }}>
+                Credit cards, mortgages, car and student loans, lines of credit. Listing what is owed, and to whom, saves your executor from hunting through statements.
+              </div></div>
+            )}
+            <div className="rlist">
+              {debts.map(d => (
+                <div key={d.id} className="card pad">
+                  <div className="rtop">
+                    <div style={{ display: "flex", alignItems: "flex-start", gap: 14 }}>
+                      <div className="rico"><CreditCard size={20} /></div>
+                      <div>
+                        {d.type && <span className="rtag">{d.type}</span>}
+                        <div className="rtitle">{d.accountName || d.lender || "Debt"}</div>
+                        <div className="rsub">{[d.lender, d.accountNum].filter(Boolean).join(" · ")}</div>
+                        <LinkedBadge r={d} />
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <div className="bigval" style={{ color: NEG }}>{d.balance}</div>
+                      <button className="redit" onClick={() => openEdit("debts", d)}><Edit2 size={14} /></button>
+                      <button className="redit" aria-label="Delete" onClick={() => askDelete(d)}><Trash2 size={14} /></button>
+                    </div>
+                  </div>
+                  <div className="rgrid">
+                    <div className="tile"><div className="tk">Monthly Payment</div><div className="tv">{d.monthlyPayment}</div></div>
+                    <div className="tile"><div className="tk">Interest Rate</div><div className="tv">{d.interestRate}</div></div>
+                    <div className="tile"><div className="tk">Due</div><div className="tv">{d.dueDay}</div></div>
+                    <div className="tile"><div className="tk">Co-signer / Joint</div><div className="tv">{d.cosigner}</div></div>
+                    <div className="tile"><div className="tk">Notes</div><div className="tv">{d.notes}</div></div>
+                  </div>
+                  <ContactTiles r={d} />
+                  {d.attachedDoc && <button type="button" className="docpill" style={{ cursor: "pointer", border: "none" }} onClick={() => void openStoredFile(d.attachedDoc, attachmentDisplayName(d.attachedDoc))}><FileText size={12} /> {attachmentDisplayName(d.attachedDoc)}</button>}
                 </div>
               ))}
             </div>
@@ -722,7 +799,7 @@ export function FinancialRecords({ insuranceOnly = false, onNavigate }: { insura
           const orig = isEdit ? (editingItem!.original as Record<string, any>) : undefined;
           return (
             <AddModal title={isEdit ? "Edit Personal Account" : "Add Personal Account"} submitLabel={isEdit ? "Save Changes" : undefined}
-              fields={personalFields} initial={editInitial("personal", personalFields)} initialDoc={(orig as any)?.attachedDoc ?? null} onClose={closeModal}
+              fields={personalFields} locked={isLinked(orig) ? PLAID_LOCKED : undefined} initial={editInitial("personal", personalFields)} initialDoc={(orig as any)?.attachedDoc ?? null} onClose={closeModal}
               onAdd={async (f, doc) => {
                 const record = { id: orig?.id ?? Date.now(), accountName: f.accountName || "Account", bank: f.bank || "", accountType: f.accountType || "", accountNum: f.accountNum || "", balance: f.balance || "", beneficiary: f.beneficiary || "", notes: f.notes || "", ...pickContact(f), attachedDoc: doc };
                 const ok = await persist("personal", orig, record, isEdit ? `${record.accountName} updated` : `${record.accountName} added${doc ? ` with document "${attachmentDisplayName(doc)}"` : ""}`);
@@ -737,7 +814,7 @@ export function FinancialRecords({ insuranceOnly = false, onNavigate }: { insura
           const orig = isEdit ? (editingItem!.original as Record<string, any>) : undefined;
           return (
             <AddModal title={isEdit ? "Edit Investment Account" : "Add Investment Account"} submitLabel={isEdit ? "Save Changes" : undefined}
-              fields={portfolioFields} initial={editInitial("portfolios", portfolioFields)} initialDoc={(orig as any)?.attachedDoc ?? null} onClose={closeModal}
+              fields={portfolioFields} locked={isLinked(orig) ? PLAID_LOCKED : undefined} initial={editInitial("portfolios", portfolioFields)} initialDoc={(orig as any)?.attachedDoc ?? null} onClose={closeModal}
               onAdd={async (f, doc) => {
                 const record = { id: orig?.id ?? Date.now(), institution: f.institution || "", accountType: f.accountType || "", accountNum: f.accountNum || "", value: f.value || "", holdings: f.holdings || "", beneficiary: f.beneficiary || "", contact: f.contact || "", ...pickContact(f), attachedDoc: doc };
                 const ok = await persist("portfolios", orig, record, isEdit ? `${record.institution} updated` : `Investment account added${doc ? ` with document "${attachmentDisplayName(doc)}"` : ""}`);
@@ -752,10 +829,26 @@ export function FinancialRecords({ insuranceOnly = false, onNavigate }: { insura
           const orig = isEdit ? (editingItem!.original as Record<string, any>) : undefined;
           return (
             <AddModal title={isEdit ? "Edit Retirement Account" : "Add Retirement Account"} submitLabel={isEdit ? "Save Changes" : undefined}
-              fields={retirementFields} initial={editInitial("retirement", retirementFields)} initialDoc={(orig as any)?.attachedDoc ?? null} onClose={closeModal}
+              fields={retirementFields} locked={isLinked(orig) ? PLAID_LOCKED : undefined} initial={editInitial("retirement", retirementFields)} initialDoc={(orig as any)?.attachedDoc ?? null} onClose={closeModal}
               onAdd={async (f, doc) => {
                 const record = { id: orig?.id ?? Date.now(), type: f.type || "", employer: f.employer || "", institution: f.institution || "", accountNum: f.accountNum || "", balance: f.balance || "", contributions: f.contributions || "", vested: f.vested || "", beneficiary: f.beneficiary || "", ...pickContact(f), attachedDoc: doc };
                 const ok = await persist("retirement", orig, record, isEdit ? `${record.type || "Retirement account"} updated` : `Retirement account added${doc ? ` with document "${attachmentDisplayName(doc)}"` : ""}`);
+                if (ok) closeModal();
+                return ok;
+              }} />
+          );
+        })()}
+
+        {showAdd === "debts" && (() => {
+          const isEdit = editingItem?.tab === "debts";
+          const orig = isEdit ? (editingItem!.original as Record<string, any>) : undefined;
+          return (
+            <AddModal title={isEdit ? "Edit Debt or Loan" : "Add Debt or Loan"} submitLabel={isEdit ? "Save Changes" : undefined}
+              fields={debtFields} locked={isLinked(orig) ? PLAID_LOCKED : undefined} initial={editInitial("debts", debtFields)} initialDoc={(orig as any)?.attachedDoc ?? null} onClose={closeModal}
+              onAdd={async (f, doc) => {
+                const record = { id: orig?.id ?? Date.now(), accountName: f.accountName || "", type: f.type || "", lender: f.lender || "", accountNum: f.accountNum || "", balance: f.balance || "", monthlyPayment: f.monthlyPayment || "", interestRate: f.interestRate || "", dueDay: f.dueDay || "", cosigner: f.cosigner || "", notes: f.notes || "", ...pickContact(f), attachedDoc: doc };
+                const name = record.accountName || record.type || "Debt";
+                const ok = await persist("debts", orig, record, isEdit ? `${name} updated` : `${name} added${doc ? ` with document "${attachmentDisplayName(doc)}"` : ""}`);
                 if (ok) closeModal();
                 return ok;
               }} />

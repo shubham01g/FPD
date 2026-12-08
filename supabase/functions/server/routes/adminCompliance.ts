@@ -26,7 +26,7 @@ type Obj = Record<string, any>;
 const compliance = new Hono();
 
 // GET /admin/compliance/:log?page=&pageSize=&q=
-//   log: onboarding | vital_clone | billing | waivers
+//   log: onboarding | vital_clone | plaid | billing | waivers
 //   q:   part of a member's name or email, or of the IP address
 compliance.get("/:log", async (c) => {
   const log = complianceLog(c.req.param("log"));

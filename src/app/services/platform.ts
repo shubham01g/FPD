@@ -17,6 +17,8 @@ export interface PlatformFlags {
   idVerification: boolean;
   /** The Vital Clone launcher page and its one-click sign-in. */
   vitalClone: boolean;
+  /** Optional "Connect your bank" (Plaid) in Financial Records. */
+  plaidConnect: boolean;
 }
 
 export interface PlatformPrices {
@@ -54,6 +56,9 @@ const DEFAULT_FLAGS: PlatformFlags = {
   publicSignup: true, aiAssistant: true, whiteGloveConcierge: true, affiliateProgram: true,
   partnerPortal: true, cryptoPayments: false, receiptOCR: true, disasterProtection: true, idVerification: true,
   vitalClone: true,
+  // Off until set: it only works once Plaid approves the account and the
+  // secrets are in place, and the server refuses it while the flag is off.
+  plaidConnect: false,
 };
 
 /* Which portal pages each flag switches off. */

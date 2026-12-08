@@ -170,14 +170,15 @@ export function AdminSettings({ onNavigate }: { onNavigate?: (page: AdminPageId)
     disasterProtection:   true,
     idVerification:       true,   // same default as services/platform.ts
     vitalClone:           true,
+    plaidConnect:         false,  // off until Plaid approves production (routes/plaid.ts)
     betaFeatures:         false,
     publicSignup:         true,
     emailReferrals:       true,
   });
   const resetFlags = () => {
-    if (!window.confirm("Reset every feature flag to its default (all on except ID Verification, Crypto Payments and Beta Features)?")) return;
+    if (!window.confirm("Reset every feature flag to its default (all on except ID Verification, Crypto Payments, Plaid Bank Connections and Beta Features)?")) return;
     const defaults = { ...flags };
-    const OFF_BY_DEFAULT: (keyof typeof flags)[] = ["idVerification", "cryptoPayments", "betaFeatures"];
+    const OFF_BY_DEFAULT: (keyof typeof flags)[] = ["idVerification", "cryptoPayments", "plaidConnect", "betaFeatures"];
     (Object.keys(defaults) as (keyof typeof flags)[]).forEach(k => { defaults[k] = !OFF_BY_DEFAULT.includes(k); });
     const before = flags;
     setFlags(defaults);
@@ -648,6 +649,7 @@ export function AdminSettings({ onNavigate }: { onNavigate?: (page: AdminPageId)
               { key:"disasterProtection",   label:"Disaster Protection",     desc:"Show disaster protection plan upsell and features" },
               { key:"idVerification",       label:"ID Verification",         desc:"Require identity verification for high-value accounts" },
               { key:"vitalClone",           label:"Vital Clone",             desc:"Show the Vital Clone page and its one-click sign-in" },
+              { key:"plaidConnect",         label:"Plaid Bank Connections",  desc:"Let members optionally connect their bank through Plaid in Financial Records (needs the Plaid secrets set)" },
               { key:"emailReferrals",       label:"Email Referrals",         desc:"Allow users to invite contacts via email referral" },
               { key:"betaFeatures",         label:"Beta Features",           desc:"Expose experimental in-development features to users" },
             ] as { key: keyof typeof flags; label: string; desc: string }[]).map(f => (

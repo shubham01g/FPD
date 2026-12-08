@@ -15,6 +15,7 @@
 import { Hono } from "npm:hono";
 import { adminClient } from "../lib/supabaseAdmin.ts";
 import type { AdminUser } from "../middleware/adminAuth.ts";
+import { removeAllConnections } from "../lib/plaidItems.ts";
 import { EMAIL_CONFIGURED, MAILBOX, claimLinkEmail, linkOrigin, reviewDecisionEmail, sendEmail } from "../lib/email.ts";
 
 /* Tells the claimant how their claim was decided. Best effort: the decision
@@ -157,6 +158,11 @@ legacy.post("/deceased", async (c) => {
     .update({ deceased_at: new Date().toISOString(), date_of_death: dateOfDeath })
     .eq("id", userId);
   if (markErr) return c.json({ error: markErr.message }, 500);
+
+  // Bank connections (Plaid) end now; the saved snapshot stays for the
+  // executors (owner decision 2026-12-08). Never blocks this flow: a removal
+  // Plaid didn't accept is retried by the hourly internal job.
+  await removeAllConnections(userId, "deceased");
 
   const { count } = await db.from("legacy_claims").select("id", { count: "exact", head: true });
   const year = new Date().getFullYear();

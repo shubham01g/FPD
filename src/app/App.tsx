@@ -101,6 +101,7 @@ import { CryptoMerchant } from "./components/admin/CryptoMerchant";
 import { AdminRoles } from "./components/admin/AdminRoles";
 import { ConciergeLogin } from "./components/ConciergeLogin";
 import { ConciergePortal } from "./components/ConciergePortal";
+import { PlaidOAuthReturn } from "./components/plaid/PlaidOAuthReturn";
 import { getMyConciergeProfile, type ConciergeEmployee } from "./services/conciergeStaff";
 import {
   isAdminAuthed, setAdminAuthed, clearAdminAuthed,
@@ -797,6 +798,16 @@ function ContactAcceptRoute() {
   );
 }
 
+/* Back from a bank's own sign-in page (Plaid OAuth). Needs the member's
+   session, like the dashboard; otherwise the Link session can't finish. */
+function PlaidOAuthRoute() {
+  const navigate = useNavigate();
+  const { session, loading, twoFactorPending } = useAuth();
+  if (loading) return null;
+  if (!session || twoFactorPending) return <Navigate to="/dashboard?page=financial-records" replace/>;
+  return <div className="size-full overflow-y-auto"><PlaidOAuthReturn onFinished={to => navigate(to, { replace: true })}/></div>;
+}
+
 /* "Shared with me". Not behind the contact's own plan: a contact never has to
    pay to see what was left for them. */
 function AccessRoute() {
@@ -836,6 +847,7 @@ function AppShell() {
       <Route path="/waiver/:token" element={<WaiverRoute/>}/>
       <Route path="/contact-accept/:token" element={<ContactAcceptRoute/>}/>
       <Route path="/access" element={<AccessRoute/>}/>
+      <Route path="/plaid-oauth" element={<PlaidOAuthRoute/>}/>
       {/* Terms, Privacy, Refund & Cancellation, Security & Trust. Public. */}
       {LEGAL_DOCS.map(doc => (
         <Route key={doc.path} path={doc.path} element={<div className="size-full overflow-y-auto"><LegalPage doc={doc}/></div>}/>

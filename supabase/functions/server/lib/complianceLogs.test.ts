@@ -13,8 +13,8 @@ function ok(cond: unknown, label: string) {
   if (!cond) throw new Error(label);
 }
 
-Deno.test("four logs, each naming its table, owner, time and IP columns among what it returns", () => {
-  ok(COMPLIANCE_LOG_IDS.join() === "onboarding,vital_clone,billing,waivers", "log ids in tab order");
+Deno.test("five logs, each naming its table, owner, time and IP columns among what it returns", () => {
+  ok(COMPLIANCE_LOG_IDS.join() === "onboarding,vital_clone,plaid,billing,waivers", "log ids in tab order");
   for (const id of COMPLIANCE_LOG_IDS) {
     const l = COMPLIANCE_LOGS[id];
     const cols = l.columns.split(",").map((s) => s.trim());
@@ -23,6 +23,7 @@ Deno.test("four logs, each naming its table, owner, time and IP columns among wh
   }
   ok(COMPLIANCE_LOGS.onboarding.table === "legal_consents", "onboarding reads legal_consents");
   ok(COMPLIANCE_LOGS.onboarding.currentVersion === LEGAL_CONSENT_VERSION, "onboarding carries the current version");
+  ok(COMPLIANCE_LOGS.plaid.table === "plaid_consents", "plaid reads plaid_consents");
   ok(COMPLIANCE_LOGS.waivers.onlyEq?.join() === "status,signed", "waivers lists signed ones only");
 });
 
