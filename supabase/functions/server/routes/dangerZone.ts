@@ -158,4 +158,39 @@ danger.post("/rotate-key", async (c) => {
   }
 });
 
+// Plaid access tokens (plaid_items.access_token_encrypted) have their own
+// secret, PLAID_TOKEN_ENCRYPTION_SECRET, rotated the same way via _NEXT.
+danger.post("/rotate-plaid-key", async (c) => {
+  const { confirm } = await c.req.json().catch(() => ({}));
+  if (confirm !== "ROTATE") return c.json({ error: "Type ROTATE to confirm." }, 400);
+  const current = Deno.env.get("PLAID_TOKEN_ENCRYPTION_SECRET");
+  const next = Deno.env.get("PLAID_TOKEN_ENCRYPTION_SECRET_NEXT");
+  if (!current) return c.json({ error: "PLAID_TOKEN_ENCRYPTION_SECRET is not set, so there is nothing to rotate." }, 409);
+  if (!next || next === current) {
+    return c.json({ error: "Set a new secret first: npx supabase secrets set PLAID_TOKEN_ENCRYPTION_SECRET_NEXT=<new value>, redeploy, then rotate." }, 409);
+  }
+  const db = adminClient();
+  const { data: items, error } = await db.from("plaid_items").select("id, access_token_encrypted").not("access_token_encrypted", "is", null);
+  if (error) return c.json({ error: error.message }, 500);
+  try {
+    const moved = await Promise.all((items ?? []).map(async (r: { id: string; access_token_encrypted: string }) => {
+      try { return { id: r.id, value: await reencryptSecret(r.access_token_encrypted, current, next) }; }
+      catch {
+        await reencryptSecret(r.access_token_encrypted, next, next); // already on the new secret, or unreadable → throws
+        return { id: r.id, value: r.access_token_encrypted };
+      }
+    }));
+    for (const r of moved) {
+      const { error: upErr } = await db.from("plaid_items").update({ access_token_encrypted: r.value }).eq("id", r.id);
+      if (upErr) throw new Error(upErr.message);
+    }
+    return c.json({
+      rotated: { plaidTokens: moved.length },
+      next: "Now set PLAID_TOKEN_ENCRYPTION_SECRET to the new value, delete PLAID_TOKEN_ENCRYPTION_SECRET_NEXT, and redeploy the server.",
+    });
+  } catch (err) {
+    return c.json({ error: `Rotation stopped: ${err instanceof Error ? err.message : err}. Run it again; rows already moved to the new secret are skipped.` }, 500);
+  }
+});
+
 export default danger;

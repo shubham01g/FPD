@@ -4,17 +4,22 @@
 // revoking it, at the cost of the raw secret being recoverable from the
 // database if it were ever compromised, since a stored encryption key can
 // reverse it. Only ever call this from admin-authenticated routes.
-let _cryptoKey: CryptoKey | null = null;
+const _keys = new Map<string, CryptoKey>();
 
-async function getKey(): Promise<CryptoKey> {
-  if (_cryptoKey) return _cryptoKey;
-  const secret = Deno.env.get("ENTERPRISE_KEY_ENCRYPTION_SECRET");
+/** The AES key derived from the named secret. ENTERPRISE_KEY_ENCRYPTION_SECRET
+ *  is the default; Plaid access tokens use PLAID_TOKEN_ENCRYPTION_SECRET so the
+ *  two can be rotated (or exposed) independently. */
+async function getKey(envName = "ENTERPRISE_KEY_ENCRYPTION_SECRET"): Promise<CryptoKey> {
+  const cached = _keys.get(envName);
+  if (cached) return cached;
+  const secret = Deno.env.get(envName);
   if (!secret) {
-    throw new Error("ENTERPRISE_KEY_ENCRYPTION_SECRET is not configured (set via `supabase secrets set`)");
+    throw new Error(`${envName} is not configured (set via \`supabase secrets set\`)`);
   }
   const keyBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
-  _cryptoKey = await crypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, ["encrypt", "decrypt"]);
-  return _cryptoKey;
+  const key = await crypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, ["encrypt", "decrypt"]);
+  _keys.set(envName, key);
+  return key;
 }
 
 function toBase64(bytes: Uint8Array): string {
@@ -27,8 +32,8 @@ function fromBase64(b64: string): Uint8Array {
   return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 }
 
-export async function encryptSecret(plaintext: string): Promise<string> {
-  const key = await getKey();
+export async function encryptSecret(plaintext: string, envName?: string): Promise<string> {
+  const key = await getKey(envName);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ciphertext = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(plaintext)));
   const combined = new Uint8Array(iv.length + ciphertext.length);
@@ -37,8 +42,8 @@ export async function encryptSecret(plaintext: string): Promise<string> {
   return toBase64(combined);
 }
 
-export async function decryptSecret(stored: string): Promise<string> {
-  const key = await getKey();
+export async function decryptSecret(stored: string, envName?: string): Promise<string> {
+  const key = await getKey(envName);
   const combined = fromBase64(stored);
   const iv = combined.slice(0, 12);
   const ciphertext = combined.slice(12);

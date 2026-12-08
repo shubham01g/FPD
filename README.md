@@ -364,6 +364,13 @@ The Vercel dashboard refuses names that start with `VITE_`, so production stores
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Web push |
 | `ENTERPRISE_KEY_ENCRYPTION_SECRET` (`_NEXT` for rotation) | Encrypts Enterprise API keys and processor credentials. **Back it up**: losing it makes those values unreadable. |
 | `VITAL_CLONE_SSO_SECRET` | Shared with Vital Clone (`FPD_SSO_SECRET` on their side) |
+| `PLAID_ENV` | `sandbox` or `production` (optional "Connect your bank", `routes/plaid.ts`) |
+| `PLAID_CLIENT_ID`, `PLAID_SECRET` | Plaid dashboard → Build → Keys (the secret of the environment in `PLAID_ENV`) |
+| `PLAID_TOKEN_ENCRYPTION_SECRET` (`_NEXT` for rotation) | Encrypts stored Plaid access tokens. Any long random value; **back it up**. |
+| `PLAID_REDIRECT_URI` | Optional, e.g. `https://finalpassdown.com/plaid-oauth`; must be on Plaid's allowed redirect list |
+| `PLAID_WEBHOOK_URL` | Optional override; by default `<SUPABASE_URL>/functions/v1/<function>/make-server-b5ad85e0/public/plaid/webhook` |
+
+Plaid bank connections also need **System → Settings → Feature Flags → Plaid Bank Connections** switched on; until then the card is hidden and the API refuses.
 
 ---
 

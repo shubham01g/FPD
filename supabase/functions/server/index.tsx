@@ -51,6 +51,7 @@ import conciergePortal from "./routes/conciergePortal.ts";
 import partnerAccount from "./routes/partnerAccount.ts";
 import vitalCloneHandoff from "./routes/vitalCloneHandoff.ts";
 import legalConsent from "./routes/legalConsent.ts";
+import plaidRoute from "./routes/plaid.ts";
 
 const app = new Hono();
 // Supabase hands the function the full path INCLUDING the function's own name,
@@ -239,7 +240,7 @@ account.use("*", requireUser);
 // Reading another owner's vault, emailing documents out and resetting the
 // vault need it for reads too; billing and contact invites for any change.
 // Signing into Vital Clone hands over the account, so it needs it as well.
-for (const path of ["/receipts", "/receipts/*", "/vault", "/vault/*", "/access", "/access/*", "/vital-clone", "/vital-clone/*"]) {
+for (const path of ["/receipts", "/receipts/*", "/vault", "/vault/*", "/access", "/access/*", "/vital-clone", "/vital-clone/*", "/plaid", "/plaid/*"]) {
   account.use(path, requireSecondFactor);
 }
 for (const path of ["/billing", "/billing/*", "/contacts", "/contacts/*", "/partner", "/partner/*", "/affiliate", "/affiliate/*", "/legal", "/legal/*"]) {
@@ -252,6 +253,7 @@ account.route("/receipts", receiptsRoute);
 account.route("/partner", partnerAccount);
 account.route("/vital-clone", vitalCloneHandoff); // /status, /consent, /handoff
 account.route("/legal", legalConsent); // onboarding clickwrap: /status, /consent
+account.route("/plaid", plaidRoute); // optional bank connections (Plaid): see routes/plaid.ts
 account.route("/billing", billing);
 account.route("/contacts", contacts);
 account.route("/affiliate", affiliateJoin);

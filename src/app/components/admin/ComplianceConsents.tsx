@@ -15,7 +15,7 @@ import { downloadCSV } from "../../utils/exportCsv";
 import { useAdminMe } from "../../hooks/useAdminMe";
 import { useConfirmDelete } from "../ConfirmDelete";
 
-type LogId = "onboarding" | "vital_clone" | "billing" | "waivers";
+type LogId = "onboarding" | "vital_clone" | "plaid" | "billing" | "waivers";
 type Row = Record<string, any> & { id: string; member_name: string | null; member_email: string | null };
 
 interface LogResponse {
@@ -32,6 +32,7 @@ interface LogResponse {
 const LOGS: { id: LogId; label: string; blurb: string }[] = [
   { id: "onboarding", label: "Onboarding clickwrap", blurb: "The five boxes every member ticks before their vault opens." },
   { id: "vital_clone", label: "Vital Clone", blurb: "Agreeing to share name and email with Vital Clone before the one-click sign-in." },
+  { id: "plaid", label: "Bank connections (Plaid)", blurb: "Agreeing to connect a bank through Plaid and show the saved accounts to legacy contacts." },
   { id: "billing", label: "Billing terms", blurb: "Auto-renewal and card-on-file terms ticked before each Stripe Checkout." },
   { id: "waivers", label: "White Glove waivers", blurb: "Authorization waivers clients signed for a White Glove specialist." },
 ];
@@ -40,6 +41,7 @@ const LOGS: { id: LogId; label: string; blurb: string }[] = [
 const DELETE_EFFECT: Record<LogId, string> = {
   onboarding: "The member will be asked to tick the five onboarding boxes again on their next visit.",
   vital_clone: "The member will be asked for Vital Clone consent again the next time they open Vital Clone.",
+  plaid: "The member will be asked to agree again before connecting another bank. Connected banks stay connected.",
   billing: "A White Glove card saved under these terms stays saved, but is no longer linked to them.",
   waivers: "The signed waiver is removed from White Glove › Waivers too.",
 };
@@ -102,7 +104,7 @@ function csvRow(log: LogId, r: Row, titles?: Record<string, string>): Record<str
       agreement_text: r.agreement_text, record_id: r.id, user_id: r.user_id,
     };
   }
-  if (log === "vital_clone") {
+  if (log === "vital_clone" || log === "plaid") {
     return { ...who, version: r.version, accepted_at: r.accepted_at, ip: r.ip_address, browser: r.user_agent, agreement_text: r.agreement_text, record_id: r.id, user_id: r.user_id };
   }
   if (log === "billing") {
@@ -371,7 +373,7 @@ export function ComplianceConsents() {
                     <Detail label="Authorized scope">{(r.authorized_scope ?? []).join(", ") || "—"}</Detail>
                   )}
                   {log === "billing" && <Detail label="Terms shown"><FullText text={r.consent_text} /></Detail>}
-                  {(log === "onboarding" || log === "vital_clone") && <Detail label="Agreement text shown"><FullText text={r.agreement_text} /></Detail>}
+                  {(log === "onboarding" || log === "vital_clone" || log === "plaid") && <Detail label="Agreement text shown"><FullText text={r.agreement_text} /></Detail>}
                   {log === "waivers" && <div style={{ color: MUTED, fontSize: 13 }}>The signed waiver and signature are under White Glove › Waivers.</div>}
                 </div>
               )}

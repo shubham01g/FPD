@@ -10,6 +10,7 @@ import { runRollover } from "../lib/billing/usage.ts";
 import { runMessageDelivery } from "../lib/messageDelivery.ts";
 import { runScheduledCampaigns } from "../lib/campaigns.ts";
 import { runReminderDelivery, runStorageAlerts } from "../lib/reminderDelivery.ts";
+import { retryPendingRemovals } from "../lib/plaidItems.ts";
 
 const internal = new Hono();
 
@@ -53,6 +54,9 @@ internal.post("/messages/deliver", async (c) => {
   catch (err) { failed = true; console.error("reminder emails failed:", err); out.remindersError = err instanceof Error ? err.message : "Reminders failed"; }
   try { out.storageAlerts = await runStorageAlerts(); }
   catch (err) { failed = true; console.error("storage alerts failed:", err); out.storageAlertsError = err instanceof Error ? err.message : "Storage alerts failed"; }
+  // Plaid connections whose removal (death, deletion, disconnect) Plaid didn't accept.
+  try { out.plaidRemovals = await retryPendingRemovals(); }
+  catch (err) { failed = true; console.error("plaid removal retry failed:", err); out.plaidRemovalsError = err instanceof Error ? err.message : "Plaid retry failed"; }
   return c.json(out, failed ? 500 : 200);
 });
 

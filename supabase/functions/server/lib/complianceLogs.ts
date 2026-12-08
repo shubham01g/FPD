@@ -6,9 +6,10 @@
 
 import { LEGAL_CONSENT_VERSION, onboardingDisclosure } from "./legalConsent.ts";
 import { VITAL_CLONE_CONSENT_VERSION } from "./vitalClone.ts";
+import { PLAID_CONSENT_VERSION } from "./plaidConsent.ts";
 import { CONSENT_VERSION as BILLING_CONSENT_VERSION } from "./billing/consent.ts";
 
-export type ComplianceLogId = "onboarding" | "vital_clone" | "billing" | "waivers";
+export type ComplianceLogId = "onboarding" | "vital_clone" | "plaid" | "billing" | "waivers";
 
 export interface ComplianceLog {
   id: ComplianceLogId;
@@ -46,6 +47,16 @@ export const COMPLIANCE_LOGS: Record<ComplianceLogId, ComplianceLog> = {
     timeColumn: "accepted_at",
     ipColumn: "ip_address",
     currentVersion: VITAL_CLONE_CONSENT_VERSION,
+  },
+  // Agreeing to connect a bank through Plaid (routes/plaid.ts).
+  plaid: {
+    id: "plaid",
+    table: "plaid_consents",
+    columns: "id, user_id, version, accepted_at, ip_address, user_agent, agreement_text",
+    userColumn: "user_id",
+    timeColumn: "accepted_at",
+    ipColumn: "ip_address",
+    currentVersion: PLAID_CONSENT_VERSION,
   },
   // Auto-renewal / card-on-file terms ticked before a Stripe Checkout (routes/billing.ts).
   billing: {
