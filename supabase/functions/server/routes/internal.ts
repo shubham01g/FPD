@@ -11,6 +11,7 @@ import { runMessageDelivery } from "../lib/messageDelivery.ts";
 import { runScheduledCampaigns } from "../lib/campaigns.ts";
 import { runReminderDelivery, runStorageAlerts } from "../lib/reminderDelivery.ts";
 import { retryPendingRemovals } from "../lib/plaidItems.ts";
+import { runLapsedCleanup } from "../lib/lapsedCleanup.ts";
 
 const internal = new Hono();
 
@@ -58,6 +59,19 @@ internal.post("/messages/deliver", async (c) => {
   try { out.plaidRemovals = await retryPendingRemovals(); }
   catch (err) { failed = true; console.error("plaid removal retry failed:", err); out.plaidRemovalsError = err instanceof Error ? err.message : "Plaid retry failed"; }
   return c.json(out, failed ? 500 : 200);
+});
+
+// POST /internal/accounts/lapsed-cleanup — daily (the lapsed-account-cleanup
+// cron, migration 20261211120001): the Privacy Policy's 60-day deletion of
+// lapsed accounts, with warnings 30, 7 and 1 day before. Does nothing but
+// keep the clock while Compliance → 60-day cleanup is switched off.
+internal.post("/accounts/lapsed-cleanup", async (c) => {
+  try {
+    return c.json(await runLapsedCleanup());
+  } catch (err) {
+    console.error("lapsed cleanup failed:", err);
+    return c.json({ error: err instanceof Error ? err.message : "Cleanup failed" }, 500);
+  }
 });
 
 export default internal;

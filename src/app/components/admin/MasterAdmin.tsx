@@ -12,6 +12,7 @@ import type { AdminPageId } from "./AdminLayout";
 import { PayoutManagement } from "./PayoutManagement";
 import { ContinuationFeeAdmin } from "./ContinuationFeeAdmin";
 import { ComplianceConsents } from "./ComplianceConsents";
+import { AccountCleanup } from "./AccountCleanup";
 import { useAuditDelete, deletedLabel, type AuditMeta } from "./AuditLogActions";
 import { fmtWhen, relativeTime } from "../../utils/formatDate";
 import { adminApi, fetchAllAdminPages } from "../../services/adminApi";
@@ -1929,7 +1930,7 @@ export function MasterAdmin({ onNavigate }: { onNavigate?: (page: AdminPageId) =
       })()}
 
       {/* COMPLIANCE & CONSENTS — every clickwrap / terms / waiver acceptance */}
-      {tab === "compliance" && <ComplianceConsents/>}
+      {tab === "compliance" && <><ComplianceConsents/><AccountCleanup/></>}
 
       {/* $199 LEGACY CONTINUATION FEE — the wired ContinuationFeeAdmin screen */}
       {tab === "continuation" && <ContinuationFeeAdmin view="payments"/>}
