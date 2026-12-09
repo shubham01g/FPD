@@ -1,0 +1,198 @@
+// Member side of the Didit identity checks (DIDIT-PLAYBOOK.md §6.2, §6.5).
+// Mounted at /account/identity behind requireUser. Deliberately no second
+// factor gate: the Didit check is itself the strong proof, and someone using
+// Emergency Recovery after a disaster may have lost their 2FA phone.
+//
+//   POST /session { purpose, consentText }  → { satisfied:true } | { url, verificationId, workflow }
+//   POST /status  { purpose?, verificationId? } → { enforced, satisfied, identityVerifiedAt, idOnFile, pendingGrant, latest }
+import { Hono } from "npm:hono";
+import type { Context } from "npm:hono";
+import { adminClient } from "../lib/supabaseAdmin.ts";
+import { isTrustedLinkOrigin, defaultOrigin, originOf } from "../lib/origins.ts";
+import { chooseWorkflow, grantAwaitsIdentity, isPurpose, type IdentityPurpose } from "../lib/didit.ts";
+import { diditConfig, diditFetch, identityEnforced, identityVerifiedAt, type IdentityRow, kycOnFile, reconcile } from "../lib/identity.ts";
+import type { AuthedUser } from "../middleware/userAuth.ts";
+
+const identity = new Hono();
+
+const LIMIT_PER_HOUR = 5;
+const LIMIT_PER_DAY = 12;
+
+const STATUS_COLS = "id, user_id, purpose, workflow, status, review_reason, didit_session_id, didit_status, decided_at, created_at, override_at";
+
+async function audit(user: AuthedUser, action: string, targetId: string | null, metadata: Record<string, unknown> = {}) {
+  const { error } = await adminClient().from("audit_logs").insert({
+    actor_id: user.id, actor_email: user.email, action, target_type: "identity_verification",
+    target_id: targetId, severity: "info", metadata,
+  });
+  if (error) console.error(`audit ${action} failed:`, error.message);
+}
+
+async function recoveryState(userId: string) {
+  const { data } = await adminClient().from("disaster_recovery_state")
+    .select("bypass_granted, bypass_granted_at, bypass_expires_at, bypass_identity_required")
+    .eq("user_id", userId).maybeSingle();
+  return data;
+}
+
+/** Is the purpose already met, so no new check (and no cost) is needed? */
+async function isSatisfied(userId: string, purpose: IdentityPurpose): Promise<boolean> {
+  if (purpose === "settings") return !!(await identityVerifiedAt(userId));
+  // Emergency Recovery: met once the pending grant has been opened. A new
+  // grant always needs a new check, so there's nothing to reuse.
+  const s = await recoveryState(userId);
+  return !!s?.bypass_granted && !grantAwaitsIdentity(s);
+}
+
+/** Where Didit sends the member back: the page they started from, if it's ours. */
+function returnSite(c: Context): string {
+  const origin = c.req.header("Origin");
+  if (isTrustedLinkOrigin(origin) || /^http:\/\/localhost(:\d+)?$/.test(originOf(origin) ?? "")) return originOf(origin)!;
+  return defaultOrigin();
+}
+
+// POST /account/identity/session
+identity.post("/session", async (c) => {
+  const user = c.get("user" as never) as AuthedUser;
+  const body = await c.req.json().catch(() => ({})) as { purpose?: string; consentText?: string };
+  const purpose = body.purpose;
+  if (!isPurpose(purpose)) return c.json({ error: "Unknown check." }, 400);
+
+  if (purpose === "emergency_recovery") {
+    const s = await recoveryState(user.id);
+    if (!grantAwaitsIdentity(s)) {
+      if (s?.bypass_granted && s.bypass_expires_at) return c.json({ satisfied: true });
+      return c.json({ error: "There is no Emergency Recovery request waiting for an identity check.", code: "no_pending_grant" }, 409);
+    }
+  } else if (await isSatisfied(user.id, purpose)) {
+    return c.json({ satisfied: true });
+  }
+
+  const consentText = String(body.consentText ?? "").trim().slice(0, 4000);
+  if (!consentText) return c.json({ error: "Please agree to the identity check first.", code: "consent_required" }, 400);
+
+  const cfg = diditConfig();
+  if (!cfg.apiKey || !cfg.kycWorkflowId) {
+    return c.json({ error: "Identity checks aren't switched on yet. Please try again later.", code: "not_configured" }, 503);
+  }
+
+  const db = adminClient();
+  const hourAgo = new Date(Date.now() - 3_600_000).toISOString();
+  const dayAgo = new Date(Date.now() - 86_400_000).toISOString();
+  const [{ count: lastHour }, { count: lastDay }] = await Promise.all([
+    db.from("identity_verifications").select("id", { count: "exact", head: true }).eq("user_id", user.id).gte("created_at", hourAgo),
+    db.from("identity_verifications").select("id", { count: "exact", head: true }).eq("user_id", user.id).gte("created_at", dayAgo),
+  ]);
+  if ((lastHour ?? 0) >= LIMIT_PER_HOUR || (lastDay ?? 0) >= LIMIT_PER_DAY) {
+    return c.json({ error: "Too many identity checks started. Please wait an hour and try again.", code: "rate_limited" }, 429);
+  }
+
+  const prior = await kycOnFile(user.id);
+  let workflow = chooseWorkflow({ purpose, kycOnFile: !!prior, biometricConfigured: !!cfg.biometricWorkflowId });
+  // The reference face is found by vendor_data: reuse the approved ID check's.
+  let vendorData = workflow === "biometric" ? (prior?.vendor_data || user.id) : user.id;
+  const now = new Date().toISOString();
+
+  const { data: row, error: insErr } = await db.from("identity_verifications").insert({
+    user_id: user.id, purpose, workflow, vendor_data: vendorData, consent_text: consentText, consented_at: now,
+  }).select("*").single();
+  if (insErr || !row) {
+    console.error("identity: insert failed", insErr?.message);
+    return c.json({ error: "Couldn't start the identity check. Please try again." }, 500);
+  }
+
+  const site = returnSite(c);
+  const create = (workflowId: string) => diditFetch("/session/", {
+    method: "POST",
+    body: JSON.stringify({
+      workflow_id: workflowId,
+      vendor_data: vendorData,
+      callback: `${site}/verify/return?v=${row.id}`,
+      metadata: { purpose, verificationId: row.id },
+    }),
+  });
+
+  let res: Response;
+  try {
+    res = await create(workflow === "biometric" ? cfg.biometricWorkflowId : cfg.kycWorkflowId);
+    // No stored reference face at Didit (e.g. the ID session aged out of
+    // retention) → Didit answers 400. Fall back to a full ID check;
+    // applyDecision then compares it with the ID on file.
+    if (!res.ok && workflow === "biometric" && res.status === 400) {
+      await res.body?.cancel();
+      console.warn("identity: face check refused by Didit, falling back to a full ID check");
+      workflow = "kyc"; vendorData = user.id;
+      await db.from("identity_verifications").update({ workflow, vendor_data: vendorData }).eq("id", row.id);
+      res = await create(cfg.kycWorkflowId);
+    }
+  } catch (err) {
+    console.error("identity: Didit unreachable", err instanceof Error ? err.message : err);
+    await db.from("identity_verifications").delete().eq("id", row.id);
+    return c.json({ error: "The identity check service is temporarily unavailable. Please try again in a few minutes." }, 502);
+  }
+  if (!res.ok) {
+    console.error(`identity: Didit session create ${res.status}`, (await res.text().catch(() => "")).slice(0, 300));
+    await db.from("identity_verifications").delete().eq("id", row.id);
+    return c.json({ error: "The identity check service is temporarily unavailable. Please try again in a few minutes." }, 502);
+  }
+
+  const s = await res.json().catch(() => ({})) as { session_id?: string; url?: string; status?: string };
+  const sessionId = String(s.session_id ?? ""), url = String(s.url ?? "");
+  if (!sessionId || !url) {
+    await db.from("identity_verifications").delete().eq("id", row.id);
+    return c.json({ error: "The identity check service is temporarily unavailable. Please try again in a few minutes." }, 502);
+  }
+
+  // Didit hands back the member's unfinished session for the same workflow
+  // and vendor_data instead of a new one. Move this request onto that row.
+  const { data: existing } = await db.from("identity_verifications").select("id")
+    .eq("didit_session_id", sessionId).neq("id", row.id).maybeSingle();
+  if (existing) {
+    await db.from("identity_verifications").delete().eq("id", row.id);
+    await db.from("identity_verifications").update({
+      purpose, workflow, vendor_data: vendorData, status: "pending", consent_text: consentText, consented_at: now,
+      // A grant made since the old session started must count it as fresh.
+      created_at: now, updated_at: now,
+    }).eq("id", existing.id);
+    await audit(user, "identity.check_started", existing.id, { purpose, workflow, resumed: true });
+    return c.json({ url, verificationId: existing.id, workflow });
+  }
+
+  await db.from("identity_verifications").update({
+    didit_session_id: sessionId, session_url: url, didit_status: s.status ?? "Not Started", updated_at: new Date().toISOString(),
+  }).eq("id", row.id);
+  await audit(user, "identity.check_started", row.id, { purpose, workflow });
+  return c.json({ url, verificationId: row.id, workflow });
+});
+
+// POST /account/identity/status
+identity.post("/status", async (c) => {
+  const user = c.get("user" as never) as AuthedUser;
+  const body = await c.req.json().catch(() => ({})) as { purpose?: string; verificationId?: string };
+  const db = adminClient();
+
+  let q = db.from("identity_verifications").select(STATUS_COLS).eq("user_id", user.id);
+  if (body.verificationId) q = q.eq("id", body.verificationId);
+  else if (isPurpose(body.purpose)) q = q.eq("purpose", body.purpose);
+  const { data: found } = await q.order("created_at", { ascending: false }).limit(1).maybeSingle();
+
+  const latest = found ? await reconcile(found as unknown as IdentityRow) : null;
+  const purpose: IdentityPurpose = isPurpose(latest?.purpose) ? latest!.purpose as IdentityPurpose
+    : isPurpose(body.purpose) ? body.purpose : "settings";
+  const [satisfied, verifiedAt, prior, state] = await Promise.all([
+    isSatisfied(user.id, purpose), identityVerifiedAt(user.id), kycOnFile(user.id), recoveryState(user.id),
+  ]);
+
+  return c.json({
+    enforced: identityEnforced(),
+    satisfied,
+    identityVerifiedAt: verifiedAt,
+    idOnFile: !!prior,
+    pendingGrant: grantAwaitsIdentity(state),
+    latest: latest
+      ? { id: latest.id, purpose: latest.purpose, workflow: latest.workflow, status: latest.status, reviewReason: latest.review_reason, decidedAt: latest.decided_at, createdAt: latest.created_at }
+      : null,
+  });
+});
+
+export default identity;

@@ -189,6 +189,8 @@ export interface DBDisasterRecoveryState {
   user_id: string; addon_active: boolean; bypass_granted: boolean;
   bypass_granted_at: string | null; bypass_granted_by: string | null;
   bypass_expires_at: string | null; bypass_reason: string | null;
+  /** Didit (migration 20261210120001): the grant waits for the member's identity check. */
+  bypass_identity_required?: boolean; bypass_window_minutes?: number | null;
   updated_at: string;
 }
 

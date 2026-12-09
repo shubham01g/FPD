@@ -18,6 +18,7 @@ import { notifyBillingChanged, type Interval } from "../services/billing";
 import { CheckoutConsentModal } from "./billing/CheckoutConsentModal";
 import { buildVaultExport, type ExportResult } from "../services/vaultExport";
 import { downloadBlob } from "../utils/zip";
+import { RecoveryIdentityGate } from "./identity/RecoveryIdentityGate";
 
 /* ── Royal Vault Blue palette (matched to the redesigned dashboard, calendar, AI assistant, file cabinet, legacy vault, folders, final wishes, wills & account settings) ── */
 const TEXT    = "#EFF2F9";
@@ -145,18 +146,22 @@ function useBypassState() {
   const { authUser } = useAuth();
   const [session, setSession] = useState<BypassSession | null>(null);
   const [addonActive, setAddonActive] = useState(false);
+  // Granted, but waiting for the member's Didit identity check (no expiry yet).
+  const [awaitingIdentity, setAwaitingIdentity] = useState<{ grantedAt: string | null } | null>(null);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
-    if (!authUser) { setSession(null); setAddonActive(false); setLoading(false); return; }
+    if (!authUser) { setSession(null); setAddonActive(false); setAwaitingIdentity(null); setLoading(false); return; }
 
     const { data, error } = await db.getDisasterRecoveryState(authUser.id);
     // No row is the normal "never purchased the add-on" case. On a real error
     // we stay locked — failing closed is the only safe default for a gate that
     // releases the whole vault.
-    if (error || !data) { setSession(null); setAddonActive(false); setLoading(false); return; }
+    if (error || !data) { setSession(null); setAddonActive(false); setAwaitingIdentity(null); setLoading(false); return; }
 
     setAddonActive(data.addon_active);
+    setAwaitingIdentity(data.bypass_granted && data.bypass_identity_required && !data.bypass_expires_at
+      ? { grantedAt: data.bypass_granted_at } : null);
     setSession(
       data.bypass_granted && data.bypass_expires_at
         ? {
@@ -184,7 +189,7 @@ function useBypassState() {
     : Date.now() < session.expiresAt ? "active"
     : "expired";
 
-  return { session, bypassState, addonActive, loading, refresh: load };
+  return { session, bypassState, addonActive, awaitingIdentity, loading, refresh: load };
 }
 
 /* ── countdown hook ──────────────────────────────────────────────── */
@@ -260,7 +265,7 @@ function categoriesFromDocs(docs: { category: string; size: number; sizeUnit: "M
    ═══════════════════════════════════════════════════════════════════ */
 export function DisasterRecovery() {
   const { support } = usePlatform();
-  const { session, bypassState, addonActive, refresh: refreshBypass } = useBypassState();
+  const { session, bypassState, addonActive, awaitingIdentity, refresh: refreshBypass } = useBypassState();
   const countdown = useCountdown(session?.expiresAt ?? null);
   // Disaster Recovery is bought through Stripe Checkout (monthly or yearly);
   // the webhook turns it on. Needs a paid plan.
@@ -371,6 +376,10 @@ export function DisasterRecovery() {
             to activate a 48-hour bypass window when needed.
           </div>
         </div>
+
+        {awaitingIdentity && (
+          <RecoveryIdentityGate grantedAt={awaitingIdentity.grantedAt} onChanged={() => void refreshBypass()}/>
+        )}
 
         <div className="demo-banner">
           <div>

@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity, XCircle, Database, Lock, HardDrive, Server, Shield,
-  RefreshCw, AlertTriangle, Info,
+  RefreshCw, AlertTriangle, Info, ScanFace,
 } from "lucide-react";
 import { supabase } from "../../services/supabase";
 import { adminApi } from "../../services/adminApi";
 import { SERVER_FUNCTION } from "../../services/serverBase";
+import { adminIdentity } from "../../services/identityApi";
 
 /* ─────────────────────────────────────────────────────────────────────
    SYSTEM HEALTH — real checks only.
@@ -89,6 +90,14 @@ export const SERVICES: ServiceDef[] = [
     description:"An admin-only request, proving your session passes the admin check end to end.",
     // /me answers for every admin role, so a restricted role doesn't see a false "failing".
     probe: async () => { await adminApi.get("/me"); },
+  },
+  {
+    id:"didit", name:"Didit (identity checks)", icon:<ScanFace size={16}/>,
+    description:"Asks Didit about a session that can't exist (free): a valid API key gets \"not found\". Also lists any Didit secret that isn't set. Needs Admin Team access.",
+    probe: async () => {
+      const h = await adminIdentity.health();
+      if (h.status !== "operational") throw new Error(h.detail);
+    },
   },
 ];
 

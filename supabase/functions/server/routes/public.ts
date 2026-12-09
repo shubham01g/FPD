@@ -7,6 +7,7 @@ import { launchGateMetadata } from "../lib/launchGate.ts";
 import { readPlatformSection } from "../lib/platformSettings.ts";
 import stripeWebhook from "./stripeWebhook.ts";
 import plaidWebhook from "./plaidWebhook.ts";
+import diditWebhook from "./diditWebhook.ts";
 import { billingStatus } from "../lib/billingConfig.ts";
 import { openDeliveredMessage } from "../lib/messageDelivery.ts";
 import { safeEqual, sha256Hex } from "../lib/contactLink.ts";
@@ -316,6 +317,9 @@ pub.route("/stripe", stripeWebhook);
 
 // POST /public/plaid/webhook — see routes/plaidWebhook.ts.
 pub.route("/plaid", plaidWebhook);
+
+// POST /public/didit/webhook — see routes/diditWebhook.ts.
+pub.route("/didit", diditWebhook);
 
 // ── Legacy Claim Portal (migration 027) ─────────────────────────────────
 // A legacy contact opens the link an admin issued from Mark Deceased. There
