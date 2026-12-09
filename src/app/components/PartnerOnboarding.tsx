@@ -4,7 +4,8 @@ import { useNavigate } from "react-router";
 import { useAuth } from "../context/AuthContext";
 import { billing } from "../services/billing";
 import { supabase } from "../services/supabase";
-import { SERVER_BASE } from "../services/serverBase";
+import { partnerApi, type PartnerData, type PartnerInvite } from "../services/partnerApi";
+import { PartnerDashboard } from "./PartnerDashboard";
 import { CryptoPayment } from "./CryptoPayment";
 import { useWLEntitlement } from "../context/WLEntitlementContext";
 import {
@@ -41,11 +42,11 @@ const ORG_TYPES = [
   { id:"bank",       label:"Bank / Credit Union" }, { id:"other",   label:"Other" },
 ];
 
-function StepTracker({ step }: { step: WizardStep }) {
+function StepTracker({ step, waived }: { step: WizardStep; waived?: boolean }) {
   const steps: { id: WizardStep; label: string }[] = [
     { id:"overview", label:"Overview" },
     { id:"details",  label:"Your Info" },
-    { id:"payment",  label:"Setup Fee" },
+    { id:"payment",  label: waived ? "Activate" : "Setup Fee" },
     { id:"complete", label:"Complete" },
   ];
   const idx = steps.findIndex(s => s.id === step);
@@ -67,7 +68,7 @@ function StepTracker({ step }: { step: WizardStep }) {
   );
 }
 
-function WizardOnboarding({ onComplete }: { onComplete: () => void }) {
+function WizardOnboarding({ onComplete, onActivated }: { onComplete: () => void; onActivated: () => void }) {
   /* The setup fee as checkout charges it (billing_products "partner_setup",
      via /public/platform). Until it is known, nothing can be paid. */
   const setupFee = usePlatform().prices.partnerSetup;
@@ -84,6 +85,42 @@ function WizardOnboarding({ onComplete }: { onComplete: () => void }) {
   const cryptoOn = usePlatform().flags.cryptoPayments;
   const { session } = useAuth();
   const navigate = useNavigate();
+
+  /* An admin invite link (/partner?ref=<code>). Signed in, we look it up:
+     the org it's for (prefilled) and whether the setup fee was waived. A
+     waived invite activates on "Activate my partner account" — no payment. */
+  const inviteCode = new URLSearchParams(window.location.search).get("ref") ?? "";
+  const [invite, setInvite] = useState<PartnerInvite | null>(null);
+  const [inviteErr, setInviteErr] = useState("");
+  const [activating, setActivating] = useState(false);
+  const waived = Boolean(invite?.waived);
+  const signInHref = `/login?next=${encodeURIComponent("/partner" + window.location.search)}`;
+  useEffect(() => {
+    if (!inviteCode || !session) return;
+    let live = true;
+    partnerApi.invite(inviteCode).then(({ invite: inv }) => {
+      if (!live) return;
+      setInvite(inv);
+      setInviteErr("");
+      setOrg(o => ({ ...o, name: o.name || inv.organization_name, type: inv.organization_type || o.type, email: o.email || session.user?.email || "" }));
+    }).catch((err) => { if (live) setInviteErr(err instanceof Error ? err.message : "Could not open this invite"); });
+    return () => { live = false; };
+  }, [inviteCode, session]);
+
+  const activate = async () => {
+    if (!session) { navigate(signInHref); return; }
+    if (org.name.trim().length < 2) { toast.error("Enter your organization's name"); setStep("details"); return; }
+    if (!org.contact.trim()) { toast.error("Enter the primary contact's name"); setStep("details"); return; }
+    setActivating(true);
+    try {
+      await partnerApi.claim(inviteCode, org);
+      toast.success("Your partner account is active");
+      onActivated();
+    } catch (err) {
+      setActivating(false);
+      toast.error(err instanceof Error ? err.message : "Could not activate");
+    }
+  };
 
   /* Real payment: Stripe Checkout (product partner_setup, migration 053).
      No card details are typed into this page. The webhook creates the
@@ -140,11 +177,25 @@ function WizardOnboarding({ onComplete }: { onComplete: () => void }) {
             <FpdLogo variant="inline" height={46} style={{ marginBottom:6 }}/>
             <div style={{ color:"#4A5A7A", fontSize:11, ...MONO }}>PARTNER PORTAL — ONBOARDING</div>
           </div>
-          <StepTracker step={step}/>
+          <StepTracker step={step} waived={waived}/>
         </div>
       </div>
 
       <div className="max-w-3xl mx-auto px-6 py-10">
+        {inviteCode && !session && (
+          <div className="mb-6 rounded-2xl p-4 flex items-center justify-between gap-3 flex-wrap" style={{ background:"rgba(91,110,225,0.08)", border:"1px solid rgba(91,110,225,0.25)" }}>
+            <span style={{ color:"#C9D2F5", fontSize:16 }}>You've been invited to the Partner Program. Sign in (or create a sign-in) with the email address your invite was sent to.</span>
+            <button onClick={() => navigate(signInHref)} className="px-4 py-2 rounded-xl text-sm font-semibold" style={{ background:"#5B6EE1", color:"#fff" }}>Sign in</button>
+          </div>
+        )}
+        {inviteErr && (
+          <div className="mb-6 rounded-2xl p-4" style={{ background:"rgba(252,129,129,0.08)", border:"1px solid rgba(252,129,129,0.25)", color:"#FC8181", fontSize:15.5 }}>{inviteErr}</div>
+        )}
+        {waived && (
+          <div className="mb-6 rounded-2xl p-4" style={{ background:"rgba(111,174,139,0.08)", border:"1px solid rgba(111,174,139,0.3)", color:"#A8DDBE", fontSize:16 }}>
+            🎁 Final Pass Down has waived your {setupFee != null ? `${feeLabel} ` : ""}setup fee{invite?.organization_name ? ` for ${invite.organization_name}` : ""}. Confirm your details and your partner dashboard opens right away.
+          </div>
+        )}
 
         {/* ── Step 1: Overview ── */}
         {step === "overview" && (
@@ -159,8 +210,17 @@ function WizardOnboarding({ onComplete }: { onComplete: () => void }) {
             {/* Setup fee card */}
             <div className="rounded-2xl p-7 text-center" style={{ ...GLASS, border:"2px solid rgba(91,110,225,0.2)", background:"rgba(91,110,225,0.02)" }}>
               <div style={{ color:"#4A5A7A", fontSize:14, ...MONO, marginBottom:8 }}>ONE-TIME SETUP FEE</div>
-              <div style={{ ...DISPLAY, fontSize:70, color:"#6E90C9", lineHeight:1, marginBottom:4 }}>{feeLabel}</div>
-              <div style={{ color:"#8A9AB8", fontSize:17.5, marginBottom:20 }}>Paid once. No monthly fees. Ever.</div>
+              {waived ? (
+                <>
+                  <div style={{ ...DISPLAY, fontSize:70, color:"#6FAE8B", lineHeight:1, marginBottom:4 }}>Waived</div>
+                  <div style={{ color:"#8A9AB8", fontSize:17.5, marginBottom:20 }}>{setupFee != null && <><s>{feeLabel}</s> — </>}nothing to pay. No monthly fees. Ever.</div>
+                </>
+              ) : (
+                <>
+                  <div style={{ ...DISPLAY, fontSize:70, color:"#6E90C9", lineHeight:1, marginBottom:4 }}>{feeLabel}</div>
+                  <div style={{ color:"#8A9AB8", fontSize:17.5, marginBottom:20 }}>Paid once. No monthly fees. Ever.</div>
+                </>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 {[
                   { icon:<Globe size={16}/>,    label:"Your referral link" },
@@ -271,14 +331,52 @@ function WizardOnboarding({ onComplete }: { onComplete: () => void }) {
               </button>
               <button onClick={() => setStep("payment")} className="flex items-center gap-2 px-8 py-4 rounded-2xl font-bold"
                 style={{ background:"linear-gradient(135deg,#5B6EE1,#5B6EE1)", color:"#F0F4FA", boxShadow:"0 0 24px rgba(91,110,225,0.35)" }}>
-                Continue to Payment <ArrowRight size={16}/>
+                {waived ? "Continue" : "Continue to Payment"} <ArrowRight size={16}/>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ── Step 3 (waived invite): Activate, no payment ── */}
+        {step === "payment" && waived && (
+          <div>
+            <div className="mb-8">
+              <h1 style={{ ...DISPLAY, fontSize:35.5, color:"#E8EDF5", marginBottom:6 }}>Activate your partner account</h1>
+              <p style={{ color:"#8A9AB8", fontSize:17.5 }}>Your setup fee was waived by Final Pass Down. Activate to open your partner dashboard, where your referral link is.</p>
+            </div>
+            <div className="rounded-2xl p-6" style={{ ...GLASS, border:"2px solid rgba(111,174,139,0.25)" }}>
+              <div className="flex items-center justify-between mb-4 gap-3">
+                <div>
+                  <div style={{ ...DISPLAY, fontSize:22.5, color:"#E8EDF5" }}>Final Pass Down Partner Setup</div>
+                  <div style={{ color:"#8A9AB8", fontSize:16 }}>{org.name || "Your Organization"} · {ORG_TYPES.find(t=>t.id===org.type)?.label}</div>
+                </div>
+                <div className="text-right">
+                  {setupFee != null && <div style={{ color:"#4A5A7A", fontSize:16 }}><s>{feeLabel}</s></div>}
+                  <div style={{ ...DISPLAY, fontSize:32, color:"#6FAE8B" }}>$0 · Waived</div>
+                </div>
+              </div>
+              <div className="space-y-2 pt-4 border-t" style={{ borderColor:"rgba(91,110,225,0.1)" }}>
+                {["Partner dashboard with your referral link", "Commission on every referred account, for as long as it stays",
+                  "Volume-based commission tiers (20% → 25% → 30%), raised automatically", "A welcome email with your dashboard link"].map(f => (
+                  <div key={f} className="flex items-center gap-2"><CheckCircle size={12} color="#FFFFFF"/><span style={{ color:"#8A9AB8", fontSize:15 }}>{f}</span></div>
+                ))}
+              </div>
+            </div>
+            <div className="flex justify-between mt-6 gap-3">
+              <button onClick={() => setStep("details")} className="flex items-center gap-2 px-6 py-3 rounded-2xl"
+                style={{ background:"rgba(91,110,225,0.06)", color:"#8A9AB8" }}>
+                <ArrowLeft size={15}/> Back
+              </button>
+              <button onClick={activate} disabled={activating} className="flex items-center gap-2 px-6 py-4 rounded-2xl font-bold text-base"
+                style={{ background:"linear-gradient(135deg,#4F9A72,#6FAE8B)", color:"#F0F4FA", boxShadow:"0 0 28px rgba(111,174,139,0.35)", opacity:activating ? 0.7 : 1 }}>
+                {activating ? "Activating…" : <><CheckCircle size={16}/> Activate my partner account</>}
               </button>
             </div>
           </div>
         )}
 
         {/* ── Step 3: Payment ── */}
-        {step === "payment" && (
+        {step === "payment" && !waived && (
           <div>
             <div className="mb-8">
               <h1 style={{ ...DISPLAY, fontSize:35.5, color:"#E8EDF5", marginBottom:6 }}>One-Time Setup Fee</h1>
@@ -357,77 +455,6 @@ function WizardOnboarding({ onComplete }: { onComplete: () => void }) {
   );
 }
 
-/* ── Partner Dashboard (GET /account/partner) ───────────────────── */
-interface PartnerData {
-  partner: { organization_name: string; partner_code: string; tier: number; commission_rate: number; status: string; joined_at: string; contact_email: string } | null;
-  referrals: { name: string; plan: string; status: string; referredAt: string; commission: number }[];
-  payouts: { amount: number; status: string; processed_at: string | null; created_at: string }[];
-  stats: { totalAccounts: number; activePaid: number; totalEarned: number };
-}
-
-function PartnerDashboard({ data, onSignOut }: { data: PartnerData; onSignOut: () => void }) {
-  const p = data.partner!;
-  const link = `${publicOrigin()}/signup?ref=${encodeURIComponent(p.partner_code)}`;
-  const tier = VOLUME_TIERS.find(t => t.tier === p.tier) ?? VOLUME_TIERS[0];
-  const card = (label: string, value: string, sub?: string) => (
-    <div className="p-5 rounded-2xl" style={GLASS}>
-      <div style={{ color:"#8A9AB8", fontSize:12.5, ...MONO }}>{label}</div>
-      <div style={{ ...DISPLAY, fontSize:30, color:"#E8EDF5", marginTop:4 }}>{value}</div>
-      {sub && <div style={{ color:"#8A9AB8", fontSize:13.5 }}>{sub}</div>}
-    </div>
-  );
-  return (
-    <div className="min-h-screen" style={{ background:"#070A12" }}>
-      <div className="px-6 py-4 border-b flex items-center justify-between" style={{ borderColor:"rgba(91,110,225,0.16)" }}>
-        <div>
-          <FpdLogo variant="inline" height={46} style={{ marginBottom:6 }}/>
-          <div style={{ color:"#8A9AB8", fontSize:11, ...MONO }}>PARTNER DASHBOARD · {p.organization_name.toUpperCase()}</div>
-        </div>
-        <button onClick={onSignOut} className="flex items-center gap-2 px-3 py-2 rounded-xl" style={{ color:"#8A9AB8" }}><LogOut size={14}/> Sign out</button>
-      </div>
-      <div className="max-w-5xl mx-auto px-6 py-8 space-y-6">
-        {p.status !== "active" && (
-          <div className="p-4 rounded-2xl" style={{ background:"rgba(246,173,85,0.08)", color:"#F6AD55" }}>Your partner account is {p.status}. Contact {FPD_EMAIL.partnerships}.</div>
-        )}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          {card("REFERRED ACCOUNTS", String(data.stats.totalAccounts), `${data.stats.activePaid} on a paid plan`)}
-          {card("YOUR TIER", `${tier.label} · ${Math.round(Number(p.commission_rate) * 100)}%`, tier.range)}
-          {card("TOTAL EARNED", `$${data.stats.totalEarned.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, "Paid out monthly by the partnerships team")}
-        </div>
-        <div className="p-5 rounded-2xl" style={GLASS}>
-          <div style={{ color:"#8A9AB8", fontSize:12.5, ...MONO, marginBottom:8 }}>YOUR REFERRAL LINK</div>
-          <div className="flex gap-2 flex-wrap items-center">
-            <code style={{ color:"#9CC7E6", fontSize:15, wordBreak:"break-all", flex:1 }}>{link}</code>
-            <button onClick={() => { void copyWithToast(link, "Link copied"); }} className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm" style={{ background:"rgba(91,110,225,0.12)", color:"#AEB9F5" }}><Copy size={13}/> Copy</button>
-          </div>
-          <div style={{ color:"#8A9AB8", fontSize:13.5, marginTop:8 }}>Partner code <strong>{p.partner_code}</strong>. Anyone who signs up through this link is credited to you.</div>
-        </div>
-        <div className="p-5 rounded-2xl" style={GLASS}>
-          <div style={{ ...DISPLAY, fontSize:20, color:"#E8EDF5", marginBottom:10 }}>Referred accounts</div>
-          {data.referrals.length === 0 ? <div style={{ color:"#8A9AB8" }}>No signups through your link yet.</div> : (
-            <div className="space-y-2">
-              {data.referrals.map((r, i) => (
-                <div key={i} className="flex items-center justify-between gap-3 py-2 border-b" style={{ borderColor:"rgba(255,255,255,0.05)" }}>
-                  <span style={{ color:"#E8EDF5" }}>{r.name}</span>
-                  <span style={{ color:"#8A9AB8", fontSize:14 }}>{r.plan} · {r.status} · {new Date(r.referredAt).toLocaleDateString("en-US")}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-        <div className="p-5 rounded-2xl" style={GLASS}>
-          <div style={{ ...DISPLAY, fontSize:20, color:"#E8EDF5", marginBottom:10 }}>Payouts</div>
-          {data.payouts.length === 0 ? <div style={{ color:"#8A9AB8" }}>No payouts yet.</div> : data.payouts.map((po, i) => (
-            <div key={i} className="flex items-center justify-between py-2 border-b" style={{ borderColor:"rgba(255,255,255,0.05)" }}>
-              <span style={{ color:"#E8EDF5" }}>${Number(po.amount).toFixed(2)}</span>
-              <span style={{ color:"#8A9AB8", fontSize:14 }}>{po.status} · {new Date(po.processed_at ?? po.created_at).toLocaleDateString("en-US")}</span>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
 
 /* ── Root export ─────────────────────────────────────────────────── */
 export function PartnerOnboarding() {
@@ -437,6 +464,7 @@ export function PartnerOnboarding() {
   const returning = new URLSearchParams(window.location.search).get("payment");
 
   const [loadErr, setLoadErr] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
   useEffect(() => {
     if (loading) return;
     if (!session) { setData(null); return; }
@@ -444,7 +472,7 @@ export function PartnerOnboarding() {
     let tries = 0;
     const load = async () => {
       try {
-        const d = await partnerRequest<PartnerData>();
+        const d = await partnerApi.load();
         if (!alive) return;
         // Right after paying, the webhook may still be on its way.
         if (!d.partner && returning === "success" && tries++ < 10) { setTimeout(load, 3000); setData(undefined); return; }
@@ -458,7 +486,7 @@ export function PartnerOnboarding() {
     };
     void load();
     return () => { alive = false; };
-  }, [session, loading, returning]);
+  }, [session, loading, returning, reloadKey]);
 
   if (data === undefined) {
     return <div className="min-h-screen flex items-center justify-center" style={{ background:"#070A12", color:"#8A9AB8" }}>
@@ -466,7 +494,8 @@ export function PartnerOnboarding() {
     </div>;
   }
   if (data?.partner) {
-    return <PartnerDashboard data={data} onSignOut={async () => { await supabase.auth.signOut(); navigate("/"); }}/>;
+    return <PartnerDashboard data={data} onReload={() => setReloadKey((k) => k + 1)}
+      onSignOut={async () => { await supabase.auth.signOut(); navigate("/"); }}/>;
   }
   return (
     <div className="min-h-screen" style={{ fontFamily:"var(--font-body)" }}>
@@ -483,15 +512,7 @@ export function PartnerOnboarding() {
           We're still waiting for Stripe to confirm your payment. Refresh in a minute, or email {FPD_EMAIL.partnerships}.
         </div>
       )}
-      <WizardOnboarding onComplete={() => window.location.reload()}/>
+      <WizardOnboarding onComplete={() => window.location.reload()} onActivated={() => setReloadKey((k) => k + 1)}/>
     </div>
   );
-}
-
-async function partnerRequest<T>(): Promise<T> {
-  const { data: { session } } = await supabase.auth.getSession();
-  if (!SERVER_BASE || !session) throw new Error("Not signed in");
-  const res = await fetch(`${SERVER_BASE}/account/partner`, { headers: { Authorization: `Bearer ${session.access_token}` } });
-  if (!res.ok) throw new Error(`Request failed (${res.status})`);
-  return res.json() as Promise<T>;
 }

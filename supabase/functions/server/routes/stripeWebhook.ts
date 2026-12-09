@@ -25,6 +25,7 @@ import { recordCommission, restoreForWonDispute, reverseForDispute, reverseForRe
 import { userForCustomer } from "../lib/billing/customers.ts";
 import { usd } from "../lib/billing/consent.ts";
 import { overageDeclinedEmail, paymentFailedEmail, renewalReminderEmail } from "../lib/email.ts";
+import { activateInvitedPartner, PARTNERSHIPS_MAILBOX, sameEmail, sendPartnerWelcome } from "../lib/partners.ts";
 
 // deno-lint-ignore no-explicit-any
 type Obj = Record<string, any>;
@@ -275,7 +276,8 @@ async function refundUnusablePass(session: Obj, userId: string, why: string) {
 }
 
 /* Partner Program / White Label setup paid (migration 053). Idempotent on
-   the Checkout session id. The team is told; the buyer gets Stripe's receipt. */
+   the Checkout session id. The team is told; the buyer gets Stripe's receipt,
+   and a new partner gets the welcome email with their dashboard link. */
 async function onOrgSetupPaid(session: Obj, userId: string, purchase: "partner_setup" | "wl_setup") {
   const db = adminClient();
   const m = (session.metadata ?? {}) as Record<string, string>;
@@ -288,19 +290,20 @@ async function onOrgSetupPaid(session: Obj, userId: string, purchase: "partner_s
       // Same rule as checkout: only the invited address can claim the record.
       const { data: target } = await db.from("partners").select("contact_email").eq("partner_code", m.inviteCode).eq("status", "invited").maybeSingle();
       const { data: buyer } = await db.from("users").select("email").eq("id", userId).maybeSingle();
-      const sameEmail = !target?.contact_email || String(target.contact_email).toLowerCase() === String(buyer?.email ?? "").toLowerCase();
-      const { data: invited } = !sameEmail ? { data: null } : await db.from("partners")
-        .update({
-          user_id: userId, organization_name: m.orgName || "Partner", organization_type: m.orgType || "other",
-          contact_name: m.contactName || "", contact_email: m.contactEmail || "", contact_phone: m.contactPhone || null,
-          website: m.website || null, application_notes: m.why || null,
-          status: "active", stripe_checkout_session_id: session.id,
+      const invited = target && sameEmail(target.contact_email, buyer?.email)
+        ? await activateInvitedPartner({
+          code: m.inviteCode, userId, checkoutSessionId: session.id,
+          details: {
+            orgName: m.orgName || "Partner", orgType: m.orgType || "other", contactName: m.contactName || undefined,
+            contactEmail: m.contactEmail || undefined, contactPhone: m.contactPhone || undefined,
+            website: m.website || undefined, why: m.why || undefined,
+          },
         })
-        .eq("partner_code", m.inviteCode).eq("status", "invited").is("stripe_checkout_session_id", null)
-        .select("partner_code").maybeSingle();
+        : null;
       if (invited) {
         await notifyTeam(`Partner activated: ${m.orgName}`, [`${m.orgName} paid the $${paid.toFixed(2)} Partner Program setup fee through their invite link.`,
-          `Contact: ${m.contactName} <${m.contactEmail}>. Partner code ${invited.partner_code}.`], "partnerships@finalpassdown.com");
+          `Contact: ${m.contactName} <${m.contactEmail}>. Partner code ${invited.partner_code}.`], PARTNERSHIPS_MAILBOX);
+        await sendPartnerWelcome(String(invited.id));
         return;
       }
     }
@@ -310,15 +313,16 @@ async function onOrgSetupPaid(session: Obj, userId: string, purchase: "partner_s
       const { data: clash } = await db.from("partners").select("id").eq("partner_code", candidate).maybeSingle();
       if (!clash) code = candidate;
     }
-    const { error } = await db.from("partners").insert({
+    const { data: created, error } = await db.from("partners").insert({
       user_id: userId, organization_name: m.orgName || "Partner", organization_type: m.orgType || "other",
       contact_name: m.contactName || "", contact_email: m.contactEmail || "", contact_phone: m.contactPhone || null,
       website: m.website || null, application_notes: m.why || null,
       partner_code: code, tier: 1, commission_rate: 0.20, status: "active", stripe_checkout_session_id: session.id,
-    });
+    }).select("id").maybeSingle();
     if (error && error.code !== "23505") throw new Error(`partner insert failed: ${error.message}`);
     await notifyTeam(`New partner: ${m.orgName}`, [`${m.orgName} (${m.orgType || "organisation"}) paid the $${paid.toFixed(2)} Partner Program setup fee.`,
-      `Contact: ${m.contactName} <${m.contactEmail}>${m.contactPhone ? `, ${m.contactPhone}` : ""}. Partner code ${code}.`], "partnerships@finalpassdown.com");
+      `Contact: ${m.contactName} <${m.contactEmail}>${m.contactPhone ? `, ${m.contactPhone}` : ""}. Partner code ${code}.`], PARTNERSHIPS_MAILBOX);
+    if (created?.id) await sendPartnerWelcome(String(created.id));
   } else {
     // Paying unlocks White Label at once (wl_entitlements, read by the app's
     // WLEntitlementContext). payment_ref is the PaymentIntent, which is what a
