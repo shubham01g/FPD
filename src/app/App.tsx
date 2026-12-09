@@ -102,6 +102,7 @@ import { AdminRoles } from "./components/admin/AdminRoles";
 import { ConciergeLogin } from "./components/ConciergeLogin";
 import { ConciergePortal } from "./components/ConciergePortal";
 import { PlaidOAuthReturn } from "./components/plaid/PlaidOAuthReturn";
+import { VerifyReturn } from "./components/identity/VerifyReturn";
 import { getMyConciergeProfile, type ConciergeEmployee } from "./services/conciergeStaff";
 import {
   isAdminAuthed, setAdminAuthed, clearAdminAuthed,
@@ -808,6 +809,15 @@ function PlaidOAuthRoute() {
   return <div className="size-full overflow-y-auto"><PlaidOAuthReturn onFinished={to => navigate(to, { replace: true })}/></div>;
 }
 
+/* Back from Didit's hosted ID + selfie page. Public on purpose: people often
+   finish on their phone (Didit's QR code), where they may not be signed in;
+   the page then just says to go back to the first device. */
+function VerifyReturnRoute() {
+  const navigate = useNavigate();
+  const onFinished = useCallback((to: string) => navigate(to, { replace: true }), [navigate]);
+  return <div className="size-full overflow-y-auto"><VerifyReturn onFinished={onFinished}/></div>;
+}
+
 /* "Shared with me". Not behind the contact's own plan: a contact never has to
    pay to see what was left for them. */
 function AccessRoute() {
@@ -848,6 +858,7 @@ function AppShell() {
       <Route path="/contact-accept/:token" element={<ContactAcceptRoute/>}/>
       <Route path="/access" element={<AccessRoute/>}/>
       <Route path="/plaid-oauth" element={<PlaidOAuthRoute/>}/>
+      <Route path="/verify/return" element={<VerifyReturnRoute/>}/>
       {/* Terms, Privacy, Refund & Cancellation, Security & Trust. Public. */}
       {LEGAL_DOCS.map(doc => (
         <Route key={doc.path} path={doc.path} element={<div className="size-full overflow-y-auto"><LegalPage doc={doc}/></div>}/>

@@ -17,6 +17,7 @@ import {
   getTwoFactorState, startEmailCode, disableTwoFactor, regenerateBackupCodes,
 } from "../services/twoFactor";
 import { TwoFactorEnrollModal } from "./twofa/TwoFactorEnrollModal";
+import { IdentityStatusCard } from "./identity/IdentityStatusCard";
 import heroAccountPhoto from "../../imports/accountsettings_hero_photo_v2.webp";
 
 /* ── Royal Vault Blue palette (matched to the redesigned dashboard, calendar, AI assistant, file cabinet, legacy vault, folders, final wishes & wills) ── */
@@ -858,6 +859,9 @@ export function AccountSettings() {
                 </>
               )}
             </div>
+
+            {/* Identity verification (Didit) — voluntary; Emergency Recovery asks for it */}
+            <IdentityStatusCard/>
 
             {/* Change password */}
             <div className="card pad" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
