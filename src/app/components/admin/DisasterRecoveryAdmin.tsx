@@ -12,6 +12,7 @@ import { supabase } from "../../services/supabase";
 import { useConfirmDelete } from "../ConfirmDelete";
 import { DeleteUserModal } from "./DeleteUserModal";
 import { fmtWhen } from "../../utils/formatDate";
+import { RecoveryCheckPanel, type RecoveryCheck } from "./RecoveryCheckPanel";
 import {
   challengeFactor, checkEmailCode, getLocalTwoFactorSettings, startEmailCode, verifyChallenge, verifyFactor,
 } from "../../services/twoFactor";
@@ -25,7 +26,9 @@ const MONO: React.CSSProperties = { fontFamily: "var(--font-mono)" };
    user-facing screen also wrote, which let any user open their own window. */
 
 /* ── types ───────────────────────────────────────────────────────── */
-type BypassStatus = "none" | "active" | "expired";
+/* "awaiting": granted, but the window opens only when the member passes the
+   Didit identity check (DIDIT_ENFORCE on; routes/entitlements.ts). */
+type BypassStatus = "none" | "awaiting" | "active" | "expired";
 
 interface UserBypass {
   userId:      string;
@@ -41,6 +44,8 @@ interface UserBypass {
   notes?:      string | null;
   /** A disaster_recovery_state row exists (add-on or a bypass, current or past). */
   hasRecord?:  boolean;
+  /** Latest Emergency Recovery identity check (Didit), if any. */
+  identity?:   RecoveryCheck | null;
 }
 
 interface AuditEntry {
@@ -66,6 +71,8 @@ interface DBStateRow {
   user_id: string; addon_active: boolean; bypass_granted: boolean;
   bypass_granted_at: string | null; bypass_expires_at: string | null; bypass_reason: string | null;
   bypass_notes?: string | null;
+  bypass_identity_required?: boolean;
+  identity?: RecoveryCheck | null;
 }
 interface DBAuditRow {
   id: string; created_at: string; actor_email: string | null; action: string; target_id: string | null;
@@ -73,6 +80,14 @@ interface DBAuditRow {
 
 /* Status from the saved row: a granted window that has run out is "expired". */
 function withState(u: UserBypass, s: DBStateRow | undefined, grantedBy?: string): UserBypass {
+  if (s?.bypass_granted && s.bypass_identity_required && !s.bypass_expires_at) {
+    return {
+      ...u, status: "awaiting", expiresAt: null,
+      activatedAt: s.bypass_granted_at ? new Date(s.bypass_granted_at).getTime() : null,
+      activatedBy: grantedBy ?? "an administrator", reason: s.bypass_reason, notes: s.bypass_notes ?? null,
+      identity: s.identity ?? null,
+    };
+  }
   if (!s || !s.bypass_granted || !s.bypass_expires_at) {
     return s?.bypass_granted_at ? { ...u, status: "expired" } : u;
   }
@@ -85,7 +100,19 @@ function withState(u: UserBypass, s: DBStateRow | undefined, grantedBy?: string)
     activatedBy: grantedBy ?? "an administrator",
     reason: s.bypass_reason,
     notes: s.bypass_notes ?? null,
+    identity: s.identity ?? null,
   };
+}
+
+/* The badge for a grant waiting on the member's Didit check. Only a check
+   started after the grant counts. */
+function awaitingLabel(check: RecoveryCheck | null | undefined, grantedAt: number | null): string {
+  const c = check && (!grantedAt || new Date(check.created_at).getTime() >= grantedAt) ? check : null;
+  if (!c) return "AWAITING ID CHECK";
+  if (c.status === "in_review") return "ID CHECK IN REVIEW";
+  if (c.status === "declined") return "ID CHECK DECLINED";
+  if (c.status === "pending") return "ID CHECK STARTED";
+  return "AWAITING ID CHECK";
 }
 
 function rowToBypass(u: DBUserRow): UserBypass {
@@ -141,8 +168,9 @@ function GrantModal({
 }: {
   user: UserBypass;
   onClose: () => void;
-  /** Resolves to whether the holder was emailed, or null if the grant failed. */
-  onGrant: (userId: string, reason: string, notes: string) => Promise<boolean | null>;
+  /** Resolves to whether the holder was emailed and whether the window waits
+   *  for their identity check, or null if the grant failed. */
+  onGrant: (userId: string, reason: string, notes: string) => Promise<{ notified: boolean; identityRequired: boolean } | null>;
 }) {
   const [step, setStep] = useState<ModalStep>("acknowledge");
   const [reason, setReason] = useState("natural_disaster");
@@ -150,6 +178,7 @@ function GrantModal({
   const [notes, setNotes] = useState("");
   const [agreed, setAgreed] = useState(false);
   const [notified, setNotified] = useState(false);
+  const [identityRequired, setIdentityRequired] = useState(false);
 
   // The code is checked for real against the admin's own second factor.
   // Before, any six characters opened a 48-hour bypass.
@@ -210,7 +239,8 @@ function GrantModal({
     const result = await onGrant(user.userId, reasonLabel, notes);
     setBusy(false);
     if (result === null) return;   // the error was shown; stay on this step
-    setNotified(result);
+    setNotified(result.notified);
+    setIdentityRequired(result.identityRequired);
     setStep("complete");
   };
 
@@ -392,15 +422,17 @@ function GrantModal({
               </div>
               <div style={{ textAlign:"center" }}>
                 <div style={{ fontFamily:"var(--font-display)", fontSize:18, color:"#EFF2F9", marginBottom:6 }}>
-                  Bypass Activated
+                  {identityRequired ? "Bypass Granted — Awaiting Identity Check" : "Bypass Activated"}
                 </div>
                 <p style={{ fontSize:13, color:"#A3ADC9" }}>
-                  {user.userName} now has 48 hours of emergency export access.
+                  {identityRequired
+                    ? `${user.userName} must pass a Didit identity check first; the 48-hour window starts when it's approved.`
+                    : `${user.userName} now has 48 hours of emergency export access.`}
                   {notified ? " They were emailed about it." : " The notification email could not be sent — tell them directly."} This action has been logged.
                 </p>
               </div>
               <div style={{ display:"flex", gap:8, ...MONO }}>
-                {["48h window", notified ? "Emailed ✓" : "Not emailed", "Audit logged"].map(badge => (
+                {[identityRequired ? "ID check required" : "48h window", notified ? "Emailed ✓" : "Not emailed", "Audit logged"].map(badge => (
                   <span key={badge} style={{ fontSize:11, padding:"4px 10px", borderRadius:6,
                     background:"rgba(72,187,120,0.12)", color:"#48BB78", border:"1px solid rgba(72,187,120,0.3)" }}>
                     {badge}
@@ -484,16 +516,18 @@ export function DisasterRecoveryAdmin() {
   const [filterStatus, setFilterStatus] = useState<"all"|BypassStatus>("all");
   const [showAudit, setShowAudit] = useState(false);
 
-  const handleGrant = async (userId: string, reason: string, notes: string): Promise<boolean | null> => {
+  const handleGrant = async (userId: string, reason: string, notes: string): Promise<{ notified: boolean; identityRequired: boolean } | null> => {
     const targetUser = users.find(u => u.userId === userId);
     // Persist first: if the backend refuses (restricted role, or a row that is
     // not a real account) the window must not appear open in the console.
     try {
-      const res = await adminApi.put<{ state: DBStateRow; notified: boolean }>(`/disaster-recovery/${userId}`, { grant_bypass: true, reason, notes });
+      const res = await adminApi.put<{ state: DBStateRow; notified: boolean; identityRequired?: boolean }>(`/disaster-recovery/${userId}`, { grant_bypass: true, reason, notes });
       setUsers(us => us.map(u => u.userId === userId ? withState(u, res.state, actingAdmin) : u));
-      toast.success(`Emergency bypass activated for ${targetUser?.userName}`);
+      toast.success(res.identityRequired
+        ? `Bypass granted for ${targetUser?.userName} — it opens when their identity check passes`
+        : `Emergency bypass activated for ${targetUser?.userName}`);
       refetch();
-      return res.notified;
+      return { notified: res.notified, identityRequired: !!res.identityRequired };
     } catch (e) {
       const msg = e instanceof AdminApiError ? e.message : "Could not reach the admin backend";
       toast.error(`Bypass not granted for ${targetUser?.userName ?? userId}: ${msg}`);
@@ -554,6 +588,7 @@ export function DisasterRecoveryAdmin() {
 
   const stats = {
     active:   users.filter(u => u.status === "active").length,
+    awaiting: users.filter(u => u.status === "awaiting").length,
     expired:  users.filter(u => u.status === "expired").length,
     today:    audit.filter(a => a.ts > Date.now() - 24*3600_000 && a.action === "Bypass granted / updated").length,
   };
@@ -662,6 +697,7 @@ export function DisasterRecoveryAdmin() {
                 <option value="all">All Statuses</option>
                 <option value="none">Normal</option>
                 <option value="active">Active Bypass</option>
+                <option value="awaiting">Awaiting ID check</option>
                 <option value="expired">Expired</option>
               </select>
             </div>
@@ -716,12 +752,14 @@ export function DisasterRecoveryAdmin() {
                     <span style={{
                       fontSize:11, fontWeight:700, padding:"3px 8px", borderRadius:6, ...MONO,
                       background: user.status === "active" ? "rgba(246,173,85,0.15)"
+                        : user.status === "awaiting" ? "rgba(110,144,201,0.15)"
                         : user.status === "expired" ? "rgba(252,129,129,0.12)" : "rgba(255,255,255,0.06)",
-                      color: user.status === "active" ? "#F6AD55" : user.status === "expired" ? "#FC8181" : "#8A9AB8",
+                      color: user.status === "active" ? "#F6AD55" : user.status === "awaiting" ? "#9DB6E3" : user.status === "expired" ? "#FC8181" : "#8A9AB8",
                       border: `1px solid ${user.status === "active" ? "rgba(246,173,85,0.35)"
+                        : user.status === "awaiting" ? "rgba(110,144,201,0.35)"
                         : user.status === "expired" ? "rgba(252,129,129,0.3)" : "rgba(255,255,255,0.1)"}`,
                     }}>
-                      {user.status === "active" ? "⚡ BYPASS ACTIVE" : user.status === "expired" ? "EXPIRED" : "NORMAL"}
+                      {user.status === "active" ? "⚡ BYPASS ACTIVE" : user.status === "awaiting" ? awaitingLabel(user.identity, user.activatedAt) : user.status === "expired" ? "EXPIRED" : "NORMAL"}
                     </span>
                   </div>
 
@@ -800,7 +838,7 @@ export function DisasterRecoveryAdmin() {
                           </div>
                           <div>
                             <div style={{ fontSize:11, color:"#8A9AB8", ...MONO, marginBottom:4 }}>EXPIRES</div>
-                            <div style={{ fontSize:13, color:"#F6AD55" }}>{new Date(user.expiresAt!).toLocaleString()}</div>
+                            <div style={{ fontSize:13, color:"#F6AD55" }}>{user.expiresAt ? new Date(user.expiresAt).toLocaleString() : "Starts when the ID check passes"}</div>
                           </div>
                           <div>
                             <div style={{ fontSize:11, color:"#8A9AB8", ...MONO, marginBottom:4 }}>GRANTED BY</div>
@@ -809,6 +847,9 @@ export function DisasterRecoveryAdmin() {
                         </>
                       )}
                     </div>
+                    {user.status === "awaiting" && (
+                      <RecoveryCheckPanel check={user.identity ?? null} grantedAt={user.activatedAt} onChanged={refetch}/>
+                    )}
                     {user.status === "active" && (
                       <div style={{ marginTop:14, display:"flex", alignItems:"center", gap:8, padding:"10px 12px",
                         background:"rgba(246,173,85,0.1)", borderRadius:8, border:"1px solid rgba(246,173,85,0.3)" }}>

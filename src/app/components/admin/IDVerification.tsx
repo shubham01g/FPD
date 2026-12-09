@@ -3,6 +3,7 @@ import { Shield, CheckCircle, XCircle, Clock, Eye, ZoomIn, User, Loader2, AlertC
 import { toast } from "sonner";
 import { adminApi } from "../../services/adminApi";
 import { useAdminFetch, ADMIN_LIVE_POLL_MS } from "../../hooks/useAdminFetch";
+import { IdentityChecks, IdentityChecksIntro } from "./IdentityChecks";
 
 interface VerificationContact {
   id: string;
@@ -61,7 +62,37 @@ const fmtWhen = (iso: string | null) =>
 
 const REJECTION_REASONS = ["ID image is blurry/unreadable", "ID is expired", "Name does not match records", "Suspected fraudulent document", "Other"];
 
+/* Operations → ID Verification: legacy contacts' uploaded photo IDs (manual
+   review, below) and members' Didit ID + face checks (IdentityChecks.tsx). */
 export function IDVerification() {
+  const [view, setView] = useState<"legacy" | "didit">("legacy");
+  return (
+    <div>
+      <div className="flex items-center gap-2 px-6 pt-6 flex-wrap">
+        {([["legacy", "Legacy contact IDs"], ["didit", "Didit checks (members)"]] as const).map(([id, label]) => (
+          <button key={id} onClick={() => setView(id)}
+            style={{ fontSize: 14, fontWeight: 700, padding: "8px 15px", borderRadius: 99, cursor: "pointer",
+              background: view === id ? "rgba(91,110,225,0.2)" : "rgba(255,255,255,0.04)",
+              border: `1px solid ${view === id ? "rgba(91,110,225,0.5)" : "rgba(255,255,255,0.08)"}`,
+              color: view === id ? "#AEB9F5" : "var(--muted-foreground)" }}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {view === "legacy" ? <LegacyContactVerification/> : (
+        <div className="p-6 space-y-5">
+          <div>
+            <h1 style={{ fontFamily: "var(--font-display)", fontSize: 32.5, color: "var(--foreground)" }}>Member Identity Checks</h1>
+            <div style={{ marginTop: 6 }}><IdentityChecksIntro/></div>
+          </div>
+          <IdentityChecks/>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LegacyContactVerification() {
   const [selectedVerif, setSelectedVerif] = useState<VerificationRecord | null>(null);
   const [rejectionReason, setRejectionReason] = useState("");
   const [submitting, setSubmitting] = useState(false);

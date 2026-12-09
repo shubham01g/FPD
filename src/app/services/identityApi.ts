@@ -27,6 +27,7 @@ export interface IdentityLatest {
   status: IdentityRowStatus;
   reviewReason: string | null;
   decidedAt: string | null;
+  createdAt: string;
 }
 
 export interface IdentityStatus {

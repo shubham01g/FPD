@@ -190,7 +190,7 @@ identity.post("/status", async (c) => {
     idOnFile: !!prior,
     pendingGrant: grantAwaitsIdentity(state),
     latest: latest
-      ? { id: latest.id, purpose: latest.purpose, workflow: latest.workflow, status: latest.status, reviewReason: latest.review_reason, decidedAt: latest.decided_at }
+      ? { id: latest.id, purpose: latest.purpose, workflow: latest.workflow, status: latest.status, reviewReason: latest.review_reason, decidedAt: latest.decided_at, createdAt: latest.created_at }
       : null,
   });
 });
