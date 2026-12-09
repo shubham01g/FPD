@@ -17,6 +17,7 @@ import { EMAIL_CONFIGURED, EMAIL_FROM_ADDRESS } from "../lib/email.ts";
 import { hasSecondFactor } from "../lib/twoFactorGate.ts";
 import danger from "./dangerZone.ts";
 import { parsePartnerUrl } from "../lib/vitalClone.ts";
+import { diditConfig, diditFetch, identityEnforced } from "../lib/identity.ts";
 
 const settings = new Hono();
 
@@ -47,6 +48,33 @@ settings.get("/", async (c) => {
 // from which address. Delivery figures live in SendGrid, not here.
 settings.get("/email-status", (c) =>
   c.json({ configured: EMAIL_CONFIGURED, provider: EMAIL_CONFIGURED ? "SendGrid" : null, from: EMAIL_FROM_ADDRESS }));
+
+// GET /admin/settings/didit-status — is the Didit identity-check set-up
+// complete? Asks Didit for the decision of a session that can't exist: a valid
+// key gets 404, a wrong one 401/403. Costs nothing, reads no member's data.
+// Lists missing secrets by name only.
+settings.get("/didit-status", async (c) => {
+  const cfg = diditConfig();
+  const missing = [
+    ["DIDIT_API_KEY", cfg.apiKey], ["DIDIT_WEBHOOK_SECRET", cfg.webhookSecret], ["DIDIT_KYC_WORKFLOW_ID", cfg.kycWorkflowId],
+    ["DIDIT_BIOMETRIC_WORKFLOW_ID", cfg.biometricWorkflowId], ["IDENTITY_HASH_PEPPER", cfg.pepper],
+  ].filter(([, v]) => !v).map(([k]) => k);
+  const enforced = identityEnforced();
+  if (!cfg.apiKey) return c.json({ status: "unconfigured", detail: "DIDIT_API_KEY is not set", missing, enforced, latency: null });
+  const started = Date.now();
+  try {
+    const res = await diditFetch("/session/00000000-0000-0000-0000-000000000000/decision/", { signal: AbortSignal.timeout(5000) });
+    await res.body?.cancel();
+    const latency = Date.now() - started;
+    if (res.status === 401 || res.status === 403) return c.json({ status: "outage", detail: `Key rejected (${res.status}) — check DIDIT_API_KEY`, missing, enforced, latency });
+    if (res.status !== 404 && !res.ok) return c.json({ status: "outage", detail: `Didit answered ${res.status}`, missing, enforced, latency });
+    const mode = enforced ? "Emergency Recovery checks enforced" : "Emergency Recovery checks off (DIDIT_ENFORCE unset)";
+    if (missing.length) return c.json({ status: "degraded", detail: `Key accepted, but not set: ${missing.join(", ")}`, missing, enforced, latency });
+    return c.json({ status: latency > 1500 ? "degraded" : "operational", detail: `Key accepted · ${mode}`, missing, enforced, latency });
+  } catch (err) {
+    return c.json({ status: "outage", detail: `Unreachable: ${err instanceof Error ? err.message : err}`, missing, enforced, latency: null });
+  }
+});
 
 // Everyone requireAdmin lets in: users.is_admin, minus suspended or
 // not-yet-accepted admin_accounts rows. A legacy admin with no row counts too.

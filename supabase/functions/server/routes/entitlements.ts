@@ -11,8 +11,8 @@ import { adminClient } from "../lib/supabaseAdmin.ts";
 import { EMAIL_CONFIGURED, MAILBOX, noticeEmail, sendEmail } from "../lib/email.ts";
 import { defaultOrigin } from "../lib/origins.ts";
 import { markDeleted } from "../lib/auditMeta.ts";
-
-const BYPASS_WINDOW_MS = 48 * 60 * 60 * 1000;
+import { recoveryWindowMinutes } from "../lib/didit.ts";
+import { identityEnforced } from "../lib/identity.ts";
 
 /* ── White Label entitlement ─────────────────────────────────────── */
 
@@ -77,8 +77,10 @@ wlEntitlements.delete("/:userId", async (c) => {
 export const drState = new Hono();
 
 /* Tells the account holder their emergency access changed. Returns whether
-   the email really went out, so the admin screen can say so honestly. */
-async function notifyHolder(userId: string, granted: boolean, expiresAt?: string): Promise<boolean> {
+   the email really went out, so the admin screen can say so honestly.
+   `awaitingIdentity`: the grant waits for the member's Didit check
+   (DIDIT_ENFORCE on), so the email asks them to verify instead. */
+async function notifyHolder(userId: string, granted: boolean, expiresAt?: string, awaitingIdentity = false): Promise<boolean> {
   if (!EMAIL_CONFIGURED) return false;
   const { data: u } = await adminClient().from("users").select("email, full_name").eq("id", userId).maybeSingle();
   if (!u?.email) return false;
@@ -87,13 +89,19 @@ async function notifyHolder(userId: string, granted: boolean, expiresAt?: string
       to: u.email,
       ...noticeEmail({
         name: u.full_name ?? "",
-        heading: granted ? "Emergency vault access opened" : "Emergency vault access closed",
-        paragraphs: granted
+        heading: awaitingIdentity ? "Verify your identity to open Emergency Recovery"
+          : granted ? "Emergency vault access opened" : "Emergency vault access closed",
+        paragraphs: awaitingIdentity
+          ? ["A Final Pass Down administrator approved temporary emergency access to your vault.",
+             "Before it opens, please confirm it's you with a quick identity check (a photo ID and a short selfie, or just a selfie if you've verified before). Open Disaster Protection and choose \"Verify my identity\". The access window starts once the check passes.",
+             "If you did not ask for this, reply to this email straight away."]
+          : granted
           ? [`A Final Pass Down administrator opened a temporary emergency access window on your vault${expiresAt ? `, open until ${new Date(expiresAt).toUTCString()}` : ""}.`,
              "During this window you can download a full copy of your vault from Disaster Protection, even without the add-on.",
              "If you did not ask for this, reply to this email straight away."]
           : ["The temporary emergency access window on your vault has been closed by a Final Pass Down administrator."],
-        button: granted ? { href: `${defaultOrigin()}/dashboard`, label: "Open my vault" } : null,
+        button: awaitingIdentity ? { href: `${defaultOrigin()}/dashboard?page=disaster-recovery`, label: "Verify my identity" }
+          : granted ? { href: `${defaultOrigin()}/dashboard`, label: "Open my vault" } : null,
         replyTo: MAILBOX.support,
         category: "disaster-recovery",
       }),
@@ -106,14 +114,28 @@ async function notifyHolder(userId: string, granted: boolean, expiresAt?: string
 }
 
 // GET /admin/disaster-recovery — every row with an add-on or a bypass, so
-// the admin screen shows real state after a reload.
+// the admin screen shows real state after a reload. Each carries the latest
+// Emergency Recovery identity check (`identity`), and `identityEnforced`
+// says whether new grants wait for one.
 drState.get("/", async (c) => {
-  const { data, error } = await adminClient()
+  const db = adminClient();
+  const { data, error } = await db
     .from("disaster_recovery_state")
     .select("*")
     .or("bypass_granted.eq.true,addon_active.eq.true");
   if (error) return c.json({ error: error.message }, 500);
-  return c.json({ states: data ?? [] });
+  const ids = (data ?? []).map((s) => s.user_id);
+  const latest = new Map<string, unknown>();
+  if (ids.length) {
+    const { data: checks } = await db.from("identity_verifications")
+      .select("id, user_id, workflow, status, review_reason, didit_status, created_at, decided_at, override_at")
+      .eq("purpose", "emergency_recovery").in("user_id", ids).order("created_at", { ascending: false }).limit(1000);
+    for (const ch of checks ?? []) if (!latest.has(ch.user_id)) latest.set(ch.user_id, ch);
+  }
+  return c.json({
+    states: (data ?? []).map((s) => ({ ...s, identity: latest.get(s.user_id) ?? null })),
+    identityEnforced: identityEnforced(),
+  });
 });
 
 // GET /admin/disaster-recovery/:userId
@@ -130,7 +152,9 @@ drState.get("/:userId", async (c) => {
 
 // PUT /admin/disaster-recovery/:userId — set add-on and/or open a bypass
 // window. `bypass_minutes` lets an admin issue something shorter than the 48h
-// default; omitting it uses the full window.
+// default; omitting it uses the full window. With DIDIT_ENFORCE on, the grant
+// is stored with no expiry and waits for the member's identity check; the
+// window then starts at the approval (lib/identity.ts openRecoveryWindow).
 drState.put("/:userId", async (c) => {
   const userId = c.req.param("userId");
   const body = await c.req.json().catch(() => ({}));
@@ -148,15 +172,17 @@ drState.put("/:userId", async (c) => {
     if (!body.reason) {
       return c.json({ error: "'reason' is required when granting a bypass" }, 400);
     }
-    const minutes = Number(body.bypass_minutes);
-    const windowMs = Number.isFinite(minutes) && minutes > 0
-      ? Math.min(minutes * 60_000, BYPASS_WINDOW_MS)
-      : BYPASS_WINDOW_MS;
+    const minutes = recoveryWindowMinutes(body.bypass_minutes);
+    const awaitIdentity = identityEnforced();
 
     patch.bypass_granted = true;
     patch.bypass_granted_at = now.toISOString();
     patch.bypass_granted_by = admin?.id ?? null;
-    patch.bypass_expires_at = new Date(now.getTime() + windowMs).toISOString();
+    patch.bypass_window_minutes = minutes;
+    patch.bypass_identity_required = awaitIdentity;
+    patch.bypass_verification_id = null;
+    patch.bypass_verified_at = null;
+    patch.bypass_expires_at = awaitIdentity ? null : new Date(now.getTime() + minutes * 60_000).toISOString();
     patch.bypass_reason = body.reason;
     if (typeof body.notes === "string") patch.bypass_notes = body.notes.trim().slice(0, 2000) || null;
   }
@@ -167,8 +193,9 @@ drState.put("/:userId", async (c) => {
     .select()
     .single();
   if (error) return c.json({ error: error.message }, 500);
-  const notified = body.grant_bypass ? await notifyHolder(userId, true, data.bypass_expires_at) : false;
-  return c.json({ state: data, notified });
+  const identityRequired = !!body.grant_bypass && data.bypass_identity_required === true;
+  const notified = body.grant_bypass ? await notifyHolder(userId, true, data.bypass_expires_at ?? undefined, identityRequired) : false;
+  return c.json({ state: data, notified, identityRequired });
 });
 
 // DELETE /admin/disaster-recovery/:userId/record — removes the member's
@@ -208,6 +235,7 @@ drState.delete("/:userId", async (c) => {
       bypass_granted: false,
       bypass_expires_at: null,
       bypass_reason: null,
+      bypass_identity_required: false,
       updated_at: new Date().toISOString(),
     })
     .eq("user_id", userId)

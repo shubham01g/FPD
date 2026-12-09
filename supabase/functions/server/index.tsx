@@ -52,6 +52,8 @@ import partnerAccount from "./routes/partnerAccount.ts";
 import vitalCloneHandoff from "./routes/vitalCloneHandoff.ts";
 import legalConsent from "./routes/legalConsent.ts";
 import plaidRoute from "./routes/plaid.ts";
+import identityRoute from "./routes/identity.ts";
+import adminIdentity from "./routes/adminIdentity.ts";
 
 const app = new Hono();
 // Supabase hands the function the full path INCLUDING the function's own name,
@@ -199,6 +201,10 @@ const drGate = (c: Context, next: Next) =>
   (c.req.method === "GET" ? requireModulePermission("users") : requireModulePermission("legacy_management"))(c, next);
 admin.use("/disaster-recovery", drGate);
 admin.use("/disaster-recovery/*", drGate);
+// Didit identity checks (routes/adminIdentity.ts): the ID Verification team and
+// the Legacy Management admins who grant Emergency Recovery both review them.
+admin.use("/identity", requireAnyModulePermission(["verification", "legacy_management"]));
+admin.use("/identity/*", requireAnyModulePermission(["verification", "legacy_management"]));
 
 admin.route("/analytics", analytics);
 admin.route("/users", users);
@@ -227,6 +233,7 @@ admin.route("/concierge", concierge);
 admin.route("/white-glove", whiteGlove);
 admin.route("/wl-entitlements", wlEntitlements);
 admin.route("/disaster-recovery", drState);
+admin.route("/identity", adminIdentity);
 
 api.route("/admin", admin);
 
@@ -254,6 +261,8 @@ account.route("/partner", partnerAccount);
 account.route("/vital-clone", vitalCloneHandoff); // /status, /consent, /handoff
 account.route("/legal", legalConsent); // onboarding clickwrap: /status, /consent
 account.route("/plaid", plaidRoute); // optional bank connections (Plaid): see routes/plaid.ts
+// Didit ID + face checks: /session, /status. No 2FA gate on purpose (routes/identity.ts).
+account.route("/identity", identityRoute);
 account.route("/billing", billing);
 account.route("/contacts", contacts);
 account.route("/affiliate", affiliateJoin);

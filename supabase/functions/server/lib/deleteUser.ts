@@ -8,6 +8,7 @@
 import { adminClient } from "./supabaseAdmin.ts";
 import { stripe, stripeMode } from "./stripe.ts";
 import { removeAllConnections } from "./plaidItems.ts";
+import { eraseIdentityData } from "./identity.ts";
 
 export type DeleteResult =
   | { ok: true; cancelledSubscriptions: number }
@@ -74,6 +75,10 @@ export async function deleteUserCompletely(id: string, actorId: string): Promise
   // End any bank connections at Plaid while their tokens still exist (the
   // rows go with the account). Never blocks the deletion.
   await removeAllConnections(id, "account_deleted");
+
+  // ID and face data held by Didit, while we still know the session ids
+  // (identity_verifications rows go with the account). Never blocks.
+  await eraseIdentityData(id).catch((err) => console.error("identity erase failed:", err));
 
   // Files: user-owned buckets are keyed by user id; legacy-claims by claim id.
   const { data: claims } = await db.from("legacy_claims").select("id").eq("owner_user_id", id);
