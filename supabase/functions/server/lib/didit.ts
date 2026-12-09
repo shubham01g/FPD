@@ -30,6 +30,8 @@ export async function sha256Hex(s: string): Promise<string> {
 /**
  * Didit v3 signs the exact raw body (X-Signature, hex HMAC-SHA256) and sends
  * the send time (X-Timestamp, Unix seconds). Stale or forged deliveries fail.
+ * Without the header, the body's own `timestamp` field is used, as in Didit's
+ * console snippet. It is covered by the signature, so it can't be forged.
  * The caller must pass the body as received, before any JSON parsing.
  */
 export async function verifyDiditSignature(
@@ -40,9 +42,18 @@ export async function verifyDiditSignature(
   nowSeconds = Date.now() / 1000,
 ): Promise<boolean> {
   const sig = (signature ?? "").trim().toLowerCase();
-  const ts = Number(timestamp ?? "");
+  const ts = Number(timestamp ? timestamp : bodyTimestamp(rawBody));
   if (!secret || !sig || !Number.isFinite(ts) || Math.abs(nowSeconds - ts) > TIMESTAMP_SKEW_SECONDS) return false;
   return sameHex(await hmacHex(secret, rawBody), sig);
+}
+
+function bodyTimestamp(rawBody: string): string {
+  try {
+    const t = (JSON.parse(rawBody) as { timestamp?: unknown })?.timestamp;
+    return typeof t === "number" || typeof t === "string" ? String(t) : "";
+  } catch {
+    return "";
+  }
 }
 
 export type DeleteWarning = "only_approved_id" | "session_in_progress";

@@ -44,6 +44,16 @@ Deno.test("webhook: tampered body, wrong secret, stale or missing timestamp are 
   ok(!(await verifyDiditSignature("", BODY, sig, String(now), now)), "no secret configured");
 });
 
+Deno.test("webhook: without X-Timestamp, the signed body's timestamp is used", async () => {
+  const now = 1_765_000_000;
+  const fresh = JSON.stringify({ session_id: "s1", status: "Approved", timestamp: now - 10 });
+  const stale = JSON.stringify({ session_id: "s1", status: "Approved", timestamp: now - 400 });
+  ok(await verifyDiditSignature(SECRET, fresh, await hmacHex(SECRET, fresh), null, now), "fresh body timestamp");
+  ok(!(await verifyDiditSignature(SECRET, stale, await hmacHex(SECRET, stale), null, now)), "stale body timestamp");
+  const forged = fresh.replace(String(now - 10), String(now - 5));
+  ok(!(await verifyDiditSignature(SECRET, forged, await hmacHex(SECRET, fresh), null, now)), "edited timestamp breaks the signature");
+});
+
 Deno.test("names: lenient on nicknames and middle names, strict on strangers", () => {
   ok(namesMatch("Sam Lee", "SAMUEL JAMES LEE"), "shared surname");
   ok(namesMatch("José Álvarez", "JOSE ALVAREZ MARTIN"), "accents");

@@ -2,7 +2,8 @@
 //
 // Rules (DIDIT-PLAYBOOK.md §6.3):
 //   1. The RAW body is verified (X-Signature = hex HMAC-SHA256 of the exact
-//      bytes, X-Timestamp within ±300 s) before anything is parsed. → 401.
+//      bytes, X-Timestamp — or the signed body's `timestamp` — within ±300 s)
+//      before anything is trusted. → 401.
 //   2. Each event is processed once (didit_events primary key).
 //   3. An unknown session (Didit's console test event, another app) gets 200
 //      so Didit stops retrying.
