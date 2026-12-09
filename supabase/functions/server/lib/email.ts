@@ -436,3 +436,25 @@ export function billingAlertEmail(o: { title: string; lines: string[] }): Omit<E
     html: layout(esc(o.title), o.lines.map((l) => `<p style="margin:0 0 10px;line-height:1.5;">${esc(l)}</p>`).join(""), MAILBOX.admin),
   };
 }
+
+/** Privacy Policy §6: a lapsed vault is deleted after its grace period. Sent
+ *  30, 7 and 1 day before (lib/lapsedCleanup.ts). `deleteOn` and `lockedOn`
+ *  are already formatted dates. */
+export function lapseWarningEmail(o: { daysLeft: 30 | 7 | 1; deleteOn: string; lockedOn: string; reactivateUrl: string }): Omit<EmailMessage, "to"> {
+  const when = o.daysLeft === 1 ? "tomorrow" : `in ${o.daysLeft} days`;
+  const lead = `Your ${APP_NAME} plan has ended, and your vault has been locked since ${o.lockedOn}. As our Privacy Policy explains, a vault that isn't renewed is permanently deleted after a grace period.`;
+  const date = `Your vault and everything in it will be permanently deleted on ${o.deleteOn} (${when}). This can't be undone.`;
+  const keep = "Everything is still there. To keep it, choose a plan before then.";
+  return {
+    subject: o.daysLeft === 1
+      ? `Final notice: your ${APP_NAME} vault will be deleted tomorrow`
+      : `Your ${APP_NAME} vault will be deleted on ${o.deleteOn}`,
+    category: "retention_lapse_warning",
+    text: `${lead}\n\n${date}\n\n${keep}\n\nKeep my vault: ${o.reactivateUrl}`,
+    html: layout(o.daysLeft === 1 ? "Final notice: your vault will be deleted tomorrow" : "Your vault is scheduled for deletion", `
+      <p style="margin:0 0 16px;line-height:1.6;">${esc(lead)}</p>
+      <p style="margin:0 0 16px;line-height:1.6;font-weight:600;">${esc(date)}</p>
+      <p style="margin:0 0 20px;line-height:1.6;">${esc(keep)}</p>
+      ${button(o.reactivateUrl, "Keep my vault")}`),
+  };
+}

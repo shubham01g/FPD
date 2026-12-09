@@ -19,11 +19,70 @@ import {
 } from "../lib/complianceLogs.ts";
 import type { ComplianceLog } from "../lib/complianceLogs.ts";
 import { isSuperAdmin, markDeleted } from "../lib/auditMeta.ts";
+import { MAX_DELETIONS_PER_RUN, readRetentionSettings, syncLapses, writeRetentionSettings } from "../lib/lapsedCleanup.ts";
+import { EMAIL_CONFIGURED } from "../lib/email.ts";
 
 // deno-lint-ignore no-explicit-any
 type Obj = Record<string, any>;
 
 const compliance = new Hono();
+
+// GET /admin/compliance/retention/cleanup — the 60-day cleanup (lib/
+// lapsedCleanup.ts): the switch, every account on the clock with its
+// deletion date, and the last deletions. Brings the clock up to date first.
+compliance.get("/retention/cleanup", async (c) => {
+  const db = adminClient();
+  try {
+    await syncLapses();
+    const [settings, lapses, purges, purgeTotal] = await Promise.all([
+      readRetentionSettings(),
+      db.from("account_lapses")
+        .select("user_id, reason, lapsed_at, delete_after, warned_30_at, warned_7_at, warned_1_at, last_error")
+        .order("delete_after", { ascending: true }).limit(500),
+      db.from("account_purges").select("id, reason, lapsed_at, deleted_at").order("deleted_at", { ascending: false }).limit(20),
+      db.from("account_purges").select("id", { count: "exact", head: true }),
+    ]);
+    if (lapses.error) throw new Error(lapses.error.message);
+    if (purges.error) throw new Error(purges.error.message);
+    const ids = (lapses.data ?? []).map((r: Obj) => r.user_id as string);
+    const { data: people, error: pErr } = ids.length
+      ? await db.from("users").select("id, full_name, email, plan").in("id", ids)
+      : { data: [] as Obj[], error: null };
+    if (pErr) throw new Error(pErr.message);
+    const byId = new Map((people ?? []).map((p: Obj) => [p.id as string, p]));
+    return c.json({
+      ...settings,
+      emailConfigured: EMAIL_CONFIGURED,
+      maxDeletionsPerRun: MAX_DELETIONS_PER_RUN,
+      rows: (lapses.data ?? []).map((r: Obj) => ({
+        ...r,
+        member_name: byId.get(r.user_id)?.full_name ?? null,
+        member_email: byId.get(r.user_id)?.email ?? null,
+        plan: byId.get(r.user_id)?.plan ?? null,
+      })),
+      purges: purges.data ?? [],
+      purgeTotal: purgeTotal.count ?? 0,
+    });
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : "Could not load the cleanup list" }, 500);
+  }
+});
+
+// PUT /admin/compliance/retention/cleanup { autoDelete: boolean } — super
+// admins only. Off: the clock still runs, but nothing is emailed or deleted.
+compliance.put("/retention/cleanup", async (c) => {
+  const denied = superOnly(c);
+  if (denied) return denied;
+  const body = await c.req.json().catch(() => null) as { autoDelete?: unknown } | null;
+  if (typeof body?.autoDelete !== "boolean") return c.json({ error: "autoDelete must be true or false" }, 400);
+  const actor = c.get("admin" as never) as { id?: string; email?: string } | undefined;
+  try {
+    const saved = await writeRetentionSettings(body.autoDelete, { id: actor?.id ?? null, email: actor?.email ?? null });
+    return c.json(saved);
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : "Could not save" }, 500);
+  }
+});
 
 // GET /admin/compliance/:log?page=&pageSize=&q=
 //   log: onboarding | vital_clone | plaid | billing | waivers
