@@ -81,7 +81,9 @@ export const SERVICES: ServiceDef[] = [
     description:"The server function's public /health route.",
     probe: async () => {
       await expectOk(await fetch(`${SUPABASE_URL}/functions/v1/${SERVER_FUNCTION}/make-server-b5ad85e0/health`, {
-        headers: { apikey: ANON_KEY ?? "", ...(await authHeader()) },
+        // No apikey header: the function's CORS list allows only Content-Type and
+        // Authorization, so the browser would block the request.
+        headers: await authHeader(),
       }));
     },
   },
