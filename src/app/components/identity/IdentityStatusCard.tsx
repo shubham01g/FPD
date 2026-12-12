@@ -34,7 +34,7 @@ export function IdentityStatusCard() {
       ) : verifiedAt ? (
         <p style={{ margin: 0, fontSize: 15.5, display: "flex", gap: 9, alignItems: "flex-start", color: POS }}>
           <CheckCircle size={18} style={{ flexShrink: 0, marginTop: 3 }}/>
-          <span>Identity verified on {new Date(verifiedAt).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" })}. If you ever need Emergency Recovery, a quick selfie is all it takes.</span>
+          <span>Identity verified on {new Date(verifiedAt).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" })}. {status.enforced ? "If you ever need Emergency Recovery, a quick selfie is all it takes." : "Any later check is just a quick selfie."}</span>
         </p>
       ) : inReview ? (
         <p style={{ margin: 0, fontSize: 15.5, display: "flex", gap: 9, alignItems: "flex-start", color: WARN }}>
@@ -44,7 +44,9 @@ export function IdentityStatusCard() {
       ) : (
         <>
           <p style={{ color: MUTED, margin: 0, fontSize: 15.5, lineHeight: 1.7 }}>
-            Verify your identity once with a photo ID and a short selfie, through our provider Didit. Emergency Recovery always asks for a check before it opens; with your ID already on file, that check is just a quick selfie.
+            Verify your identity once with a photo ID and a short selfie, through our provider Didit. {status.enforced
+              ? "Emergency Recovery always asks for a check before it opens; with your ID already on file, that check is just a quick selfie."
+              : "With your ID on file, any later check is just a quick selfie."}
           </p>
           <div><button className="btn-primary" onClick={() => setOpen(true)}>Verify my identity</button></div>
         </>
