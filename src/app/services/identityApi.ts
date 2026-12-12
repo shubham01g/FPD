@@ -123,7 +123,7 @@ export function clearReturn() {
 /** Plain-language text for a review reason (member-facing). */
 export function reviewReasonText(reason: string | null | undefined): string | null {
   switch (reason) {
-    case "document_not_accepted": return `That document doesn't show the holder's photo, so it can't be used. Please try again with ${ACCEPTED_DOCUMENTS}.`;
+    case "document_not_accepted": return `This type of document isn't accepted. Please use ${ACCEPTED_DOCUMENTS}.`;
     case "differs_from_id_on_file": return "The details didn't match the ID already on your account, so a member of our team will look at it.";
     case "document_used_by_another": return "This document is already linked to another account, so a member of our team will look at it.";
     case "face_results_incomplete": return "The face check didn't fully pass, so a member of our team will look at it.";

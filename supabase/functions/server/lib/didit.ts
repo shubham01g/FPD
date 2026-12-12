@@ -187,7 +187,7 @@ export function summarizeDecision(decision: any): DecisionSummary {
 
 /** Review reasons, worded for admins and for the member's email. */
 export const REVIEW_REASON_TEXT: Record<string, string> = {
-  document_not_accepted: "The document used doesn't show the holder's photo. Please use a passport, driving licence or national ID card.",
+  document_not_accepted: "This type of document isn't accepted. Please use a passport, driving licence or national ID card.",
   face_results_incomplete: "Didit approved the session but not every face result passed.",
   differs_from_id_on_file: "The name or date of birth differs from the ID already on file for this member.",
   document_used_by_another: "The same document was already used by another Final Pass Down account.",
