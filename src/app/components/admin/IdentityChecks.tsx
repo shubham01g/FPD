@@ -26,7 +26,7 @@ const FILTERS = [
 const PURPOSE: Record<string, string> = { settings: "Voluntary (Settings)", emergency_recovery: "Emergency Recovery" };
 const WORKFLOW: Record<string, string> = { kyc: "ID + face", biometric: "Face match", reuse: "ID on file" };
 const REASON: Record<string, string> = {
-  document_not_accepted: "Document without the holder's photo (refused automatically)",
+  document_not_accepted: "Document type not accepted (refused automatically)",
   face_results_incomplete: "Didit approved, but not every face result passed",
   differs_from_id_on_file: "Name or date of birth differs from the ID already on file",
   document_used_by_another: "The same document was used by another account",

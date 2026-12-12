@@ -21,7 +21,7 @@ export interface RecoveryCheck {
 }
 
 const REASON: Record<string, string> = {
-  document_not_accepted: "Document without a photo (refused)",
+  document_not_accepted: "Document type not accepted (refused)",
   face_results_incomplete: "Not every face result passed",
   differs_from_id_on_file: "Name or date of birth differs from the ID on file",
   document_used_by_another: "Document already used by another account",
