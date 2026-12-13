@@ -538,13 +538,14 @@ export function Layout({ currentPage, onNavigate, onBack, onGoAdmin, onSignOut, 
               </button>
             )}
 
-            {/* Guide tour replay */}
-            <button onClick={replayTour} title="Take the tour" aria-label="Take the tour" data-tour="help"
+            {/* Guide tour replay. On phones only on the dashboard, where there is
+                no Back button: elsewhere it squeezed the page title to ~60px. */}
+            {(!isMobile || currentPage === "dashboard") && <button onClick={replayTour} title="Take the tour" aria-label="Take the tour" data-tour="help"
               className="fpd-iconbtn flex items-center justify-center rounded-lg"
               style={{ background: "rgba(91,110,225,0.1)", border: `1px solid ${BORDER}`, color: "#6FAE8B" }}
               onMouseEnter={e => e.currentTarget.style.background = "rgba(91,110,225,0.2)"} onMouseLeave={e => e.currentTarget.style.background = "rgba(91,110,225,0.1)"}>
               <HelpCircle size={16}/>
-            </button>
+            </button>}
 
             {/* Notifications */}
             <div className="relative" ref={notifRef}>

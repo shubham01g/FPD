@@ -286,7 +286,9 @@ export function AccountSettings() {
   const photoRef = useRef<HTMLInputElement>(null);
   const personalRef = useRef<HTMLDivElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
-  const [tab, setTab] = useState<SettingsTab>("profile");
+  // ?tab=security opens straight on two-factor sign-in (the Getting started guide links there).
+  const [tab, setTab] = useState<SettingsTab>(() =>
+    new URLSearchParams(window.location.search).get("tab") === "security" ? "security" : "profile");
   const [pendingEmail, setPendingEmail] = useState<string | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
 

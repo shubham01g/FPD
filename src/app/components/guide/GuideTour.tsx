@@ -21,6 +21,10 @@ const STEPS: TourStep[] = [
   { target: "help", title: "Help is always here", body: "Tap ? to replay this tour anytime.", next: "Finish" },
 ];
 
+/** Steps whose target is rendered. Leaves out a page an admin switched off;
+    off-screen targets stay, shown as a centred card. */
+const availableSteps = () => STEPS.filter(s => !s.target || document.querySelector(`[data-tour="${s.target}"]`));
+
 const CSS = `
 .fpd-tour{position:fixed;inset:0;z-index:90;}
 .fpd-tour-scrim{position:absolute;inset:0;background:rgba(3,5,10,0.72);}
@@ -59,17 +63,21 @@ export function GuideTour({ uid }: { uid?: string }) {
   const nextRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    const start = () => {
-      // Leave out steps whose target is not rendered at all (e.g. a page an
-      // admin switched off). Off-screen targets stay, shown as a centred card.
-      setSteps(STEPS.filter(s => !s.target || document.querySelector(`[data-tour="${s.target}"]`)));
-      setIdx(0);
-    };
+    const start = () => { setSteps(availableSteps()); setIdx(0); };
     window.addEventListener(TOUR_EVENT, start);
     return () => window.removeEventListener(TOUR_EVENT, start);
   }, []);
 
   const finish = useCallback(() => { setTourSeen(uid); setSteps(null); }, [uid]);
+
+  /* Leaving the welcome card looks for the targets again: the Getting started
+     card waits for its data, so it is often not on screen when the tour opens. */
+  const next = useCallback(() => {
+    if (!steps) return;
+    const list = idx === 0 ? availableSteps() : steps;
+    if (idx === 0) setSteps(list);
+    setIdx(Math.min(idx + 1, list.length - 1));
+  }, [steps, idx]);
 
   const place = useCallback(() => {
     const card = cardRef.current;
@@ -111,7 +119,7 @@ export function GuideTour({ uid }: { uid?: string }) {
     if (!steps) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") finish();
-      else if (e.key === "ArrowRight") setIdx(i => Math.min(i + 1, steps.length - 1));
+      else if (e.key === "ArrowRight") next();
       else if (e.key === "ArrowLeft") setIdx(i => Math.max(i - 1, 0));
     };
     window.addEventListener("resize", place);
@@ -122,23 +130,26 @@ export function GuideTour({ uid }: { uid?: string }) {
       window.removeEventListener("scroll", place, true);
       window.removeEventListener("keydown", onKey);
     };
-  }, [steps, place, finish]);
+  }, [steps, place, finish, next]);
 
   if (!steps) return null;
   const step = steps[idx];
   const counted = steps.length - 1;            // the welcome card is not numbered
   const last = idx === steps.length - 1;
+  const offScreen = !!step.target && !findVisible(step.target);
+  // On a phone the sidebar is closed, so say where the page is.
+  const inMenu = offScreen && step.target!.startsWith("nav-");
 
   return (
     <div className="fpd-tour">
       <style>{CSS}</style>
       {step.target ? <div className="fpd-tour-spot" ref={spotRef} /> : <div className="fpd-tour-scrim" />}
       {/* Centred-card fallback for an off-screen target still needs the dim. */}
-      {step.target && !findVisible(step.target) && <div className="fpd-tour-scrim" />}
+      {offScreen && <div className="fpd-tour-scrim" />}
       <div className="fpd-tour-card" ref={cardRef} role="dialog" aria-modal="true" aria-labelledby="fpd-tour-title">
         <span className="fpd-tour-step">{idx === 0 ? "New here?" : `Step ${idx} of ${counted}`}</span>
         <h4 id="fpd-tour-title">{step.title}</h4>
-        <p>{step.body}</p>
+        <p>{step.body}{inMenu && " Find it in the menu at the top left."}</p>
         {idx > 0 && (
           <div className="fpd-tour-dots" aria-hidden="true">
             {steps.slice(1).map((_, i) => <span key={i} className={i === idx - 1 ? "on" : ""} />)}
@@ -148,7 +159,7 @@ export function GuideTour({ uid }: { uid?: string }) {
           <button className="fpd-tour-skip" onClick={finish}>{idx === 0 ? "Not now" : "Skip tour"}</button>
           <span style={{ display: "flex", gap: 6 }}>
             {idx > 1 && <button className="fpd-tour-btn ghost" onClick={() => setIdx(i => i - 1)}>Back</button>}
-            <button ref={nextRef} className="fpd-tour-btn" onClick={() => (last ? finish() : setIdx(i => i + 1))}>
+            <button ref={nextRef} className="fpd-tour-btn" onClick={() => (last ? finish() : next())}>
               {step.next ?? "Next"}
             </button>
           </span>

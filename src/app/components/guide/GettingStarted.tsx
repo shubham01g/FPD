@@ -18,6 +18,8 @@ export interface SetupStep {
   okText: string;
   cta: string;
   page: string;
+  /** Tab to open on that page, when it isn't the first one. */
+  tab?: string;
   done: boolean;
 }
 
@@ -26,7 +28,10 @@ interface Props {
   uid?: string;
   /** Account created after the guide went live (see guideStore.isNewAccount). */
   isNew: boolean;
-  onNavigate: (page: string) => void;
+  /** Same test as the dashboard's readiness line, which waits for the legacy
+      contact to be verified, so the two never disagree on one screen. */
+  sealed: boolean;
+  onNavigate: (page: string, tab?: string) => void;
 }
 
 const CSS = `
@@ -67,7 +72,7 @@ const CSS = `
 @media (prefers-reduced-motion:reduce){.fpd-gs-lock{animation:none}.fpd-gs-bar span,.fpd-gs-row,.fpd-gs-btn{transition:none}}
 `;
 
-export function GettingStarted({ steps, uid, isNew, onNavigate }: Props) {
+export function GettingStarted({ steps, uid, isNew, sealed, onNavigate }: Props) {
   const [hidden, setHidden] = useState(() => isGuideHidden(uid));
   const [closed, setClosed] = useState(() => isGuideClosed(uid));
 
@@ -84,6 +89,22 @@ export function GettingStarted({ steps, uid, isNew, onNavigate }: Props) {
     // Older accounts that already finished everything never see the guide;
     // the "sealed" moment is for people who completed it through the guide.
     if (!isNew) return null;
+    const close = <button className="fpd-gs-btn" onClick={() => { setClosed(true); setGuideClosed(uid); }}>Close guide</button>;
+    if (!sealed) {
+      return (
+        <section className="fpd-gs-mini" data-tour="getting-started">
+          <style>{CSS}</style>
+          <div style={{ flex: 1, minWidth: 200 }}>
+            <h3 className="fpd-gs-title"><Check size={17} />All {total} setup steps are done</h3>
+            <p className="fpd-gs-sub">One thing left: your legacy contact still has to be verified. You can follow their progress under Legacy Contacts.</p>
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button className="fpd-gs-btn primary" onClick={() => onNavigate("contacts-legacy")}>View contact</button>
+            {close}
+          </div>
+        </section>
+      );
+    }
     return (
       <section className="fpd-gs-sealed" data-tour="getting-started">
         <style>{CSS}</style>
@@ -92,7 +113,7 @@ export function GettingStarted({ steps, uid, isNew, onNavigate }: Props) {
           <h3 className="fpd-gs-title" style={{ fontSize: 20 }}>Your legacy is sealed</h3>
           <p className="fpd-gs-sub">All {total} setup steps are done. Your family will find everything they need. Check back once a year to keep it current.</p>
         </div>
-        <button className="fpd-gs-btn" onClick={() => { setClosed(true); setGuideClosed(uid); }}>Close guide</button>
+        {close}
       </section>
     );
   }
@@ -136,7 +157,7 @@ export function GettingStarted({ steps, uid, isNew, onNavigate }: Props) {
                 <div className="fpd-gs-d">{s.done ? s.okText : s.why}</div>
               </div>
               {!s.done && (
-                <button className={`fpd-gs-btn${state === "cur" ? " primary" : ""}`} onClick={() => onNavigate(s.page)}>
+                <button className={`fpd-gs-btn${state === "cur" ? " primary" : ""}`} onClick={() => onNavigate(s.page, s.tab)}>
                   {s.cta}
                 </button>
               )}
