@@ -10,6 +10,9 @@ import { db } from "../services/supabase";
 import { deriveStorageBreakdown } from "../utils/storageBreakdown";
 import { hiddenPages, usePlatform } from "../services/platform";
 import heroFamilyPhoto from "../../imports/dashboard_hero_family.webp";
+import { getLocalTwoFactorSettings } from "../services/twoFactor";
+import { GettingStarted, type SetupStep } from "./guide/GettingStarted";
+import { isNewAccount } from "./guide/guideStore";
 
 interface UserDashboardProps { onNavigate: (page: string) => void; }
 
@@ -199,10 +202,20 @@ export function UserDashboard({ onNavigate }: UserDashboardProps) {
   // will entered on Wills & Trusts never counted.
   const { authUser: me } = useAuth();
   const [recordCounts, setRecordCounts] = useState<Record<string, number>>({});
+  const [recordsLoaded, setRecordsLoaded] = useState(false);
   useEffect(() => {
     if (!me) return;
-    countRecords(me.id, ["wills_trusts", "financial_records", "digital_assets", "password_vault"]).then(setRecordCounts).catch(() => {});
+    countRecords(me.id, ["wills_trusts", "financial_records", "digital_assets", "password_vault"])
+      .then(setRecordCounts).catch(() => {}).finally(() => setRecordsLoaded(true));
   }, [me, docs.length]);
+
+  // Two-factor sign-in, for the Getting started guide. Read straight from the
+  // table (no edge function), same as the sign-in gate does.
+  const [twoFAOn, setTwoFAOn] = useState<boolean | undefined>(undefined);
+  useEffect(() => {
+    if (!me) return;
+    getLocalTwoFactorSettings().then(s => setTwoFAOn(s.enabled)).catch(() => setTwoFAOn(false));
+  }, [me]);
   const has = (t: string) => (recordCounts[t] ?? 0) > 0;
   const essentials = [
     { label: "Will or trust", done: has("wills_trusts") || docs.some(d => d.category === "legal"), page: "wills-trusts" },
@@ -215,6 +228,48 @@ export function UserDashboard({ onNavigate }: UserDashboardProps) {
   const doneCount = essentials.filter(e => e.done).length;
   const readyPct = Math.round((doneCount / essentials.length) * 100);
   const sealed = doneCount === essentials.length;
+
+  /* ── Getting started guide — the six essentials plus profile and 2FA, in
+     the order a new user should do them. A legacy contact counts once added
+     (the readiness figure above still waits for them to verify). ── */
+  const essentialDone = (page: string) => essentials.find(e => e.page === page)?.done ?? false;
+  const setupSteps: SetupStep[] = [
+    { id: "profile", label: "Complete your profile", page: "account-settings", cta: "Edit profile",
+      why: "Add your full name and phone number so your loved ones and our team can identify your vault.",
+      okText: "Done. Your vault is easy to identify.",
+      done: !!user.name.trim() && !!user.phone.trim() },
+    { id: "2fa", label: "Secure your account", page: "account-settings", cta: "Turn on",
+      why: "Turn on two-factor sign-in under Account & Profile → Security, so only you can open your vault.",
+      okText: "Done. Two-factor sign-in is on.",
+      done: twoFAOn === true },
+    { id: "legacy", label: "Add a legacy contact", page: "contacts-legacy", cta: "Add contact",
+      why: "The person who gets access to your vault when the time comes.",
+      okText: legacyVerified > 0 ? "Done. Your legacy contact is verified." : "Added. They'll be verified once they accept your invite.",
+      done: legacyContacts.length > 0 },
+    { id: "guardian", label: "Assign a guardian", page: "contacts-guardian", cta: "Add guardian",
+      why: "Someone you trust to look after your children or pets.",
+      okText: "Done. A guardian is assigned.",
+      done: essentialDone("contacts-guardian") },
+    { id: "will", label: "Add your will or trust", page: "wills-trusts", cta: "Add will",
+      why: "Upload it or note where the original is kept, so your family can find it.",
+      okText: "Done. Your family will know where your will is.",
+      done: essentialDone("wills-trusts") },
+    { id: "finance", label: "Add your financial records", page: "financial-records", cta: "Add records",
+      why: "Bank accounts, investments and policies, all in one place.",
+      okText: "Done. Your accounts are on record.",
+      done: essentialDone("financial-records") },
+    { id: "digital", label: "Save your digital accounts", page: "password-manager", cta: "Add accounts",
+      why: "The logins your family will need to close or keep your online accounts.",
+      okText: "Done. Your digital accounts are saved.",
+      done: essentialDone("password-manager") },
+    { id: "wishes", label: "Record your final wishes", page: "final-wishes", cta: "Write wishes",
+      why: "Funeral, burial and personal wishes, in your own words.",
+      okText: "Done. Your wishes are written down.",
+      done: essentialDone("final-wishes") },
+  ];
+  // Only show the guide once everything it checks has loaded, so steps don't
+  // flash "to do" and then tick themselves a second later.
+  const guideReady = !!user.email && recordsLoaded && twoFAOn !== undefined;
 
   const unread = notifications.filter(n => !n.read).length;
 
@@ -288,6 +343,9 @@ export function UserDashboard({ onNavigate }: UserDashboardProps) {
             </div>
           </div>
         </div>
+
+        {/* ── Getting started guide (new-user setup steps) ── */}
+        {guideReady && <GettingStarted steps={setupSteps} uid={me?.id} isNew={isNewAccount(me?.created_at)} onNavigate={onNavigate} />}
 
         {/* ── Storage threshold alert (only near the limit) ── */}
         {pct >= 80 && (

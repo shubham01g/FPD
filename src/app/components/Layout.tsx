@@ -5,8 +5,12 @@ import {
   Wallet, Car, Camera, Folder, TrendingUp, Copy,
   FolderOpen, Star, Shield, Settings, AlertCircle, MessageCircle,
   Briefcase, Plane, MapPin, Baby, Search, PanelLeftClose, PanelLeft,
-  ShieldCheck, ChevronRight, ArrowLeft, X, Menu, Activity, PawPrint, Gem, Zap, ShieldAlert, Calendar, ReceiptText, Umbrella
+  ShieldCheck, ChevronRight, ArrowLeft, X, Menu, Activity, PawPrint, Gem, Zap, ShieldAlert, Calendar, ReceiptText, Umbrella,
+  HelpCircle
 } from "lucide-react";
+import { GuideTour } from "./guide/GuideTour";
+import { isNewAccount, isTourSeen, startTour } from "./guide/guideStore";
+import { useAuth } from "../context/AuthContext";
 import fpdSquareLogo from "../../imports/FPD_mark_square.png";
 import { FpdLogo } from "./FpdLogo";
 import { VaultClone } from "./VaultClone";
@@ -213,6 +217,26 @@ export function Layout({ currentPage, onNavigate, onBack, onGoAdmin, onSignOut, 
   const menuBtnRef = useRef<HTMLButtonElement>(null);
   const { unreadCount, user, notifications, markAllRead, markNotifRead, loadError, retryLoad } = useDemo();
   const online = useOnline();
+  const { authUser } = useAuth();
+  const uid = authUser?.id;
+
+  /* A new account's first visit to the dashboard: run the guide tour once.
+     Older accounts don't get it automatically (? still replays it). Waits for
+     the account to load (user.email) so the Getting started card is on screen. */
+  const tourQueued = useRef(false);
+  const newAccount = isNewAccount(authUser?.created_at);
+  useEffect(() => {
+    if (tourQueued.current || !uid || !newAccount || !user.email || currentPage !== "dashboard" || isTourSeen(uid)) return;
+    tourQueued.current = true;
+    const t = setTimeout(startTour, 1200);
+    return () => { clearTimeout(t); tourQueued.current = false; };
+  }, [uid, newAccount, user.email, currentPage]);
+
+  /* The ? button replays the tour from the dashboard, where its first stop is. */
+  const replayTour = () => {
+    if (currentPage !== "dashboard") { onNavigate("dashboard"); setTimeout(startTour, 500); }
+    else startTour();
+  };
 
   const isActive = (id: PageId) => currentPage === id;
   /* Navigate + auto-close the drawer on mobile */
@@ -281,6 +305,7 @@ export function Layout({ currentPage, onNavigate, onBack, onGoAdmin, onSignOut, 
     const active = isActive(item.id);
     return (
       <button key={item.id} onClick={() => go(item.id)}
+        data-tour={`nav-${item.id}`}
         title={collapsed ? item.label : undefined}
         className="group w-full flex items-center rounded-xl transition-all"
         style={{
@@ -513,6 +538,14 @@ export function Layout({ currentPage, onNavigate, onBack, onGoAdmin, onSignOut, 
               </button>
             )}
 
+            {/* Guide tour replay */}
+            <button onClick={replayTour} title="Take the tour" aria-label="Take the tour" data-tour="help"
+              className="fpd-iconbtn flex items-center justify-center rounded-lg"
+              style={{ background: "rgba(91,110,225,0.1)", border: `1px solid ${BORDER}`, color: "#6FAE8B" }}
+              onMouseEnter={e => e.currentTarget.style.background = "rgba(91,110,225,0.2)"} onMouseLeave={e => e.currentTarget.style.background = "rgba(91,110,225,0.1)"}>
+              <HelpCircle size={16}/>
+            </button>
+
             {/* Notifications */}
             <div className="relative" ref={notifRef}>
               <button onClick={() => setNotifOpen(o => !o)}
@@ -583,6 +616,7 @@ export function Layout({ currentPage, onNavigate, onBack, onGoAdmin, onSignOut, 
       </div>
 
       {showClone && <VaultClone onClose={() => setShowClone(false)} mode="clone"/>}
+      <GuideTour uid={uid}/>
     </div>
   );
 }
