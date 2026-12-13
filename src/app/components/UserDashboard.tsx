@@ -14,7 +14,7 @@ import { getLocalTwoFactorSettings } from "../services/twoFactor";
 import { GettingStarted, type SetupStep } from "./guide/GettingStarted";
 import { isNewAccount } from "./guide/guideStore";
 
-interface UserDashboardProps { onNavigate: (page: string) => void; }
+interface UserDashboardProps { onNavigate: (page: string, tab?: string) => void; }
 
 /* ── Royal Vault Blue palette (unchanged brand tokens) ── */
 const TEXT     = "#EFF2F9";
@@ -171,7 +171,7 @@ const DASH_CSS = `
 `;
 
 export function UserDashboard({ onNavigate }: UserDashboardProps) {
-  const { user, docs, contacts, wishes, notifications } = useDemo();
+  const { user, docs, contacts, wishes, notifications, loadError } = useDemo();
   const platform = usePlatform();
 
   const firstName = user.name.split(" ")[0];
@@ -238,13 +238,13 @@ export function UserDashboard({ onNavigate }: UserDashboardProps) {
       why: "Add your full name and phone number so your loved ones and our team can identify your vault.",
       okText: "Done. Your vault is easy to identify.",
       done: !!user.name.trim() && !!user.phone.trim() },
-    { id: "2fa", label: "Secure your account", page: "account-settings", cta: "Turn on",
+    { id: "2fa", label: "Secure your account", page: "account-settings", tab: "security", cta: "Turn on",
       why: "Turn on two-factor sign-in under Account & Profile → Security, so only you can open your vault.",
       okText: "Done. Two-factor sign-in is on.",
       done: twoFAOn === true },
     { id: "legacy", label: "Add a legacy contact", page: "contacts-legacy", cta: "Add contact",
       why: "The person who gets access to your vault when the time comes.",
-      okText: legacyVerified > 0 ? "Done. Your legacy contact is verified." : "Added. They'll be verified once they accept your invite.",
+      okText: legacyVerified > 0 ? "Done. Your legacy contact is verified." : "Added. Legacy Contacts shows when they're verified.",
       done: legacyContacts.length > 0 },
     { id: "guardian", label: "Assign a guardian", page: "contacts-guardian", cta: "Add guardian",
       why: "Someone you trust to look after your children or pets.",
@@ -268,8 +268,9 @@ export function UserDashboard({ onNavigate }: UserDashboardProps) {
       done: essentialDone("final-wishes") },
   ];
   // Only show the guide once everything it checks has loaded, so steps don't
-  // flash "to do" and then tick themselves a second later.
-  const guideReady = !!user.email && recordsLoaded && twoFAOn !== undefined;
+  // flash "to do" and then tick themselves a second later. Left out when part
+  // of the account failed to load: finished steps would read as still to do.
+  const guideReady = !!user.email && !loadError && recordsLoaded && twoFAOn !== undefined;
 
   const unread = notifications.filter(n => !n.read).length;
 
@@ -345,7 +346,7 @@ export function UserDashboard({ onNavigate }: UserDashboardProps) {
         </div>
 
         {/* ── Getting started guide (new-user setup steps) ── */}
-        {guideReady && <GettingStarted steps={setupSteps} uid={me?.id} isNew={isNewAccount(me?.created_at)} onNavigate={onNavigate} />}
+        {guideReady && <GettingStarted steps={setupSteps} uid={me?.id} isNew={isNewAccount(me?.created_at)} sealed={sealed} onNavigate={onNavigate} />}
 
         {/* ── Storage threshold alert (only near the limit) ── */}
         {pct >= 80 && (

@@ -311,10 +311,12 @@ function UserRoute() {
      Back button knows whether there is a screen to go back to. */
   const location = useLocation();
   const userPage = (new URLSearchParams(location.search).get("page") as PageId) || "dashboard";
-  const setUserPage = useCallback((p: PageId) => {
+  // `tab` opens a page on one of its tabs (account-settings → "security").
+  const setUserPage = useCallback((p: PageId, tab?: string) => {
     const sp = new URLSearchParams(window.location.search);
     if ((sp.get("page") || "dashboard") === p) return;
     sp.set("page", p);
+    if (tab) sp.set("tab", tab); else sp.delete("tab");
     const depth = (window.history.state?.usr?.fpdDepth as number | undefined) ?? 0;
     navigate({ pathname: "/dashboard", search: `?${sp}` }, { state: { fpdDepth: depth + 1 } });
   }, [navigate]);
@@ -444,7 +446,7 @@ function UserRoute() {
   }
 
   const renderUserPage = () => {
-    const nav = (p: string) => setUserPage(p as PageId);
+    const nav = (p: string, tab?: string) => setUserPage(p as PageId, tab);
     if (hidden.has(userPage)) return <UserDashboard onNavigate={nav}/>;
     switch (userPage) {
       case "dashboard":           return <UserDashboard onNavigate={nav}/>;

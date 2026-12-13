@@ -82,6 +82,12 @@ test("every suggestion chip and popular question gets a real answer", () => {
 
 /* Plain-English questions members and visitors really ask. */
 const CARLOS_CASES: [string, string][] = [
+  ["How do I replay the tour?", "getting started"],
+  ["Where is the getting started guide?", "getting started"],
+  ["how do I hide the guide", "getting started"],
+  ["I'm new here, what do I do first?", "getting started"],
+  ["what does the ? button do", "getting started"],
+  ["How do I get started?", "signup"],
   ["Where do I find my will?", "wills"],
   ["How do I add my lawyer as a guardian?", "guardian contact"],
   ["who gets access when I die", "legacy vault"],
