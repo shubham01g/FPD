@@ -873,7 +873,7 @@ export function AdminSettings({ onNavigate }: { onNavigate?: (page: AdminPageId)
                 {["15","30","60","120","240","Never"].map(v => <option key={v} value={v}>{v === "Never" ? "Never" : `${v} minutes`}</option>)}
               </select>
               <p style={{ color: "#8A9AB8", fontSize: 11, marginTop: 6 }}>
-                Admin sessions expire after this period of inactivity.
+                Admin sessions expire after this period of inactivity. Every other signed-in page (members, concierge, shared access) signs out after 15 minutes.
               </p>
             </div>
             <p style={{ color: "#8A9AB8", fontSize: 11, marginTop: 12, lineHeight: 1.6 }}>

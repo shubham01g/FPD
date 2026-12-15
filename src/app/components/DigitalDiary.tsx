@@ -9,6 +9,7 @@ import {
   CloudRain, Smile, Meh, Search, Eye
 } from "lucide-react";
 import { toast } from "sonner";
+import { useIdleHold } from "./IdleSignOut";
 import heroDiaryPhoto from "../../imports/diary_hero_photo.webp";
 
 /* ── Royal Vault Blue palette (matched to the redesigned dashboard, calendar, AI assistant) ── */
@@ -105,6 +106,7 @@ function DiaryMedia({ value, video }: { value: string; video?: boolean }) {
 
 function AudioRecorder({ onSave }: { onSave: (blob: Blob, duration: string) => void }) {
   const [recording, setRecording] = useState(false);
+  useIdleHold(recording);   // talking into the mic is activity, though nothing is clicked
   const [seconds, setSeconds] = useState(0);
   /* onstop fires from a closure created at start(), where `seconds` is still 0.
      The ref is what the handler must read to report a real duration. */
@@ -173,6 +175,7 @@ function AudioRecorder({ onSave }: { onSave: (blob: Blob, duration: string) => v
    only the surrounding JSX classNames/styles were restyled to the shared premium chrome. */
 function VideoRecorderPanel({ onSave }: { onSave: (duration: string, blob: Blob) => void }) {
   const [recording, setRecording] = useState(false);
+  useIdleHold(recording);   // talking to the camera is activity, though nothing is clicked
   const [preview, setPreview] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const videoRef = useRef<HTMLVideoElement>(null);
