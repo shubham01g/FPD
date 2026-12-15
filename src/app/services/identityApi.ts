@@ -156,6 +156,9 @@ export interface AdminIdentityRow {
   created_at: string;
 }
 
+/** What an admin types to confirm "Clear all" (routes/adminIdentity.ts checks it too). */
+export const CLEAR_ALL_PHRASE = "DELETE ALL";
+
 export const adminIdentity = {
   list: (q: { status?: string; userId?: string } = {}) => {
     const p = new URLSearchParams();
@@ -168,6 +171,9 @@ export const adminIdentity = {
     adminApi.post<{ ok: true; diditSynced: boolean; emailed: boolean }>(`/identity/${encodeURIComponent(id)}/override`, { decision, note }),
   remove: (id: string, note: string, confirm = false) =>
     adminApi.del<{ ok: true; diditErased: boolean }>(`/identity/${encodeURIComponent(id)}?note=${encodeURIComponent(note)}${confirm ? "&confirm=1" : ""}`),
+  /** Super admins: erase every check at Didit and here, up to 150 per call (`remaining` says how many are left). */
+  removeAll: (note: string, typed: string) =>
+    adminApi.del<{ ok: true; deleted: number; diditErased: number; failed: number; remaining: number }>(`/identity/all?note=${encodeURIComponent(note)}&confirm=${encodeURIComponent(typed)}`),
   clear: (userId: string, note: string) =>
     adminApi.post<{ ok: true; clearedChecks: number }>(`/identity/clear/${encodeURIComponent(userId)}`, { note }),
   health: () => adminApi.get<{ status: "operational" | "degraded" | "outage" | "unconfigured"; detail: string; missing: string[]; enforced: boolean; latency: number | null }>("/settings/didit-status"),

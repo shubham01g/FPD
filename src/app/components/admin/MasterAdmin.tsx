@@ -14,6 +14,7 @@ import { ContinuationFeeAdmin } from "./ContinuationFeeAdmin";
 import { ComplianceConsents } from "./ComplianceConsents";
 import { AccountCleanup } from "./AccountCleanup";
 import { useAuditDelete, deletedLabel, type AuditMeta } from "./AuditLogActions";
+import { ClearAllChecksDialog, DeleteCheckDialog } from "./IdentityDeleteDialogs";
 import { fmtWhen, relativeTime } from "../../utils/formatDate";
 import { adminApi, fetchAllAdminPages } from "../../services/adminApi";
 import { useAdminMe } from "../../hooks/useAdminMe";
@@ -24,7 +25,7 @@ import {
   Users, DollarSign, HardDrive, TrendingUp, TrendingDown, Globe, Crown,
   Activity, Search, Filter, Eye, CheckCircle, Clock, Edit, Download,
   AlertTriangle, Bell, BarChart3, UserCheck, Shield, UserPlus, X,
-  ToggleLeft, ToggleRight, Star, Send, Gift, Handshake, ShieldAlert, RefreshCw, Heart, Trash2, FileSignature
+  ToggleLeft, ToggleRight, Star, Send, Gift, Handshake, ShieldAlert, RefreshCw, Heart, Trash2, FileSignature, ShieldX
 } from "lucide-react";
 
 // Ticks its own 1s clock so it can show "updated Ns ago" without re-rendering
@@ -86,6 +87,16 @@ interface AuditLogRow {
   severity: "info" | "warning" | "critical" | null;
   created_at: string;
   metadata?: AuditMeta;
+}
+
+/* The Didit check an audit line is about, if it still makes sense to delete it:
+   a member starting a check (routes/identity.ts writes target_type
+   "identity_verification") or an admin approving / declining one. */
+function diditCheckId(log: AuditLogRow): string | null {
+  if (!log.target_id) return null;
+  if (log.target_type === "identity_verification") return log.target_id;
+  if (log.target_type === "identity" && /\/admin\/identity\/[^/]+\/override$/.test(log.action)) return log.target_id;
+  return null;
 }
 
 const PLAN_COLORS = ["#6E90C9", "#6FAE8B", "#D99A6B", "#F6AD55", "#7E6BD8"];
@@ -1023,7 +1034,10 @@ export function MasterAdmin({ onNavigate }: { onNavigate?: (page: AdminPageId) =
   const PLANS = useAdminPlans();
   const [tab, setTab] = useState<AdminTab>("overview");
   // Shared, cached GET /admin/me: decides which tabs and buttons this role sees.
-  const { me: adminMe, can } = useAdminMe();
+  const { me: adminMe, can, isSuper } = useAdminMe();
+  const canDeleteChecks = can("verification", "delete") || can("legacy_management", "delete");
+  const [deleteCheck, setDeleteCheck] = useState<{ id: string; label: string } | null>(null);
+  const [clearChecksOpen, setClearChecksOpen] = useState(false);
   const [userSearch, setUserSearch] = useState("");
   const [userPlanFilter, setUserPlanFilter] = useState("");
   const [userStatusFilter, setUserStatusFilter] = useState("");
@@ -1894,6 +1908,13 @@ export function MasterAdmin({ onNavigate }: { onNavigate?: (page: AdminPageId) =
                 <button disabled={auditPage <= 1} onClick={() => setAuditPage(p => Math.max(1, p - 1))} className="px-2 py-1 rounded-lg text-xs" style={{background:"rgba(255,255,255,0.06)",color:"#E8EDF5",opacity:auditPage<=1?0.4:1}}>‹ Newer</button>
                 <button disabled={auditPage >= auditPages} onClick={() => setAuditPage(p => Math.min(auditPages, p + 1))} className="px-2 py-1 rounded-lg text-xs" style={{background:"rgba(255,255,255,0.06)",color:"#E8EDF5",opacity:auditPage>=auditPages?0.4:1}}>Older ›</button>
               </>}
+              {isSuper && (
+                <button onClick={() => setClearChecksOpen(true)} title="Erase every member's Didit ID + face check"
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold flex-shrink-0"
+                  style={{background:"rgba(252,129,129,0.08)",color:"#FC8181",border:"1px solid rgba(252,129,129,0.2)",cursor:"pointer"}}>
+                  <ShieldX size={12}/> Clear all Didit checks
+                </button>
+              )}
               {auditActions.clearMenu}
             </div>
           </div>
@@ -1921,6 +1942,14 @@ export function MasterAdmin({ onNavigate }: { onNavigate?: (page: AdminPageId) =
                   <div style={{color:"#C4CCE0",fontSize:14,...MONO,whiteSpace:"nowrap"}}>{fmtWhen(log.created_at)}</div>
                   <div style={{color:"#8A9AB8",fontSize:12.5,...MONO}}>{relativeTime(log.created_at)}</div>
                 </div>
+                {canDeleteChecks && diditCheckId(log) ? (
+                  <button onClick={() => setDeleteCheck({ id: diditCheckId(log)!, label: `${log.action} · ${log.actor_email ?? "system"} · ${fmtWhen(log.created_at)}` })}
+                    title="Delete this Didit check (here and at Didit)" aria-label="Delete this Didit check"
+                    className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold flex-shrink-0"
+                    style={{color:"#FC8181",background:"rgba(252,129,129,0.08)",border:"1px solid rgba(252,129,129,0.2)",cursor:"pointer"}}>
+                    <ShieldX size={12}/> Delete check
+                  </button>
+                ) : null}
                 {auditActions.deleteButton(log)}
               </div>
             );
@@ -2031,6 +2060,8 @@ export function MasterAdmin({ onNavigate }: { onNavigate?: (page: AdminPageId) =
         />
       )}
       {auditActions.confirmDialog}
+      {deleteCheck && <DeleteCheckDialog checkId={deleteCheck.id} label={deleteCheck.label} onClose={() => setDeleteCheck(null)} onDone={refetchAudit}/>}
+      {clearChecksOpen && <ClearAllChecksDialog onClose={() => setClearChecksOpen(false)} onDone={refetchAudit}/>}
     </div>
   );
 }
