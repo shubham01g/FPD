@@ -32,6 +32,7 @@ import { LovedOneMessagePage } from "./components/LovedOneMessagePage";
 import { TwoFactorGate } from "./components/twofa/TwoFactorGate";
 import { UserSignup } from "./components/UserSignup";
 import { signOut } from "./services/auth";
+import { IdleSignOut, useIdleLimit } from "./components/IdleSignOut";
 import { LegalPage } from "./components/legal/LegalPage";
 import { OnboardingConsent, useLegalConsent } from "./components/OnboardingConsent";
 import { LEGAL_DOCS } from "./legal";
@@ -573,17 +574,11 @@ function AdminRoute() {
       : Promise.resolve(null),
     [authed, twoFactorPending],
   );
-  const timeoutMinutes = Number(me?.sessionTimeout);
-  useEffect(() => {
-    if (!authed || !Number.isFinite(timeoutMinutes) || timeoutMinutes <= 0) return;
-    let timer: ReturnType<typeof setTimeout>;
-    const expire = () => { supabase.auth.signOut(); clearAdminAuthed(); navigate("/admin/login"); };
-    const reset = () => { clearTimeout(timer); timer = setTimeout(expire, timeoutMinutes * 60_000); };
-    const events = ["mousemove", "keydown", "click", "scroll", "touchstart"] as const;
-    events.forEach(e => window.addEventListener(e, reset, { passive: true }));
-    reset();
-    return () => { clearTimeout(timer); events.forEach(e => window.removeEventListener(e, reset)); };
-  }, [authed, timeoutMinutes, navigate]);
+  // The idle sign-out itself is IdleSignOut at the app root (15 minutes for
+  // everyone); the admin portal swaps in its own configured limit while open.
+  const setting = me?.sessionTimeout;
+  const adminIdleMinutes = setting === "Never" ? Infinity : Number(setting) > 0 ? Number(setting) : null;
+  useIdleLimit(authed ? adminIdleMinutes : null);
 
   if (!authed) return <Navigate to="/admin/login" replace/>;
   if (authLoading) return null;
@@ -879,6 +874,8 @@ export default function App() {
           <DemoProvider>
             <BrowserRouter>
               <Toaster position="bottom-right" toastOptions={{ style: TOASTER_STYLE }} theme="dark"/>
+              {/* Signs out after 15 minutes without activity, on every signed-in page. */}
+              <IdleSignOut/>
               <AppShell/>
             </BrowserRouter>
           </DemoProvider>
