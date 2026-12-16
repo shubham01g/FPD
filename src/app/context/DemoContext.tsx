@@ -277,7 +277,8 @@ interface DemoCtx {
   /** Re-reads the account's plan and billing status (after a purchase, a
    *  plan change or a cancellation). Plans only change through billing. */
   refreshUser: () => Promise<void>;
-  addDoc: (doc: Omit<Doc,"id"|"uploaded"|"uploadedAt"|"filePath">, file?: File) => Promise<void>;
+  /** Resolves true once the document is stored, false if it was refused. */
+  addDoc: (doc: Omit<Doc,"id"|"uploaded"|"uploadedAt"|"filePath">, file?: File) => Promise<boolean>;
   deleteDoc: (id: string) => Promise<void>;
   /** Files an already-uploaded attachment (a vault-documents path) in the
    *  File Cabinet as well. Used by AttachDocumentField's auto-sync. */
@@ -489,8 +490,8 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
   }, [refreshUser]);
 
   /* Docs */
-  const addDoc = useCallback(async (doc: Omit<Doc,"id"|"uploaded"|"uploadedAt"|"filePath">, file?: File) => {
-    if (!uid) return;
+  const addDoc = useCallback(async (doc: Omit<Doc,"id"|"uploaded"|"uploadedAt"|"filePath">, file?: File): Promise<boolean> => {
+    if (!uid) return false;
     const tid = toast.loading("Uploading document...");
     let uploadedPath: string | null = null;
     try {
@@ -509,12 +510,14 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
       setUser(u => ({ ...u, storageUsed: u.storageUsed + data.file_size_bytes / 1024 ** 3 }));
       notifyBillingChanged();
       toast.success("Document uploaded", { id: tid });
+      return true;
     } catch (err) {
       // The row was refused, so don't leave the stored file behind.
       if (uploadedPath) await db.removeVaultFile(uploadedPath).catch(() => undefined);
       const reason = quotaReasonFromError(err);
       if (reason) { toast.dismiss(tid); showQuotaRefusal(reason); }
       else toast.error("Could not upload document", { id: tid });
+      return false;
     }
   }, [uid]);
 

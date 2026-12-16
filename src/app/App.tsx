@@ -4,7 +4,7 @@ import { Toaster } from "sonner";
 import { supabase } from "./services/supabase";
 import { trackPageView, trackHeartbeat, HEARTBEAT_INTERVAL_MS } from "./services/engagement";
 import { DemoProvider, useDemo } from "./context/DemoContext";
-import { PlanWall, PastDueBanner, StarterPassBanner } from "./components/PlanWall";
+import { LockedPortalBanner, PlanWall, PastDueBanner, StarterPassBanner, type PlanWallReason } from "./components/PlanWall";
 import { starterDaysLeft, starterPassEnded, useStarterPass } from "./utils/planCatalog";
 import { usePaymentReturn } from "./hooks/usePaymentReturn";
 import { captureReferral } from "./utils/referral";
@@ -344,6 +344,8 @@ function UserRoute() {
   // Someone who is also a Legacy/Guardian Contact gets a "Shared with me"
   // link in the sidebar (migration 046). Quietly absent if the call fails.
   const [hasShared, setHasShared] = useState(false);
+  // The plan picker, opened over the locked dashboard (account with no plan).
+  const [plansOpen, setPlansOpen] = useState(false);
   useEffect(() => {
     if (!authUser) return;
     listSharedOwners().then(o => setHasShared(o.length > 0)).catch(() => setHasShared(false));
@@ -441,9 +443,47 @@ function UserRoute() {
     );
   }
   if (walled) {
-    return <PlanWall reason={starterEnded && (user.plan === "none" || user.plan === "starter") ? "starter_ended" : user.plan === "none" ? "choose" : "cancelled"}
-      starterUsed={Boolean(starter.pass)} onSignOut={leave}
-      onOpenShared={hasShared ? () => navigate("/access") : undefined}/>;
+    // Locked dashboard (client, 12-07): the member lands on the real
+    // dashboard and menu so they can see what a plan gives them, but nothing
+    // works yet. Every menu item, header shortcut and click inside the page
+    // opens the plan picker; closing it goes back to looking around. The
+    // database still refuses uploads without a plan — this is the UI side.
+    const reason: PlanWallReason = starterEnded && (user.plan === "none" || user.plan === "starter") ? "starter_ended" : user.plan === "none" ? "choose" : "cancelled";
+    // A link straight to a feature (?page=file-cabinet) also opens the picker.
+    const pickerOpen = plansOpen || userPage !== "dashboard";
+    const openPicker = () => setPlansOpen(true);
+    const closePicker = () => {
+      setPlansOpen(false);
+      if (userPage !== "dashboard") navigate({ pathname: "/dashboard" }, { replace: true });
+    };
+    // Capture phase, so no button, link, field or drop zone in the page acts.
+    const block = (e: React.SyntheticEvent) => { e.preventDefault(); e.stopPropagation(); openPicker(); };
+    return (
+      <div className="size-full" style={{ fontFamily:"var(--font-body)" }}>
+        <Layout
+          currentPage="dashboard"
+          onNavigate={p => { if (p !== "dashboard") openPicker(); }}
+          onBack={goBack}
+          onGoAdmin={isAdmin ? () => navigate("/admin/login") : undefined}
+          onSignOut={leave}
+          onOpenShared={hasShared ? () => navigate("/access") : undefined}
+          onLocked={openPicker}
+        >
+          <LockedPortalBanner reason={reason} onChoose={openPicker}/>
+          <div aria-disabled="true"
+            onClickCapture={block} onSubmitCapture={block} onDropCapture={block}
+            onMouseDownCapture={e => e.preventDefault()} onDragOverCapture={e => e.preventDefault()}
+            onKeyDownCapture={e => { if (e.key === "Enter" || e.key === " ") block(e); }}>
+            <UserDashboard onNavigate={openPicker}/>
+          </div>
+        </Layout>
+        {pickerOpen && (
+          <PlanWall reason={reason} starterUsed={Boolean(starter.pass)} onSignOut={leave}
+            onOpenShared={hasShared ? () => navigate("/access") : undefined} onClose={closePicker}/>
+        )}
+        <DemoBar/>
+      </div>
+    );
   }
 
   const renderUserPage = () => {
