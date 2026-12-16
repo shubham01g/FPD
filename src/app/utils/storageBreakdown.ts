@@ -71,6 +71,18 @@ const CATEGORY_META: Record<string, { label: string; color: string }> = {
 const toGb = (d: SizedDoc) => (d.sizeUnit === "GB" ? d.size : d.size / 1024);
 
 /**
+ * A storage figure for people to read. Sizes are held in GB, but a new
+ * account's first few files are well under 1 GB, and rounding 0.6 MB to
+ * "0 GB" reads as if the upload never counted. Under 1 GB it shows MB.
+ */
+export function formatGb(gb: number): string {
+  if (!(gb > 0)) return "0 GB";
+  if (gb >= 1) return `${+gb.toFixed(2)} GB`;
+  const mb = gb * 1024;
+  return mb < 0.1 ? "< 0.1 MB" : `${+mb.toFixed(1)} MB`;
+}
+
+/**
  * Group the user's documents into sized categories, largest first.
  * Returns [] for an account with no documents — the correct state for a new
  * user, and what the callers render their empty state from.
@@ -100,7 +112,7 @@ export function deriveStorageBreakdown(docs: SizedDoc[], measuredTotalGb?: numbe
       key,
       label: CATEGORY_META[key].label,
       color: CATEGORY_META[key].color,
-      gb: Math.round(gb * 100) / 100,
+      gb,
       files,
     }))
     .sort((a, b) => b.gb - a.gb);
@@ -132,7 +144,7 @@ export function deriveMonthlyUsage(docs: DatedDoc[], months = 6, now = new Date(
     const gb = docs.reduce((sum, d) => (new Date(d.uploadedAt) < nextMonthStart ? sum + toGb(d) : sum), 0);
     out.push({
       month: monthStart.toLocaleDateString("en-US", { month: "short" }),
-      used: Math.round(gb * 100) / 100,
+      used: gb,
     });
   }
   return out;
@@ -147,5 +159,5 @@ export function projectEndOfMonth(docs: DatedDoc[], usedGb: number, now = new Da
   const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
   const addedThisMonth = docs.reduce((sum, d) => (new Date(d.uploadedAt) >= monthStart ? sum + toGb(d) : sum), 0);
   const perDay = addedThisMonth / now.getDate();
-  return Math.round((usedGb + perDay * (daysInMonth - now.getDate())) * 100) / 100;
+  return usedGb + perDay * (daysInMonth - now.getDate());
 }

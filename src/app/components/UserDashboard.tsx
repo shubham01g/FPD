@@ -7,7 +7,7 @@ import { useDemo } from "../context/DemoContext";
 import { useAuth } from "../context/AuthContext";
 import { countRecords } from "../services/vaultExport";
 import { db } from "../services/supabase";
-import { deriveStorageBreakdown } from "../utils/storageBreakdown";
+import { deriveStorageBreakdown, formatGb } from "../utils/storageBreakdown";
 import { hiddenPages, usePlatform } from "../services/platform";
 import heroFamilyPhoto from "../../imports/dashboard_hero_family.webp";
 import { getLocalTwoFactorSettings } from "../services/twoFactor";
@@ -299,7 +299,7 @@ export function UserDashboard({ onNavigate }: UserDashboardProps) {
     // Uploads have no review step, so "pending review" was never true.
     { label: "Legacy Documents", value: String(docsTotal), sub: `in ${docCategories.length} folder${docCategories.length === 1 ? "" : "s"}`, icon: <Archive size={16} />, page: "file-cabinet", tone: "good", dot: POS },
     { label: "Legacy Contacts", value: String(legacyContacts.length), sub: `${legacyVerified} verified`, icon: <Users size={16} />, page: "contacts-legacy", tone: "good", dot: POS },
-    { label: "Storage Used", value: `${used} GB`, sub: `${pct}% of ${total} GB`, icon: <HardDrive size={16} />, page: "storage-usage", tone: "sky", dot: ACCENT2 },
+    { label: "Storage Used", value: formatGb(used), sub: `${pct}% of ${total} GB`, icon: <HardDrive size={16} />, page: "storage-usage", tone: "sky", dot: ACCENT2 },
     { label: "Referral Earnings", value: referralValue, sub: referralSub, icon: <TrendingUp size={16} />, page: "affiliate", tone: "accent", dot: ACCENT },
   ].filter(c => !hidden.has(c.page));
 
@@ -394,7 +394,7 @@ export function UserDashboard({ onNavigate }: UserDashboardProps) {
               <button className="sec-link" onClick={() => onNavigate("storage-usage")}>Manage <ArrowRight size={12} /></button>
             </div>
             <div className="stor-fig">
-              <span className="big">{used} GB</span>
+              <span className="big">{formatGb(used)}</span>
               <span className="of">of {total} GB</span>
               <span className="free">{freeGb.toFixed(1)} GB free</span>
             </div>
@@ -405,7 +405,7 @@ export function UserDashboard({ onNavigate }: UserDashboardProps) {
               <i title={`Free · ${freeGb.toFixed(1)} GB`} style={{ flex: 1, background: "rgba(146,156,188,0.22)" }} />
             </div>
             <div className="uf">
-              <div className="uf-i"><span className="uf-d used" />Used <b>{used} GB</b></div>
+              <div className="uf-i"><span className="uf-d used" />Used <b>{formatGb(used)}</b></div>
               <div className="uf-i"><span className="uf-d free" />Free <b>{freeGb.toFixed(1)} GB</b></div>
             </div>
             {breakdown.length === 0 && (
@@ -419,7 +419,7 @@ export function UserDashboard({ onNavigate }: UserDashboardProps) {
                 <div key={seg.key} className="leg-row">
                   <span className="sw" style={{ background: seg.color }} />
                   <span className="nm">{seg.label}</span>
-                  <span className="gb">{seg.gb.toFixed(1)} GB</span>
+                  <span className="gb">{formatGb(seg.gb)}</span>
                   <span className="pc">{((seg.gb / used) * 100).toFixed(1)}%</span>
                 </div>
               ))}
@@ -435,7 +435,6 @@ export function UserDashboard({ onNavigate }: UserDashboardProps) {
             </div>
             <div className="evlist">
               {docs.slice(0, 4).map(doc => {
-                const ok = doc.status === "verified";
                 const hue = DOC_HUE[doc.category] ?? FAINT;
                 return (
                   <button key={doc.id} className="evrow" style={{ borderColor: `${hue}26` }} onClick={() => onNavigate("file-cabinet")}>
@@ -446,8 +445,12 @@ export function UserDashboard({ onNavigate }: UserDashboardProps) {
                         {doc.category.charAt(0).toUpperCase() + doc.category.slice(1)} · {doc.size} {doc.sizeUnit} · {doc.uploaded}
                       </div>
                     </div>
-                    <span className="evstatus" style={{ background: ok ? "rgba(95,190,145,0.15)" : "rgba(217,165,94,0.15)", color: ok ? POS : WARN }}>
-                      {ok ? "Verified" : "Pending"}
+                    {/* There is no review step for uploads: every document is
+                        saved as "pending" and nothing ever changes that, so a
+                        "Pending" badge read as "not uploaded yet". The file is
+                        stored once it appears here. */}
+                    <span className="evstatus" style={{ background: "rgba(95,190,145,0.15)", color: POS }}>
+                      Uploaded
                     </span>
                   </button>
                 );
