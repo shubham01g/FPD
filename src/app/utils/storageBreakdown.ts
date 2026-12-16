@@ -75,6 +75,18 @@ const toGb = (d: SizedDoc) => (d.sizeUnit === "GB" ? d.size : d.size / 1024);
  * Returns [] for an account with no documents — the correct state for a new
  * user, and what the callers render their empty state from.
  */
+/**
+ * A storage figure for people to read. Sizes are held in GB, but a new
+ * account's first few files are well under 1 GB, and rounding 0.6 MB to
+ * "0 GB" reads as if the upload never counted. Under 1 GB it shows MB.
+ */
+export function formatGb(gb: number): string {
+  if (!(gb > 0)) return "0 GB";
+  if (gb >= 1) return `${+gb.toFixed(2)} GB`;
+  const mb = gb * 1024;
+  return mb < 0.1 ? "< 0.1 MB" : `${+mb.toFixed(1)} MB`;
+}
+
 export function deriveStorageBreakdown(docs: SizedDoc[], measuredTotalGb?: number): StorageCategory[] {
   const totals = new Map<string, { gb: number; files: number }>();
 

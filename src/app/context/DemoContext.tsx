@@ -400,7 +400,7 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
         const used = (docsRes.data ?? []).reduce((sum, d) => sum + d.file_size_bytes, 0) / (1024 ** 3);
         setUser({
           name: userRes.data.full_name, email: userRes.data.email, phone: userRes.data.phone ?? "",
-          plan: userRes.data.plan, storageUsed: Number(used.toFixed(2)), storageLimit: planGb.current[userRes.data.plan] ?? PLAN_STORAGE_GB[userRes.data.plan],
+          plan: userRes.data.plan, storageUsed: used, storageLimit: planGb.current[userRes.data.plan] ?? PLAN_STORAGE_GB[userRes.data.plan],
           avatar: initials(userRes.data.full_name),
           photoUrl: userRes.data.avatar_url ?? "",
           deceasedAt: userRes.data.deceased_at ?? null,
@@ -506,7 +506,7 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
       if (error || !data) throw error;
       setDocs(d => [rowToDoc(data), ...d]);
       // The database measured the stored file; count what it recorded.
-      setUser(u => ({ ...u, storageUsed: Number((u.storageUsed + data.file_size_bytes / 1024 ** 3).toFixed(2)) }));
+      setUser(u => ({ ...u, storageUsed: u.storageUsed + data.file_size_bytes / 1024 ** 3 }));
       notifyBillingChanged();
       toast.success("Document uploaded", { id: tid });
     } catch (err) {
@@ -527,7 +527,7 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
     // unless it is a linked attachment that its record still uses.
     if (doc?.filePath && !doc.linked && !doc.filePath.includes("/manual-")) await db.removeVaultFile(doc.filePath).catch(() => undefined);
     setDocs(d => d.filter(x => x.id !== id));
-    if (doc) setUser(u => ({ ...u, storageUsed: Math.max(0, Number((u.storageUsed - docBytes(doc) / 1024 ** 3).toFixed(2))) }));
+    if (doc) setUser(u => ({ ...u, storageUsed: Math.max(0, u.storageUsed - docBytes(doc) / 1024 ** 3) }));
     notifyBillingChanged();
     toast.success("Document permanently deleted", { id: tid });
   }, [docs]);

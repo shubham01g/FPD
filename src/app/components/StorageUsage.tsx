@@ -3,7 +3,7 @@ import { HardDrive, AlertTriangle, TrendingUp, ArrowUp, Percent, Gauge, CheckCir
 import { toast } from "sonner";
 import { db } from "../services/supabase";
 import { useAuth } from "../context/AuthContext";
-import { deriveStorageBreakdown, deriveMonthlyUsage, projectEndOfMonth } from "../utils/storageBreakdown";
+import { deriveStorageBreakdown, deriveMonthlyUsage, projectEndOfMonth, formatGb } from "../utils/storageBreakdown";
 import { useDemo } from "../context/DemoContext";
 import { usePlatform } from "../services/platform";
 import { billing, notifyBillingChanged, type Interval } from "../services/billing";
@@ -248,7 +248,7 @@ export function StorageUsage({ onNavigate }: { onNavigate?: (page: string) => vo
 
   /* Storage figures: the meter (usage period) when it's there, otherwise the
      sum of the account's documents — the same numbers the Dashboard shows. */
-  const used = usage ? +(usage.current_bytes / GB).toFixed(2) : user.storageUsed;
+  const used = usage ? usage.current_bytes / GB : user.storageUsed;
   const total = usage ? +(usage.included_bytes / GB).toFixed(2) || user.storageLimit : user.storageLimit || 1;
   const percent = Math.min(100, Math.round((used / (total || 1)) * 100));
   const overageSoFar = (usage?.billable_cents ?? 0) / 100;
@@ -310,7 +310,7 @@ export function StorageUsage({ onNavigate }: { onNavigate?: (page: string) => vo
   const bestSaving = Math.max(0, ...plans.filter(p => p.billable && !p.passDays).map(annualSavingPct));
 
   const kpis = [
-    { label: "Storage Used", value: `${used} GB`, sub: `of ${total} GB included`, icon: <HardDrive size={14}/>, dot: getBarColor(percent) },
+    { label: "Storage Used", value: formatGb(used), sub: `of ${total} GB included`, icon: <HardDrive size={14}/>, dot: getBarColor(percent) },
     { label: "Usage %", value: `${percent}%`, sub: `Period ends ${resetsOn}`, icon: <Percent size={14}/>, dot: getBarColor(percent) },
     { label: "Projected", value: `${projectedEOM} GB`, sub: "End-of-month estimate", icon: <TrendingUp size={14}/>, dot: projectedEOM > total ? NEG : POS },
     { label: "Overage this period", value: usd(overageSoFar), sub: overageAllowed ? `${usage?.billable_units ?? 0} GB over × ${usd(overageRate)}/GB` : projectedOverGb > 0 ? "Uploads stop at your limit" : "None", icon: <Gauge size={14}/>, dot: overageSoFar > 0 ? NEG : POS },
@@ -493,7 +493,7 @@ export function StorageUsage({ onNavigate }: { onNavigate?: (page: string) => vo
             {[80, 90, 95].map(threshold => (
               <div key={threshold} className="meter-mark" style={{ left: `${threshold}%` }}><span>{threshold}%</span></div>
             ))}
-            <div className="meter-label">{used} GB / {total} GB</div>
+            <div className="meter-label">{formatGb(used)} / {total} GB</div>
           </div>
           <div className="thresh-row">
             {[
