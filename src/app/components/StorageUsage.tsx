@@ -312,7 +312,7 @@ export function StorageUsage({ onNavigate }: { onNavigate?: (page: string) => vo
   const kpis = [
     { label: "Storage Used", value: formatGb(used), sub: `of ${total} GB included`, icon: <HardDrive size={14}/>, dot: getBarColor(percent) },
     { label: "Usage %", value: `${percent}%`, sub: `Period ends ${resetsOn}`, icon: <Percent size={14}/>, dot: getBarColor(percent) },
-    { label: "Projected", value: `${projectedEOM} GB`, sub: "End-of-month estimate", icon: <TrendingUp size={14}/>, dot: projectedEOM > total ? NEG : POS },
+    { label: "Projected", value: formatGb(projectedEOM), sub: "End-of-month estimate", icon: <TrendingUp size={14}/>, dot: projectedEOM > total ? NEG : POS },
     { label: "Overage this period", value: usd(overageSoFar), sub: overageAllowed ? `${usage?.billable_units ?? 0} GB over × ${usd(overageRate)}/GB` : projectedOverGb > 0 ? "Uploads stop at your limit" : "None", icon: <Gauge size={14}/>, dot: overageSoFar > 0 ? NEG : POS },
   ];
 
@@ -523,7 +523,7 @@ export function StorageUsage({ onNavigate }: { onNavigate?: (page: string) => vo
                     const barColor = d.used >= total * 0.95 ? "#E53E3E" : d.used >= total * 0.9 ? NEG : d.used >= total * 0.8 ? WARN : ACCENT;
                     return (
                       <div key={i} className="chart-col">
-                        <span className="chart-val">{d.used}GB</span>
+                        <span className="chart-val">{formatGb(d.used)}</span>
                         <div className="chart-bar-wrap"><div className="chart-bar" style={{ height: Math.round((d.used / scale) * 120), background: barColor, opacity: i === usageByMonth.length - 1 ? 1 : 0.65 }}/></div>
                         <span className="chart-val">{d.month}</span>
                       </div>
@@ -543,7 +543,7 @@ export function StorageUsage({ onNavigate }: { onNavigate?: (page: string) => vo
                 <div key={cat.category} className="cat-row">
                   <div className="cat-hd">
                     <span style={{ color: TEXT, fontSize: 16 }}>{cat.category}</span>
-                    <span style={{ color: MUTED, fontSize: 15, fontFamily: "var(--font-mono)" }}>{cat.gb} GB</span>
+                    <span style={{ color: MUTED, fontSize: 15, fontFamily: "var(--font-mono)" }}>{formatGb(cat.gb)}</span>
                   </div>
                   <div className="cat-track"><div className="cat-fill" style={{ width: `${(cat.gb / (used || 1)) * 100}%`, background: cat.color }} /></div>
                 </div>
