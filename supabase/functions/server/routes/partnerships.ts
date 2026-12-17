@@ -119,8 +119,8 @@ partnerships.post("/", async (c) => {
       `You're invited to join the Final Pass Down Partner Program on behalf of ${String(organizationName).trim()}.`,
       ...(note?.trim() ? [String(note).trim().slice(0, 2000)] : []),
       waive
-        ? "Your one-time setup fee has been waived. Open the link below, sign in (or create a sign-in) with this email address and confirm your details. Your partner dashboard opens right away, with your referral link inside it."
-        : "Open the link below to see how the program works, sign in (or create a sign-in) with this email address, and pay the one-time setup fee. Your partner dashboard, with your referral link inside it, opens as soon as it's paid.",
+        ? "Your one-time setup fee has been waived. Open the link below and confirm your organization's details. We'll then email your partner dashboard login to this address: a link and a temporary password. You don't need to create an account."
+        : "Open the link below to see how the program works, confirm your organization's details and pay the one-time setup fee. As soon as it's paid we'll email your partner dashboard login to this address: a link and a temporary password. You don't need to create an account.",
     ];
     try {
       await sendEmail({

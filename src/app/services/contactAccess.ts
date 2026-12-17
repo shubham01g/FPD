@@ -11,9 +11,15 @@ import { SERVER_BASE } from "./serverBase";
 
 const FUNCTIONS_BASE = SERVER_BASE ? `${SERVER_BASE}/account/access` : null;
 
-export type InviteProblem = "invalid" | "expired" | "own_account" | "linked_other";
+export type InviteProblem = "invalid" | "expired" | "own_account" | "linked_other" | "declined";
 export type InviteCheck =
-  | { ok: true; kind: "legacy" | "guardian"; contactName: string; ownerName: string; alreadyAccepted: boolean }
+  | {
+      ok: true; kind: "legacy" | "guardian"; contactName: string; ownerName: string; alreadyAccepted: boolean;
+      verified?: boolean; idRequired?: boolean; idDays?: number;
+    }
+  | { ok: false; problem: InviteProblem };
+export type AcceptResult =
+  | { ok: true; idRequired?: boolean; verified?: boolean; identityDueAt?: string | null; idDays?: number }
   | { ok: false; problem: InviteProblem };
 
 export type GrantStatus = "active" | "awaiting_verification" | "awaiting_claim" | "awaiting_activation" | "expired" | "rejected";
@@ -21,6 +27,8 @@ export interface SharedOwner {
   ownerId: string; ownerName: string; kind: "legacy" | "guardian"; status: GrantStatus; expiresAt: string | null;
   /** Legacy only: the owner's continuation fee is paid (it may still await activation). */
   feePaid?: boolean;
+  /** Accepted, ID check still to do: the invitation is cancelled after this date. */
+  identityDueAt?: string | null;
 }
 
 export interface OwnerSections {
@@ -69,7 +77,28 @@ export function checkContactInvite(token: string) {
 }
 
 export function acceptContactInvite(token: string) {
-  return request<{ ok: true } | { ok: false; problem: InviteProblem }>(`/invite/${encodeURIComponent(token)}`, "POST");
+  return request<AcceptResult>(`/invite/${encodeURIComponent(token)}`, "POST");
+}
+
+/* "No, I decline" needs no sign-in (routes/public.ts /contact-invite). */
+const PUBLIC_BASE = SERVER_BASE ? `${SERVER_BASE}/public/contact-invite` : null;
+export interface PublicInvite { ok: boolean; problem: InviteProblem | null; kind?: "legacy" | "guardian"; contactName?: string; ownerName?: string }
+
+export async function getPublicInvite(token: string): Promise<PublicInvite> {
+  if (!PUBLIC_BASE) throw new Error("No Supabase project connected (VITE_SUPABASE_URL is not set)");
+  const res = await fetch(`${PUBLIC_BASE}/${encodeURIComponent(token)}`);
+  const body = await res.json().catch(() => null);
+  if (!body || typeof body !== "object") throw new Error(`Request failed (status ${res.status})`);
+  return body as PublicInvite;
+}
+
+export async function declineContactInvite(token: string): Promise<{ ok: boolean; problem?: InviteProblem | "verified" }> {
+  if (!PUBLIC_BASE) throw new Error("No Supabase project connected (VITE_SUPABASE_URL is not set)");
+  const res = await fetch(`${PUBLIC_BASE}/${encodeURIComponent(token)}/decline`, { method: "POST", headers: { "Content-Type": "application/json" } });
+  const body = await res.json().catch(() => null) as { ok?: boolean; problem?: InviteProblem | "verified"; error?: string } | null;
+  if (body && "problem" in body) return { ok: false, problem: body.problem };
+  if (!res.ok || !body?.ok) throw new Error(body?.error ?? `Request failed (status ${res.status})`);
+  return { ok: true };
 }
 
 /** A legacy contact pays the owner's continuation fee: returns the Stripe Checkout URL. */

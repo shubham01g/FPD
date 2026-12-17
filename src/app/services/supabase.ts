@@ -140,7 +140,9 @@ export interface DBContact {
   id: string; owner_user_id: string; full_name: string; email: string;
   phone?: string; relationship: string;
   contact_type: "legacy"|"guardian"|"emergency"|"pet_emergency";
-  verification_status: "not_sent"|"pending"|"verified"|"rejected";
+  verification_status: "not_sent"|"pending"|"verified"|"rejected"|"declined"|"expired";
+  /* Invitation answer (migration 20261216120001). */
+  accepted_at?: string | null; declined_at?: string | null; identity_due_at?: string | null; expired_at?: string | null;
   access_level?: string; access_trigger?: string; notes?: string;
   allowed_folder_ids: string[]; id_document_url?: string; id_type?: string;
   id_verified_at?: string; invite_sent_at?: string; created_at: string;

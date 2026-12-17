@@ -12,6 +12,7 @@ import { billingStatus } from "../lib/billingConfig.ts";
 import { openDeliveredMessage } from "../lib/messageDelivery.ts";
 import { safeEqual, sha256Hex } from "../lib/contactLink.ts";
 import { EMAIL_CONFIGURED, MAILBOX, claimAlertEmail, noticeEmail, sendEmail } from "../lib/email.ts";
+import { notifyOwnerAnswer, recordInviteEvent } from "../lib/contactInvites.ts";
 
 const pub = new Hono();
 
@@ -25,6 +26,54 @@ pub.get("/white-label", async (c) => {
     .order("created_at", { ascending: false }).limit(1);
   if (error) return c.json({ configs: [] });
   return c.json({ configs: data ?? [] });
+});
+
+// ── Legacy / Guardian invitation: "No, I decline" (client 12-16) ─────
+// Declining needs no sign-in: the contact may not have, or want, an account.
+// The link stops working once answered. Accepting goes through sign-in
+// (/account/access/invite/:token) because it links the role to a login.
+type InviteRow = {
+  id: string; full_name: string; email: string | null; contact_type: "legacy" | "guardian"; owner_user_id: string;
+  contact_user_id: string | null; verification_status: string; invite_token_expires_at: string | null;
+  owner: { full_name: string | null; email: string } | null;
+};
+async function inviteByToken(token: string): Promise<InviteRow | null> {
+  if (!/^[0-9a-f]{64}$/.test(token)) return null;
+  const { data } = await adminClient().from("contacts")
+    .select("id, full_name, email, contact_type, owner_user_id, contact_user_id, verification_status, invite_token_expires_at, owner:owner_user_id(full_name, email)")
+    .eq("invite_token_hash", await sha256Hex(token)).in("contact_type", ["legacy", "guardian"]).maybeSingle();
+  return (data as InviteRow | null) ?? null;
+}
+const inviteExpired = (r: InviteRow) => !!r.invite_token_expires_at && new Date(r.invite_token_expires_at).getTime() <= Date.now();
+
+pub.get("/contact-invite/:token", async (c) => {
+  const r = await inviteByToken(c.req.param("token"));
+  if (!r) return c.json({ ok: false, problem: "invalid" });
+  return c.json({
+    ok: !inviteExpired(r) && r.verification_status !== "declined",
+    problem: inviteExpired(r) ? "expired" : r.verification_status === "declined" ? "declined" : null,
+    kind: r.contact_type, contactName: r.full_name,
+    ownerName: r.owner?.full_name || r.owner?.email || "A Final Pass Down member",
+  });
+});
+
+pub.post("/contact-invite/:token/decline", async (c) => {
+  const r = await inviteByToken(c.req.param("token"));
+  if (!r) return c.json({ ok: false, problem: "invalid" }, 404);
+  if (inviteExpired(r)) return c.json({ ok: false, problem: "expired" }, 410);
+  const db = adminClient();
+  const { data, error } = await db.from("contacts").update({
+    verification_status: "declined", declined_at: new Date().toISOString(), invite_token_hash: null, invite_token_expires_at: null,
+    contact_user_id: null, accepted_at: null, identity_due_at: null,
+  }).eq("id", r.id).neq("verification_status", "verified").select("id");
+  if (error) return c.json({ error: error.message }, 500);
+  if (!data?.length) return c.json({ ok: false, problem: "verified" }, 409);
+  const contact = { id: r.id, full_name: r.full_name, email: r.email, contact_type: r.contact_type, owner_user_id: r.owner_user_id };
+  await recordInviteEvent(db, contact, "declined", {
+    ip: (c.req.header("x-forwarded-for") ?? "").split(",")[0].trim() || null, ua: c.req.header("user-agent") ?? null,
+  });
+  await notifyOwnerAnswer(db, contact, false, false);
+  return c.json({ ok: true });
 });
 
 // ── White Glove authorization waiver (migration 051) ───────────────

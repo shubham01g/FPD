@@ -1,9 +1,9 @@
-import { useState } from "react";
-import { AlertTriangle, Clock, CreditCard, LogOut, RotateCcw, Shield, Users } from "lucide-react";
+import { useEffect, useState } from "react";
+import { AlertTriangle, Check, Clock, CreditCard, Lock, LogOut, RotateCcw, Shield, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { useDemo } from "../context/DemoContext";
 import { billing, type Interval } from "../services/billing";
-import { annualSavingPct, formatPrice, formatStorage, usePlans } from "../utils/planCatalog";
+import { annualSavingPct, formatPrice, formatStorage, PLAN_FEATURES, usePlans } from "../utils/planCatalog";
 import { CheckoutConsentModal, type Purchase } from "./billing/CheckoutConsentModal";
 
 const TEXT   = "#EFF2F9";
@@ -56,19 +56,48 @@ export function StarterPassBanner({ daysLeft, endsAt, onChoose }: { daysLeft: nu
   );
 }
 
-/** Replaces the whole portal when the account has no plan to use: it hasn't
- *  bought one yet ("choose"), or a paid plan ended — cancelled, or the card
- *  kept failing ("cancelled"). There is no free plan (migration 059), so the
- *  vault opens only once Stripe confirms a payment or an admin comps a plan.
- *  Everything stored is kept. Someone who is also a Legacy/Guardian Contact
- *  can still open "Shared with me", which never needs a plan. */
-export function PlanWall({ onSignOut, reason = "choose", starterUsed = false, onOpenShared }: {
+export type PlanWallReason = "choose" | "cancelled" | "starter_ended";
+
+/** Strip across the locked dashboard while the account has no plan: the
+ *  member can look around, but every feature opens the plan picker. */
+export function LockedPortalBanner({ reason, onChoose }: { reason: PlanWallReason; onChoose: () => void }) {
+  const text = reason === "choose"
+    ? "You must choose a plan to get access. Nothing on your dashboard works until you do."
+    : reason === "starter_ended"
+      ? "Your 14-day Starter has ended. Everything you stored is safe. Choose a plan to unlock your vault again."
+      : "Your plan has ended. Everything you stored is safe. Choose a plan to unlock your vault again.";
+  return (
+    <div className="flex items-center justify-between gap-3 flex-wrap px-5 py-3"
+      style={{ background: "rgba(91,110,225,0.14)", borderBottom: "1px solid rgba(91,110,225,0.38)" }}>
+      <div className="flex items-center gap-2" style={{ color: TEXT, fontSize: 15.5 }}>
+        <Lock size={15} color="#8FA0F0" style={{ flexShrink: 0 }}/>
+        <span>{text}</span>
+      </div>
+      <button onClick={onChoose} className="flex items-center gap-1.5 px-4 py-2 rounded-xl"
+        style={{ background: `linear-gradient(180deg,#7E6BD8,${ACCENT})`, color: "#fff", fontSize: 15, fontWeight: 600, border: "none" }}>
+        <CreditCard size={14}/> Choose a plan
+      </button>
+    </div>
+  );
+}
+
+/** The plan picker for an account with no plan to use: it hasn't bought one
+ *  yet ("choose"), or a paid plan ended — cancelled, or the card kept failing
+ *  ("cancelled"). There is no free plan (migration 059), so the vault opens
+ *  only once Stripe confirms a payment or an admin comps a plan. Everything
+ *  stored is kept. Shown over the locked dashboard (onClose set: the member
+ *  can close it and keep looking around); without onClose it fills the page.
+ *  Someone who is also a Legacy/Guardian Contact can still open "Shared with
+ *  me", which never needs a plan. */
+export function PlanWall({ onSignOut, reason = "choose", starterUsed = false, onOpenShared, onClose }: {
   onSignOut: () => void;
   /** starter_ended: the 14-day Starter ($1.99 once) is over. */
-  reason?: "choose" | "cancelled" | "starter_ended";
+  reason?: PlanWallReason;
   /** This account already bought its one Starter: don't offer it again. */
   starterUsed?: boolean;
   onOpenShared?: () => void;
+  /** Set when shown over the locked dashboard: closes the picker. */
+  onClose?: () => void;
 }) {
   const { user } = useDemo();
   const [interval, setBillingInterval] = useState<Interval>("month");
@@ -79,8 +108,24 @@ export function PlanWall({ onSignOut, reason = "choose", starterUsed = false, on
   const choosing = reason === "choose";
   const starterEnded = reason === "starter_ended";
 
+  useEffect(() => {
+    if (!onClose) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !purchase) onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose, purchase]);
+
   return (
-    <div className="size-full overflow-y-auto" style={{ background: "#070A12", fontFamily: "var(--font-body)" }}>
+    <div className={onClose ? "fixed inset-0 z-[70] overflow-y-auto" : "size-full overflow-y-auto"}
+      role={onClose ? "dialog" : undefined} aria-modal={onClose ? true : undefined} aria-label={onClose ? "Choose a plan" : undefined}
+      style={{ background: onClose ? "rgba(7,10,18,0.97)" : "#070A12", fontFamily: "var(--font-body)" }}>
+      {onClose && (
+        <button onClick={onClose} aria-label="Close and keep looking around" title="Close"
+          className="fixed flex items-center justify-center rounded-full"
+          style={{ top: 16, right: 16, width: 40, height: 40, zIndex: 1, color: TEXT, background: "#0F1624", border: "1px solid rgba(255,255,255,0.12)" }}>
+          <X size={18}/>
+        </button>
+      )}
       <div style={{ maxWidth: 1200, margin: "0 auto", padding: "56px 16px" }}>
         <div style={{ textAlign: "center", marginBottom: 28 }}>
           <div className="flex items-center justify-center gap-2" style={{ color: choosing ? ACCENT : NEG, fontSize: 14, fontFamily: "var(--font-mono)", letterSpacing: "0.1em", marginBottom: 12 }}>
@@ -125,7 +170,15 @@ export function PlanWall({ onSignOut, reason = "choose", starterUsed = false, on
                 <div style={{ color: pass ? "#E8B48C" : MUTED, fontSize: 14, marginBottom: 10, minHeight: 20 }}>
                   {pass ? "One time, no renewal" : interval === "year" ? `${formatPrice(+(plan.priceAnnual / 12).toFixed(2))}/mo billed yearly` : ""}
                 </div>
-                <div style={{ color: MUTED, fontSize: 15.5, marginBottom: 18, flex: 1 }}>{formatStorage(plan.storageGb)} storage</div>
+                <div style={{ color: TEXT, fontSize: 15.5, fontWeight: 600, marginBottom: 10 }}>{formatStorage(plan.storageGb)} storage</div>
+                {/* Every card lists what the plan includes (owner, 11-21). */}
+                <ul style={{ listStyle: "none", padding: 0, margin: "0 0 18px", flex: 1, display: "flex", flexDirection: "column", gap: 6 }}>
+                  {(PLAN_FEATURES[plan.id] ?? []).map(f => (
+                    <li key={f} className="flex items-start gap-2" style={{ color: MUTED, fontSize: 14, lineHeight: 1.35 }}>
+                      <Check size={14} color={POS} style={{ flexShrink: 0, marginTop: 2 }}/> {f}
+                    </li>
+                  ))}
+                </ul>
                 <button onClick={() => setPurchase({ kind: "plan", planId: plan.id, planName: plan.name, interval, passDays: pass })}
                   style={{ width: "100%", padding: 11, borderRadius: 16, fontSize: 16, fontWeight: 600, border: "none", cursor: "pointer", color: "#fff", background: `linear-gradient(180deg,#7E6BD8,${ACCENT})` }}>
                   {pass ? `Start ${pass}-day ${plan.name}` : `Choose ${plan.name}`}
@@ -136,6 +189,11 @@ export function PlanWall({ onSignOut, reason = "choose", starterUsed = false, on
         </div>
 
         <div className="flex items-center justify-center gap-6 flex-wrap" style={{ marginTop: 28 }}>
+          {onClose && (
+            <button onClick={onClose} className="inline-flex items-center gap-2" style={{ color: TEXT, fontSize: 15 }}>
+              <X size={14}/> Keep looking around
+            </button>
+          )}
           {onOpenShared && (
             <button onClick={onOpenShared} className="inline-flex items-center gap-2" style={{ color: TEXT, fontSize: 15 }}>
               <Users size={14}/> Open what's shared with me

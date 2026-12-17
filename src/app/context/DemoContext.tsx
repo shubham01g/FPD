@@ -39,7 +39,9 @@ export interface VaultFolder {
 export interface Contact {
   id: string; type: "legacy"|"guardian"|"emergency"|"pet_emergency";
   name: string; relationship: string; email: string; phone: string;
-  verificationStatus: "verified"|"pending"|"not_sent"|"rejected"; accessLevel?: string; notes?: string; avatar: string; photo?: string;
+  verificationStatus: "verified"|"pending"|"not_sent"|"rejected"|"declined"|"expired"; accessLevel?: string;
+  /** Invitation answer: accepted (with the ID-check deadline), declined, or cancelled (expired). */
+  acceptedAt?: string | null; declinedAt?: string | null; identityDueAt?: string | null; expiredAt?: string | null; notes?: string; avatar: string; photo?: string;
   allowedFolderIds?: string[];
   idVerificationStatus?: "pending"|"approved"|"rejected" | null;
   idRejectionReason?: string | null;
@@ -204,6 +206,8 @@ function rowToContact(row: DBContact, latestIdv?: DBIdVerification): Contact {
     allowedFolderIds: row.allowed_folder_ids ?? [],
     idVerificationStatus: latestIdv?.status ?? null,
     idRejectionReason: latestIdv?.rejection_reason ?? null,
+    acceptedAt: row.accepted_at ?? null, declinedAt: row.declined_at ?? null,
+    identityDueAt: row.identity_due_at ?? null, expiredAt: row.expired_at ?? null,
   };
 }
 
@@ -277,7 +281,8 @@ interface DemoCtx {
   /** Re-reads the account's plan and billing status (after a purchase, a
    *  plan change or a cancellation). Plans only change through billing. */
   refreshUser: () => Promise<void>;
-  addDoc: (doc: Omit<Doc,"id"|"uploaded"|"uploadedAt"|"filePath">, file?: File) => Promise<void>;
+  /** Resolves true once the document is stored, false if it was refused. */
+  addDoc: (doc: Omit<Doc,"id"|"uploaded"|"uploadedAt"|"filePath">, file?: File) => Promise<boolean>;
   deleteDoc: (id: string) => Promise<void>;
   /** Files an already-uploaded attachment (a vault-documents path) in the
    *  File Cabinet as well. Used by AttachDocumentField's auto-sync. */
@@ -286,7 +291,7 @@ interface DemoCtx {
   renameFolder: (id: string, name: string) => Promise<void>;
   /** Refuses (resolves false) while any document is still filed in the folder or its sub-folders. */
   deleteFolder: (id: string) => Promise<boolean>;
-  /* One-shot handoff so another page (Folders & Reminders) can open the File
+  /* One-shot handoff so another page can open the File
      Cabinet straight onto a folder. The cabinet consumes and clears it. */
   pendingFolderId: string | null;
   setPendingFolderId: (id: string | null) => void;
@@ -489,8 +494,8 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
   }, [refreshUser]);
 
   /* Docs */
-  const addDoc = useCallback(async (doc: Omit<Doc,"id"|"uploaded"|"uploadedAt"|"filePath">, file?: File) => {
-    if (!uid) return;
+  const addDoc = useCallback(async (doc: Omit<Doc,"id"|"uploaded"|"uploadedAt"|"filePath">, file?: File): Promise<boolean> => {
+    if (!uid) return false;
     const tid = toast.loading("Uploading document...");
     let uploadedPath: string | null = null;
     try {
@@ -509,12 +514,14 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
       setUser(u => ({ ...u, storageUsed: u.storageUsed + data.file_size_bytes / 1024 ** 3 }));
       notifyBillingChanged();
       toast.success("Document uploaded", { id: tid });
+      return true;
     } catch (err) {
       // The row was refused, so don't leave the stored file behind.
       if (uploadedPath) await db.removeVaultFile(uploadedPath).catch(() => undefined);
       const reason = quotaReasonFromError(err);
       if (reason) { toast.dismiss(tid); showQuotaRefusal(reason); }
       else toast.error("Could not upload document", { id: tid });
+      return false;
     }
   }, [uid]);
 
@@ -678,7 +685,7 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
     const tid = toast.loading("Sending verification invite...");
     const { error, verificationStatus } = await db.sendContactInvite(id);
     if (error) { toast.error(`Invite not sent: ${error}`, { id: tid }); return; }
-    setContacts(c => c.map(x => x.id === id ? { ...x, verificationStatus: verificationStatus ?? x.verificationStatus } : x));
+    setContacts(c => c.map(x => x.id === id ? { ...x, verificationStatus: verificationStatus ?? x.verificationStatus, declinedAt: null, expiredAt: null } : x));
     toast.success("Invite email sent", { id: tid });
   }, []);
 

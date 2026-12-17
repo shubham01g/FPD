@@ -3,7 +3,7 @@ import {
   Folder, FolderOpen, FileText, Image, Film, Archive,
   Upload, Plus, ChevronRight, Search, Grid, List,
   Download, Eye, Trash2, X, ArrowLeft, Lock, Star,
-  Shield, Clock, Pencil,
+  Shield, Clock, Pencil, RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useDemo, type Doc, type VaultFolder } from "../context/DemoContext";
@@ -12,6 +12,7 @@ import { checkUpload, showQuotaRefusal } from "../utils/storageQuota";
 import { db } from "../services/supabase";
 import { ScanButton } from "./DocumentScanner";
 import { SecretVaultPanel } from "./SecretVaultPanel";
+import { FilePreviewModal } from "./FilePreviewModal";
 // Attachments from other sections (Warranties, Pets, Trips...) arrive here as
 // ordinary vault_documents rows marked linked (DemoContext.linkStoredDoc).
 import heroCabinetPhoto from "../../imports/filecabinet_hero_photo.webp";
@@ -336,6 +337,12 @@ function docToFolderFile(d: Doc): FolderFile {
   return { id: d.id, name: d.name, type, size: `${d.size} ${d.sizeUnit}`, modified: d.uploaded, filePath: d.filePath, subCategory: d.subCategory, sourceSection: d.linked ? (d.sourceSection ?? "Linked") : undefined };
 }
 
+/* The coarse type recorded for an upload (shown in the detail panel). */
+function uploadType(f: File): string {
+  return f.type.startsWith("image") ? "image" : f.type.startsWith("video") ? "video" : f.type.includes("pdf") ? "pdf"
+    : /\.(docx?|rtf|odt)$/i.test(f.name) ? "doc" : "other";
+}
+
 function relativeTime(date?: Date): string {
   if (!date) return "—";
   const days = Math.floor((Date.now() - date.getTime()) / 86400000);
@@ -446,7 +453,7 @@ const CAB_CSS = `
 .fpd-cab .btn-ghost:hover{border-color:rgba(91,110,225,0.4);color:${TEXT};}
 .fpd-cab .btn-ghost.danger:hover{border-color:rgba(208,107,107,0.45);color:#F0A9A9;}
 
-/* folder dialog — same look as the Folders & Reminders modals */
+/* folder dialog — same look as the Reminders and Occasions modals */
 .fpd-cab .backdrop{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(5,8,14,0.75);backdrop-filter:blur(8px);}
 .fpd-cab .modal{width:100%;max-width:380px;padding:24px;}
 .fpd-cab .modal-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:18px;}
@@ -533,6 +540,12 @@ const CAB_CSS = `
 .fpd-cab .detail .dbtn{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px;border-radius:99px;font-size:15px;font-weight:600;cursor:pointer;border:none;font-family:var(--font-body);}
 .fpd-cab .detail .dbtn.ghost{background:#0F1624;border:1px solid rgba(255,255,255,0.08);color:#6FAE8B;}
 .fpd-cab .detail .dbtn.solid{background:linear-gradient(180deg,#7E6BD8,#5B6EE1);color:#fff;}
+.fpd-cab .detail .dbtns + .dbtns{margin-top:8px;}
+.fpd-cab .detail .dbtn.neutral{color:${SOFT};}
+.fpd-cab .detail .dbtn.danger{color:#F08A8A;border-color:rgba(208,107,107,0.35);}
+.fpd-cab .detail .dbtn:disabled{opacity:.6;cursor:default;}
+.fpd-cab .filecard .cdel{position:absolute;top:7px;left:7px;width:26px;height:26px;border-radius:8px;display:flex;align-items:center;justify-content:center;background:rgba(10,15,26,0.72);border:1px solid rgba(255,255,255,0.1);color:${MUTED};cursor:pointer;transition:color .16s,border-color .16s;}
+.fpd-cab .filecard .cdel:hover{color:${NEG};border-color:rgba(208,107,107,0.45);}
 
 /* empty */
 .fpd-cab .empty{display:flex;flex-direction:column;align-items:center;text-align:center;padding:34px 12px;}
@@ -566,11 +579,15 @@ export function DigitalFileCabinet() {
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [selected, setSelected] = useState<FolderFile | null>(null);
+  const [previewing, setPreviewing] = useState<FolderFile | null>(null);
+  // The file a "Replace" pick will stand in for.
+  const [replacing, setReplacing] = useState<FolderFile | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const replaceRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const drawersRef = useRef<HTMLDivElement>(null);
 
-  // Folders & Reminders hands over a folder to open.
+  // Another page (Calendar, Secret Vault links) hands over a folder to open.
   useEffect(() => {
     if (pendingFolderId === "secret") {
       setSecretOpen(true);
@@ -612,7 +629,7 @@ export function DigitalFileCabinet() {
       subCategory: currentSub ?? undefined,
       size: Number((f.size/1024/1024).toFixed(1)),
       sizeUnit: "MB",
-      type: f.type.startsWith("image") ? "image" : f.type.startsWith("video") ? "video" : f.type.includes("pdf") ? "pdf" : "other",
+      type: uploadType(f),
       // Nobody has reviewed it and the browser doesn't encrypt it (Storage
       // encrypts at rest), so don't record either as if it had happened.
       status: "pending",
@@ -620,18 +637,57 @@ export function DigitalFileCabinet() {
     }, f))).finally(() => setUploading(false));
   }, [addDoc, folders, currentSub]);
 
-  // Preview/Download used to be toast.info/success calls that never touched a
-  // real file. Real uploads carry a vault-documents storage path (filePath);
-  // signing it gets a time-limited URL the browser can open or save.
-  const previewFile = useCallback(async (file: FolderFile) => {
+  // Preview opens the file in a window inside the vault (FilePreviewModal).
+  // It used to open the signed link in a new tab, which downloads anything
+  // the browser can't show itself — every Word document, for one.
+  const previewFile = useCallback((file: FolderFile) => {
     if (!file.filePath) { toast.error(`No stored file for "${file.name}" — nothing to preview.`); return; }
-    try {
-      const url = await db.signVaultDocument(file.filePath);
-      window.open(url, "_blank", "noopener,noreferrer");
-    } catch {
-      toast.error(`Could not open "${file.name}"`);
-    }
+    setPreviewing(file);
   }, []);
+
+  // Delete: one place for the grid card, the list row and the detail panel.
+  // An attachment filed here from another section only loses its cabinet
+  // entry; the record it belongs to keeps the file (DemoContext.deleteDoc).
+  const removeFile = useCallback(async (file: FolderFile) => {
+    if (!docs.some(d => d.id === file.id)) { toast.error(`"${file.name}" can't be deleted here.`); return; }
+    const question = file.sourceSection
+      ? `Remove "${file.name}" from the File Cabinet?\n\nIt stays attached in ${file.sourceSection}.`
+      : `Delete "${file.name}"?\n\nThis permanently removes the file from your vault.`;
+    if (!window.confirm(question)) return;
+    await deleteDoc(file.id);
+    setSelected(s => s?.id === file.id ? null : s);
+    setPreviewing(p => p?.id === file.id ? null : p);
+  }, [docs, deleteDoc]);
+
+  // Replace: upload the new version into the same folder and set, and only
+  // once it is safely stored, delete the old one — a failed upload keeps it.
+  const askReplace = (file: FolderFile) => {
+    if (file.sourceSection || !docs.some(d => d.id === file.id)) {
+      toast.error(file.sourceSection ? `Replace this file in ${file.sourceSection}, where it is attached.` : `"${file.name}" can't be replaced here.`);
+      return;
+    }
+    setReplacing(file);
+    replaceRef.current?.click();
+  };
+  const doReplace = async (picked: File | undefined) => {
+    const old = replacing && docs.find(d => d.id === replacing.id);
+    setReplacing(null);
+    if (!picked || !old) return;
+    const quota = await checkUpload(picked.size);
+    if (quota && !quota.allowed) { showQuotaRefusal(quota.reason); return; }
+    setUploading(true);
+    try {
+      const stored = await addDoc({
+        name: picked.name, category: old.category, folderId: old.folderId, subCategory: old.subCategory,
+        size: Number((picked.size/1024/1024).toFixed(1)), sizeUnit: "MB", type: uploadType(picked),
+        status: "pending", encrypted: false,
+      }, picked);
+      if (!stored) return;
+      // deleteDoc reports its own result ("permanently deleted" or the error).
+      await deleteDoc(old.id);
+      setSelected(null);
+    } finally { setUploading(false); }
+  };
 
   const downloadFile = useCallback(async (file: FolderFile) => {
     if (!file.filePath) { toast.error(`No stored file for "${file.name}" — nothing to download.`); return; }
@@ -786,7 +842,7 @@ export function DigitalFileCabinet() {
               return row && (
                 <>
                   <button className="btn-ghost" onClick={() => setDialog({ mode: "rename", folder: row })} title="Rename folder"><Pencil size={13}/> Rename</button>
-                  <button className="btn-ghost danger" onClick={() => void removeFolder(row)} title="Delete folder"><Trash2 size={13}/></button>
+                  <button className="btn-ghost danger" onClick={() => void removeFolder(row)} title="Delete this folder"><Trash2 size={13}/> Delete</button>
                 </>
               );
             })()}
@@ -971,6 +1027,8 @@ export function DigitalFileCabinet() {
                       : getIcon(file.type, current.color, 30)}
                     {file.locked && <div className="badge" style={{ background:"rgba(208,107,107,0.16)" }}><Lock size={11} color={NEG}/></div>}
                     {file.starred && !file.locked && <Star size={13} fill="#D9A55E" color="#D9A55E" style={{ position:"absolute", top:8, right:8 }}/>}
+                    <button className="cdel" title={`Delete ${file.name}`} aria-label={`Delete ${file.name}`}
+                      onClick={e => { e.stopPropagation(); void removeFile(file); }}><Trash2 size={13}/></button>
                   </div>
                   <div className="fbody">
                     <div className="fname">{file.name}</div>
@@ -1011,11 +1069,7 @@ export function DigitalFileCabinet() {
                   <div className="facts">
                     <button onClick={e=>{e.stopPropagation(); (continuationFeePaid || current.id === "taxes") ? void downloadFile(file) : toast.error(`Pay the ${feeText} Legacy Continuation Fee to download files`);}}><Download size={13}/></button>
                     <button onClick={e=>{e.stopPropagation(); void previewFile(file);}}><Eye size={13}/></button>
-                    <button className="del" onClick={e=>{
-                      e.stopPropagation();
-                      if (docs.some(d => d.id === file.id)) { deleteDoc(file.id); if (selected?.id === file.id) setSelected(null); }
-                      else { toast.success(`Deleted: ${file.name}`); }
-                    }}><Trash2 size={13}/></button>
+                    <button className="del" title={`Delete ${file.name}`} onClick={e=>{ e.stopPropagation(); void removeFile(file); }}><Trash2 size={13}/></button>
                   </div>
                 </div>
               ))}
@@ -1060,11 +1114,28 @@ export function DigitalFileCabinet() {
             <button className="dbtn ghost" onClick={() => (continuationFeePaid || current?.id === "taxes") ? void downloadFile(selected) : toast.error(`Pay the ${feeText} Legacy Continuation Fee to download`)}>
               <Download size={13}/> Download
             </button>
-            <button className="dbtn solid" onClick={() => void previewFile(selected)}>
+            <button className="dbtn solid" onClick={() => previewFile(selected)}>
               <Eye size={13}/> Preview
             </button>
           </div>
+          <div className="dbtns">
+            <button className="dbtn ghost neutral" disabled={uploading} onClick={() => askReplace(selected)}
+              title="Upload a newer version in its place">
+              <RefreshCw size={13}/> Replace
+            </button>
+            <button className="dbtn ghost danger" onClick={() => void removeFile(selected)}>
+              <Trash2 size={13}/> Delete
+            </button>
+          </div>
         </div>
+      )}
+      {/* Replace picks one file; it takes the old file's folder and set. */}
+      <input ref={replaceRef} type="file" className="hidden" accept={current?.acceptedTypes}
+        onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; void doReplace(f); }}/>
+      {previewing?.filePath && (
+        <FilePreviewModal file={{ name: previewing.name, filePath: previewing.filePath, type: previewing.type }}
+          onClose={() => setPreviewing(null)}
+          onDownload={() => (continuationFeePaid || current?.id === "taxes") ? void downloadFile(previewing) : toast.error(`Pay the ${feeText} Legacy Continuation Fee to download`)}/>
       )}
       {secretOpen && <SecretVaultPanel onClose={() => setSecretOpen(false)}/>}
     </div>

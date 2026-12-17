@@ -6,7 +6,7 @@ import {
   FolderOpen, Star, Shield, Settings, AlertCircle, MessageCircle,
   Briefcase, Plane, MapPin, Baby, Search, PanelLeftClose, PanelLeft,
   ShieldCheck, ChevronRight, ArrowLeft, X, Menu, Activity, PawPrint, Gem, Zap, ShieldAlert, Calendar, ReceiptText, Umbrella,
-  HelpCircle
+  HelpCircle, Lock
 } from "lucide-react";
 import { GuideTour } from "./guide/GuideTour";
 import { isNewAccount, isTourSeen, startTour } from "./guide/guideStore";
@@ -28,7 +28,7 @@ export type PageId =
   | "final-wishes" | "wills-trusts" | "medical-info" | "financial-records" | "insurance-policies" | "receipts-expenses"
   | "personal-assets" | "family-memories" | "organize" | "calendar"
   | "family-friends"
-  | "contacts-legacy" | "contacts-guardian" | "contacts-emergency" | "contacts-pet"
+  | "contacts-legacy" | "contacts-guardian"
   | "affiliate" | "digital-diary" | "password-manager" | "subscription-manager"
   | "messages-loved-ones" | "vital-clone"
   | "legacy-continuation" | "white-glove" | "waiver-sign" | "account-settings"
@@ -55,7 +55,7 @@ const navGroups: NavGroup[] = [
     items: [
       { id: "file-cabinet", label: "File Cabinet", icon: <FolderOpen size={16}/>, highlight: true },
       { id: "legacy-vault", label: "Legacy Vault Export", icon: <Archive size={16}/> },
-      { id: "organize", label: "Folders & Reminders", icon: <Folder size={16}/> },
+      { id: "organize", label: "Reminders and Occasions", icon: <Bell size={16}/> },
       { id: "calendar", label: "Calendar", icon: <Calendar size={16}/> },
     ],
   },
@@ -97,8 +97,6 @@ const navGroups: NavGroup[] = [
     label: "People & Contacts",
     items: [
       { id: "family-friends",     label: "Family & Friends",   icon: <Users size={16}/> },
-      { id: "contacts-emergency", label: "Emergency Contacts", icon: <AlertCircle size={16}/> },
-      { id: "contacts-pet",       label: "Pet Emergency Contacts", icon: <PawPrint size={16}/> },
     ],
   },
   {
@@ -144,7 +142,7 @@ const SUCCESS  = "#48BB78";
 const WARN     = "#F6AD55";
 
 const PLAN_LABEL: Record<string, string> = {
-  none: "No plan", foundation: "Foundation", family_archive: "Legacy Archive",
+  none: "No plan", starter: "Starter", foundation: "Foundation", family_archive: "Legacy Archive",
   legacy_pro: "Legacy Pro", legacy_vault: "Legacy Vault",
 };
 
@@ -202,10 +200,13 @@ interface LayoutProps {
   onSignOut?: () => void;
   /** Set when this user is someone's Legacy/Guardian Contact: opens /access. */
   onOpenShared?: () => void;
+  /** Set while the account has no plan: every feature shows a lock and opens
+   *  the plan picker instead (App.tsx). Only the dashboard can be looked at. */
+  onLocked?: () => void;
   children: React.ReactNode;
 }
 
-export function Layout({ currentPage, onNavigate, onBack, onGoAdmin, onSignOut, onOpenShared, children }: LayoutProps) {
+export function Layout({ currentPage, onNavigate, onBack, onGoAdmin, onSignOut, onOpenShared, onLocked, children }: LayoutProps) {
   const [showClone, setShowClone] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [query, setQuery] = useState("");
@@ -321,8 +322,11 @@ export function Layout({ currentPage, onNavigate, onBack, onGoAdmin, onSignOut, 
         onMouseEnter={e => { if (!active) e.currentTarget.style.background = "rgba(91,110,225,0.12)"; }}
         onMouseLeave={e => { if (!active) e.currentTarget.style.background = "transparent"; }}>
         <span style={{ flexShrink: 0, color: "#FFFFFF", display: "flex" }}>{item.icon}</span>
-        {!collapsed && <span style={{ fontSize: 16, fontWeight: active ? 650 : 500, flex: 1, minWidth: 0, textAlign: "left", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{item.label}</span>}
-        {!collapsed && item.badge && (
+        {/* A long name wraps onto a second line rather than being cut off with
+            "…" ("Reminders and Occasions", "Messages to Loved Ones" at 264px). */}
+        {!collapsed && <span style={{ fontSize: 16, fontWeight: active ? 650 : 500, flex: 1, minWidth: 0, textAlign: "left", lineHeight: 1.3, overflowWrap: "break-word" }}>{item.label}</span>}
+        {!collapsed && onLocked && item.id !== "dashboard" && <Lock size={13} aria-label="Needs a plan" style={{ color: MUTED, flexShrink: 0 }}/>}
+        {!collapsed && !onLocked && item.badge && (
           <span style={{
             fontSize: 11, fontWeight: 700, letterSpacing: "0.02em", flexShrink: 0,
             background: active ? "rgba(255,255,255,0.22)" : "rgba(91,110,225,0.25)",
@@ -441,7 +445,7 @@ export function Layout({ currentPage, onNavigate, onBack, onGoAdmin, onSignOut, 
               {!collapsed && <span style={{ fontSize: 15.5, fontWeight: 600 }}>Shared with me</span>}
             </button>
           )}
-          <button onClick={() => setShowClone(true)} title={collapsed ? "Legacy Vault Export" : undefined}
+          <button onClick={() => onLocked ? onLocked() : setShowClone(true)} title={collapsed ? "Legacy Vault Export" : undefined}
             className="w-full flex items-center rounded-xl transition-all"
             style={{
               gap: collapsed ? 0 : 10, justifyContent: collapsed ? "center" : "flex-start",
@@ -521,11 +525,20 @@ export function Layout({ currentPage, onNavigate, onBack, onGoAdmin, onSignOut, 
               {new Date().toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}
             </div>
             {/* Honest status. This pill used to read "Vault Active" in green
-                even with the network down and nothing able to save. */}
+                even with the network down and nothing able to save. Without a
+                plan it says so, and opens the plan picker. */}
+            {onLocked ? (
+              <button onClick={onLocked} className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full"
+                style={{ background: "rgba(91,110,225,0.14)", border: "1px solid rgba(91,110,225,0.38)" }}>
+                <Lock size={12} color="#8FA0F0"/>
+                <span style={{ color: "#C9D2F7", fontSize: 14.5, fontWeight: 600 }}>Not active yet</span>
+              </button>
+            ) : (
             <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full" style={{ background: online ? "rgba(72,187,120,0.1)" : "rgba(246,173,85,0.12)", border: `1px solid ${online ? "rgba(72,187,120,0.25)" : "rgba(246,173,85,0.28)"}` }}>
               <div style={{ width: 5, height: 5, borderRadius: "50%", background: online ? SUCCESS : WARN, boxShadow: `0 0 6px ${online ? SUCCESS : WARN}` }}/>
               <span style={{ color: online ? "#D99A6B" : "#F3D9B8", fontSize: 14.5, fontWeight: 600 }}>{online ? "Vault Active" : "Offline"}</span>
             </div>
+            )}
 
             <InstallApp />
 

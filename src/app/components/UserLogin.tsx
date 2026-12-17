@@ -14,7 +14,10 @@ import { FPD_EMAIL } from "../utils/fpdEmails";
 
 interface UserLoginProps {
   onLogin: () => void;
-  onGoSignup: () => void;
+  /** Left out on the Partner Portal sign-in: a business never signs up there. */
+  onGoSignup?: () => void;
+  /** "partner": the Partner Portal sign-in (/partner/login, client fix list 2026-12-16 item 4). */
+  variant?: "member" | "partner";
   onBackToSite: () => void;
   /** Shown above the form when the screen opens, e.g. for an expired email link. */
   notice?: string;
@@ -30,7 +33,8 @@ interface Challenge {
   destination?: string | null;
 }
 
-export function UserLogin({ onLogin, onGoSignup, onBackToSite, notice }: UserLoginProps) {
+export function UserLogin({ onLogin, onGoSignup, onBackToSite, notice, variant = "member" }: UserLoginProps) {
+  const partner = variant === "partner";
   const { refreshTwoFactor } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -161,13 +165,15 @@ export function UserLogin({ onLogin, onGoSignup, onBackToSite, notice }: UserLog
         <div className="relative">
           <div className="mb-16">
             <FpdLogo width={240} glow style={{ marginBottom:14 }}/>
-            <div style={{ color:"#34456A", fontSize:11, letterSpacing:"0.15em", ...MONO }}>YOUR DIGITAL LEGACY VAULT</div>
+            <div style={{ color:"#34456A", fontSize:11, letterSpacing:"0.15em", ...MONO }}>{partner ? "PARTNER PORTAL" : "YOUR DIGITAL LEGACY VAULT"}</div>
           </div>
           <h1 style={{ fontFamily:"var(--font-display)", fontSize:"clamp(2.5rem,5vw,3.8rem)", color:"#E8EDF5", lineHeight:1.15, marginBottom:20 }}>
-            Welcome<br /><span style={{ color:"#6FAE8B" }}>Back</span>
+            {partner ? <>Partner<br /><span style={{ color:"#6FAE8B" }}>Portal</span></> : <>Welcome<br /><span style={{ color:"#6FAE8B" }}>Back</span></>}
           </h1>
           <p style={{ color:"#6B7FA8", fontSize:19, lineHeight:1.8, maxWidth:380 }}>
-            Sign in to access your documents, contacts, and everything you've entrusted to Final Pass Down.
+            {partner
+              ? "Sign in to your partner dashboard: your referral link, referred accounts, earnings, payouts and company profile."
+              : "Sign in to access your documents, contacts, and everything you've entrusted to Final Pass Down."}
           </p>
         </div>
       </div>
@@ -223,8 +229,10 @@ export function UserLogin({ onLogin, onGoSignup, onBackToSite, notice }: UserLog
           </div>
 
           <div className="mb-8">
-            <h2 style={{ fontFamily:"var(--font-display)", fontSize:35.5, color:"#E8EDF5", marginBottom:8 }}>Sign In</h2>
-            <p style={{ color:"#6B7FA8", fontSize:17.5 }}>Access your Final Pass Down account.</p>
+            <h2 style={{ fontFamily:"var(--font-display)", fontSize:35.5, color:"#E8EDF5", marginBottom:8 }}>{partner ? "Partner Sign In" : "Sign In"}</h2>
+            <p style={{ color:"#6B7FA8", fontSize:17.5 }}>
+              {partner ? "Use the email and password from your partner welcome email. First time? Use the temporary password; you'll choose your own next." : "Access your Final Pass Down account."}
+            </p>
           </div>
 
           {error && (
@@ -264,9 +272,16 @@ export function UserLogin({ onLogin, onGoSignup, onBackToSite, notice }: UserLog
             </button>
           </form>
 
-          <button onClick={onGoSignup} className="w-full mt-5 text-center text-sm" style={{ color:"#6FAE8B" }}>
-            Don't have an account? <span style={{ textDecoration:"underline" }}>Create one</span>
-          </button>
+          {onGoSignup && (
+            <button onClick={onGoSignup} className="w-full mt-5 text-center text-sm" style={{ color:"#6FAE8B" }}>
+              Don't have an account? <span style={{ textDecoration:"underline" }}>Create one</span>
+            </button>
+          )}
+          {partner && (
+            <p className="mt-5 text-center" style={{ color:"#6B7FA8", fontSize:14.5 }}>
+              No login yet? It's emailed once your partner account is activated. Questions: {FPD_EMAIL.partnerships}
+            </p>
+          )}
 
           <button onClick={onBackToSite} className="mt-8 w-full text-center text-sm" style={{ color:"#4A5A7A" }}>
             ← Back to finalpassdown.com

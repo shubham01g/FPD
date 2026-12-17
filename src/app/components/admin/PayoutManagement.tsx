@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { DollarSign, CheckCircle, Clock, Download, Search, TrendingUp, Users, Handshake, Loader2, AlertCircle } from "lucide-react";
+import { DollarSign, CheckCircle, Clock, Download, Search, TrendingUp, Users, Handshake, Loader2, AlertCircle, Landmark, Send } from "lucide-react";
 import { toast } from "sonner";
 import { UserAvatar } from "./UserAvatar";
 import { adminApi } from "../../services/adminApi";
@@ -20,6 +20,18 @@ interface PayoutRow {
   processed_at: string | null;
   created_at: string;
   users: { email: string; full_name: string } | null;
+  stripe_transfer_id?: string | null;
+  /** The recipient's Stripe Connect bank (routes/payouts.ts), null when not connected. */
+  payout_account?: { payoutsEnabled: boolean; detailsSubmitted: boolean; bankName: string | null; bankLast4: string | null } | null;
+}
+
+/* What the Method column says: the recipient's connected bank when there is one. */
+function methodLabel(p: PayoutRow): { text: string; color: string } {
+  if (p.payment_method === "stripe_connect") return { text: "Stripe (ACH)", color: "var(--foreground)" };
+  const a = p.payout_account;
+  if (a?.payoutsEnabled) return { text: `Stripe · ${a.bankName ?? "Bank"}${a.bankLast4 ? ` ••${a.bankLast4}` : ""}`, color: "#8FD0AA" };
+  if (a) return { text: "Stripe setup unfinished", color: "#F6AD55" };
+  return { text: "No bank connected", color: "var(--muted-foreground)" };
 }
 
 // payout_type is DB-constrained to 'affiliate' | 'partnership' — there is no
@@ -75,6 +87,24 @@ export function PayoutManagement() {
       refetch();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not update the payout");
+    }
+  }
+
+  /* Client fix list 2026-12-16, item 16: pays the commission straight to the
+     recipient's bank (Stripe transfer to their Connect account, then ACH). */
+  const [sending, setSending] = useState<string | null>(null);
+  async function sendViaStripe(p: PayoutRow) {
+    const who = p.users?.full_name || p.users?.email || "this recipient";
+    if (!window.confirm(`Send $${Number(p.amount).toFixed(2)} to ${who}'s bank through Stripe now? It comes out of the Final Pass Down Stripe balance and can't be undone here.`)) return;
+    setSending(p.id);
+    try {
+      await adminApi.post(`/payouts/${p.id}/send-stripe`);
+      toast.success(`Sent $${Number(p.amount).toFixed(2)} to ${who}. Stripe pays it out to their bank.`);
+      refetch();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Stripe transfer failed");
+    } finally {
+      setSending(null);
     }
   }
 
@@ -146,7 +176,7 @@ export function PayoutManagement() {
             <span style={{ color: "var(--gold)", fontSize: 15, fontFamily: "var(--font-mono)", letterSpacing: "0.1em" }}>ADMIN · PAYOUTS</span>
           </div>
           <h1 style={{ fontFamily: "var(--font-display)", fontSize: 32.5, color: "var(--foreground)" }}>Payout Management</h1>
-          <p style={{ color: "var(--muted-foreground)", fontSize: 17.5, marginTop: 4 }}>Affiliate and partner commissions are earned automatically from referred accounts' Stripe payments. Create payouts to turn unpaid balances into payouts, send the money outside FPD, then mark them paid.</p>
+          <p style={{ color: "var(--muted-foreground)", fontSize: 17.5, marginTop: 4 }}>Affiliate and partner commissions are earned automatically from referred accounts' Stripe payments. Create payouts to turn unpaid balances into payouts. If the recipient connected a bank through Stripe, use <strong>Send via Stripe</strong> (ACH to their bank). Otherwise send the money outside FPD, then mark it paid.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
         {(["affiliate", "partnership"] as const).map(t => (
@@ -308,13 +338,22 @@ export function PayoutManagement() {
                 <span style={{ color: typeConfig[payout.payout_type].color, fontSize: 15 }}>{typeConfig[payout.payout_type].label}</span>
               </div>
               <div style={{ color: "var(--muted-foreground)", fontSize: 16 }}>{payout.billing_period}</div>
-              <div style={{ color: "var(--foreground)", fontFamily: "var(--font-mono)", fontSize: 16 }}>{payout.payment_method}</div>
+              <div className="flex items-center gap-1.5" style={{ color: methodLabel(payout).color, fontFamily: "var(--font-mono)", fontSize: 14.5 }} title={payout.stripe_transfer_id ? `Stripe transfer ${payout.stripe_transfer_id}` : undefined}>
+                <Landmark size={13}/>{methodLabel(payout).text}
+              </div>
               <div style={{ color: "var(--gold)", fontFamily: "var(--font-display)", fontSize: 19, fontWeight: 600 }}>${Number(payout.amount).toFixed(2)}</div>
               <div className="flex items-center gap-2">
                 <div className="flex items-center gap-1.5 px-2 py-1 rounded-xl" style={{ background: statusCfg.bg, color: statusCfg.color, width: "fit-content" }}>
                   {statusCfg.icon}
                   <span style={{ fontSize: 14, fontFamily: "var(--font-mono)", fontWeight: 600 }}>{statusCfg.label}</span>
                 </div>
+                {(payout.status === "pending" || payout.status === "processing") && payout.payout_account?.payoutsEnabled && (
+                  <button onClick={() => void sendViaStripe(payout)} disabled={sending !== null}
+                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg disabled:opacity-50"
+                    style={{ background: "rgba(111,174,139,0.16)", color: "#8FD0AA", fontSize: 13, fontWeight: 600, whiteSpace: "nowrap" }}>
+                    {sending === payout.id ? <Loader2 size={12} className="animate-spin"/> : <Send size={12}/>} Send via Stripe
+                  </button>
+                )}
                 {(payout.status === "pending" || payout.status === "processing") && (
                   <select value="" onChange={e => { if (e.target.value) void setStatus(payout.id, e.target.value as "processing" | "failed" | "cancelled"); }}
                     aria-label="Change payout status"

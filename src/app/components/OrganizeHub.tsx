@@ -1,8 +1,7 @@
 import React, { useState } from "react";
-import { Folder, Bell, Calendar, Plus, Trash2, CheckCircle, X, Cake, Heart, PartyPopper, Scale, Landmark, HeartPulse, Car, PawPrint, Clock, ArrowRight, Edit2 } from "lucide-react";
+import { Bell, Calendar, Plus, Trash2, CheckCircle, X, Cake, Heart, PartyPopper, Scale, Landmark, HeartPulse, Car, PawPrint, ArrowRight, Edit2, FolderOpen } from "lucide-react";
 import { useDemo, type Reminder, type Occasion } from "../context/DemoContext";
 import { toast } from "sonner";
-import heroFoldersPhoto from "../../imports/folders_hero_photo.webp";
 import heroReminderPhoto from "../../imports/reminder_hero_photo.webp";
 
 /* ── Royal Vault Blue palette (matched to the redesigned dashboard, calendar, AI assistant, file cabinet & legacy vault) ── */
@@ -16,17 +15,11 @@ const POS     = "#5FBE91";
 const WARN    = "#D9A55E";
 const NEG     = "#D06B6B";
 
-type Tab = "folders"|"reminders"|"occasions";
-
-/* Refined per-folder accent — the same nine-hue harmonised family used across
-   the Calendar, File Cabinet and Legacy Vault. */
-const RAMP = ["#5BA7D6","#5BA7D6","#7E6BD8","#6F9E94","#6FAE8B","#97A2C6","#7E6BD8","#5BA7D6","#5B6EE1"];
-
-/* Folder sizes, from the documents actually filed in each folder. */
-function formatSize(mb: number) {
-  if (mb <= 0) return "0 MB";
-  return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`;
-}
+/* Reminders and Occasions (client 12-16, item 17). Folders used to be a third
+   tab here; they live only in the Digital File Cabinet now, where a member
+   creates, renames and deletes their own folders and deletes or replaces
+   documents. */
+type Tab = "reminders"|"occasions";
 
 const remCatIcon: Record<string, any> = { Legal:Scale, Financial:Landmark, Medical:HeartPulse, Legacy:Heart, Vehicles:Car, Pets:PawPrint };
 
@@ -97,25 +90,6 @@ const ORG_CSS = `
 
 .fpd-org .toolbar{display:flex;justify-content:flex-end;}
 
-/* folder grid */
-.fpd-org .fgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(255px,1fr));gap:16px;}
-.fpd-org .fcard{position:relative;text-align:left;border-radius:22px;overflow:hidden;background:linear-gradient(180deg,#0D1421 0%,#0A0F1A 100%);border:1px solid rgba(255,255,255,0.08);box-shadow:inset 0 1px 0 rgba(255,255,255,0.035),0 10px 34px -18px rgba(0,0,0,0.7);cursor:pointer;transition:transform .2s cubic-bezier(.16,1,.3,1),border-color .2s,box-shadow .2s;display:flex;flex-direction:column;}
-.fpd-org .fcard:hover{transform:translateY(-3px);border-color:rgba(91,110,225,0.34);box-shadow:inset 0 1px 0 rgba(255,255,255,0.035),0 18px 40px -16px rgba(0,0,0,0.75);}
-.fpd-org .fcard.locked{background:linear-gradient(180deg,#171016 0%,#0F0A0C 100%);}
-.fpd-org .fcard.locked:hover{border-color:rgba(208,107,107,0.4);}
-.fpd-org .fcard .bar{height:3px;}
-.fpd-org .fcard .fbody{padding:18px;display:flex;flex-direction:column;gap:12px;flex:1;}
-.fpd-org .fcard .ftop{display:flex;align-items:center;gap:12px;}
-.fpd-org .fcard .fico{width:44px;height:44px;border-radius:16px;flex-shrink:0;display:flex;align-items:center;justify-content:center;transition:transform .2s;}
-.fpd-org .fcard:hover .fico{transform:scale(1.06);}
-.fpd-org .fcard .ftitle{color:${TEXT};font-size:17px;font-weight:600;font-family:var(--font-display);}
-.fpd-org .fcard .fmeta{color:${MUTED};font-family:var(--font-mono);font-size:12.5px;margin-top:2px;}
-.fpd-org .fcard .flocked{margin-left:auto;display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:7px;background:rgba(208,107,107,0.13);color:${NEG};font-family:var(--font-mono);font-size:10.5px;font-weight:700;letter-spacing:0.06em;flex-shrink:0;}
-.fpd-org .fcard .fdesc{color:${MUTED};font-size:14.5px;line-height:1.55;flex:1;}
-.fpd-org .fcard .ffoot{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.06);}
-.fpd-org .fcard .fupdated{display:flex;align-items:center;gap:5px;color:${FAINT};font-size:12px;font-family:var(--font-mono);}
-.fpd-org .fcard .fopen{display:flex;align-items:center;gap:4px;color:${MUTED};font-size:13px;font-weight:600;opacity:0;transform:translateX(-4px);transition:opacity .2s,transform .2s,color .2s;flex-shrink:0;}
-.fpd-org .fcard:hover .fopen{opacity:1;transform:translateX(0);color:#fff;}
 
 /* reminders */
 .fpd-org .rlist{display:flex;flex-direction:column;gap:22px;}
@@ -181,7 +155,7 @@ const ORG_CSS = `
 .fpd-org .modal-acts .save:disabled{opacity:.6;cursor:default;}
 .fpd-org .modal-acts .cancel{padding:11px 16px;border-radius:18px;font-size:16px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);color:${MUTED};cursor:pointer;font-family:var(--font-body);}
 
-@media (max-width:640px){.fpd-org .fgrid,.fpd-org .ogrid{grid-template-columns:1fr;}}
+@media (max-width:640px){.fpd-org .ogrid{grid-template-columns:1fr;}}
 `;
 
 function AddReminderModal({ onClose, onAdd, initial }: { onClose:()=>void; onAdd:(r:Omit<Reminder,"id">)=>Promise<boolean>; initial?: Reminder | null }) {
@@ -262,61 +236,18 @@ function AddOccasionModal({ onClose, onAdd, initial }: { onClose:()=>void; onAdd
   );
 }
 
-function AddFolderModal({ onClose, onAdd, form, setForm }: { onClose:()=>void; onAdd:()=>void; form:{name:string;desc:string}; setForm:(f:{name:string;desc:string})=>void }) {
-  return (
-    <div className="backdrop">
-      <div className="card modal">
-        <div className="modal-head"><h3>Create New Folder</h3><button onClick={onClose}><X size={15}/></button></div>
-        <div className="field">
-          <label>FOLDER NAME *</label>
-          <input value={form.name} onChange={e=>setForm({ ...form, name:e.target.value })} placeholder="e.g. Medical Directives"/>
-        </div>
-        <div className="field">
-          <label>DESCRIPTION (optional)</label>
-          <input value={form.desc} onChange={e=>setForm({ ...form, desc:e.target.value })} placeholder="What this folder is for"/>
-        </div>
-        <div className="modal-acts">
-          <button className="save" onClick={onAdd}>Create Folder</button>
-          <button className="cancel" onClick={onClose}>Cancel</button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function OrganizeHub({ onNavigate }: { onNavigate?: (page: string) => void } = {}) {
   const {
     reminders, occasions, addReminder, completeReminder, removeReminder, addOccasion, updateOccasion, removeOccasion, updateReminder,
-    docs, folders, addFolder: createFolder, setPendingFolderId,
   } = useDemo();
-  const [tab, setTab] = useState<Tab>("folders");
+  const [tab, setTab] = useState<Tab>("reminders");
   const [showAddRem, setShowAddRem] = useState(false);
   const [showAddOcc, setShowAddOcc] = useState(false);
   const [editRem, setEditRem] = useState<Reminder | null>(null);
   const [editOcc, setEditOcc] = useState<Occasion | null>(null);
-  const [showAddFolder, setShowAddFolder] = useState(false);
-  // The same custom folders the File Cabinet shows — top level only; their
-  // sub-folders are opened from inside the cabinet.
-  const folderList = folders.filter(f => !f.parentId && !f.parentCategory);
-  const [newFolder, setNewFolder] = useState({ name:"", desc:"" });
-  const fgridRef = React.useRef<HTMLDivElement>(null);
   const rlistRef = React.useRef<HTMLDivElement>(null);
 
-  async function addFolder() {
-    if (!newFolder.name.trim()) { toast.error("Folder name required"); return; }
-    const made = await createFolder({ name: newFolder.name, description: newFolder.desc, color: RAMP[folders.length % RAMP.length] });
-    if (!made) return;
-    setNewFolder({ name:"", desc:"" });
-    setShowAddFolder(false);
-  }
-
-  function openFolder(id: string) {
-    setPendingFolderId(id);
-    onNavigate?.("file-cabinet");
-  }
-
   const tabs = [
-    { id:"folders" as Tab, label:"Folders", icon:<Folder size={13}/> },
     { id:"reminders" as Tab, label:`Reminders (${reminders.length})`, icon:<Bell size={13}/> },
     { id:"occasions" as Tab, label:`Occasions (${occasions.length})`, icon:<Calendar size={13}/> },
   ];
@@ -330,9 +261,15 @@ export function OrganizeHub({ onNavigate }: { onNavigate?: (page: string) => voi
         {/* ── Header ── */}
         <div className="pg-head">
           <div style={{ minWidth:0 }}>
-            <div className="eyebrow"><Folder size={12}/> Personal Organization</div>
-            <h1 className="pg-h1">Folders &amp; Reminders</h1>
-            <div className="pg-sub">Personal folders, recurring reminders, and important family occasions — all saved to your account.</div>
+            <div className="eyebrow"><Bell size={12}/> Personal Organization</div>
+            <h1 className="pg-h1">Reminders and Occasions</h1>
+            <div className="pg-sub">Recurring reminders and important family occasions — all saved to your account.</div>
+            {onNavigate && (
+              <button onClick={() => onNavigate("file-cabinet")}
+                style={{ display:"inline-flex", alignItems:"center", gap:6, marginTop:8, padding:0, background:"none", border:"none", cursor:"pointer", color:"#AEB9F5", fontSize:14.5, fontWeight:600 }}>
+                <FolderOpen size={14}/> Your folders and documents are in the Digital File Cabinet <ArrowRight size={13}/>
+              </button>
+            )}
           </div>
           <div className="seg">
             {tabs.map(t=>(
@@ -342,73 +279,6 @@ export function OrganizeHub({ onNavigate }: { onNavigate?: (page: string) => voi
             ))}
           </div>
         </div>
-
-        {tab==="folders" && (
-          <div style={{ display:"flex", flexDirection:"column", gap:16 }}>
-            <div className="hbanner">
-              <div className="art" style={{ backgroundImage: `linear-gradient(160deg, rgba(91,110,225,0.38), rgba(91,167,214,0.2)), url(${heroFoldersPhoto})` }} />
-              <div className="scrim" />
-              <div className="hcontent">
-                <span className="heyebrow">Personal Organization</span>
-                <h1>Every keepsake, <span className="accent">exactly where it belongs.</span></h1>
-                <p>Custom folders for the documents, letters, and records that matter most — organized your way.</p>
-                <div className="hactions">
-                  <button className="hbtn primary" onClick={()=>setShowAddFolder(true)}><Plus size={15}/> Create New Folder</button>
-                  <button className="hbtn ghost" onClick={()=>fgridRef.current?.scrollIntoView({ behavior:"smooth", block:"start" })}><Folder size={15}/> Browse Folders</button>
-                </div>
-              </div>
-            </div>
-            <div className="toolbar">
-              <button className="btn-primary" onClick={()=>setShowAddFolder(true)}><Plus size={14}/> Create New Folder</button>
-            </div>
-            <div className="fgrid" ref={fgridRef}>
-              {folderList.length === 0 && (
-                <div className="fcard" style={{ cursor:"default" }}>
-                  <div className="fbody">
-                    <div className="ftop">
-                      <div className="fico" style={{ background:"rgba(91,110,225,0.14)", color:ACCENT }}><Folder size={20}/></div>
-                      <div style={{ flex:1, minWidth:0 }}>
-                        <div className="ftitle">No custom folders yet</div>
-                        <div className="fmeta">Your built-in folders live in the File Cabinet</div>
-                      </div>
-                    </div>
-                    <div className="fdesc">Create one to group related documents — each folder can hold several sub-folders, one per set of documents.</div>
-                  </div>
-                </div>
-              )}
-              {folderList.map(f=>{
-                const filed = docs.filter(d => d.folderId === f.id);
-                const mb = filed.reduce((sum, d) => sum + (d.sizeUnit === "GB" ? d.size * 1024 : d.size), 0);
-                const subs = folders.filter(x => x.parentId === f.id).length;
-                const latest = filed.reduce<string | null>((m, d) => (!m || d.uploadedAt > m ? d.uploadedAt : m), null);
-                return (
-                  <button key={f.id} className="fcard" onClick={()=>openFolder(f.id)}>
-                    <div className="bar" style={{ background:`linear-gradient(90deg,${f.color},${f.color}66)` }}/>
-                    <div className="fbody">
-                      <div className="ftop">
-                        <div className="fico" style={{ background:`linear-gradient(150deg, ${f.color}52, ${f.color}17)`, color:f.color, boxShadow:"inset 0 1px 0 rgba(255,255,255,0.05)" }}><Folder size={20}/></div>
-                        <div style={{ flex:1, minWidth:0 }}>
-                          <div className="ftitle">{f.name}</div>
-                          <div className="fmeta">{filed.length} file{filed.length===1?"":"s"} · {formatSize(mb)}{subs ? ` · ${subs} sub-folder${subs===1?"":"s"}` : ""}</div>
-                        </div>
-                      </div>
-                      <div className="fdesc">{f.description || "Your own folder"}</div>
-                      <div className="ffoot">
-                        <span className="fupdated"><Clock size={11}/> {latest ? `Updated ${new Date(latest).toLocaleDateString("en-US", { month:"short", day:"numeric", year:"numeric" })}` : "No files yet"}</span>
-                        <span className="fopen">Open <ArrowRight size={13}/></span>
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-              <div className="newtile" onClick={()=>setShowAddFolder(true)}>
-                <div className="newtile-ico"><Plus size={20}/></div>
-                <span className="newtile-title">New Custom Folder</span>
-                <span className="newtile-sub">Organize it your way</span>
-              </div>
-            </div>
-          </div>
-        )}
 
         {tab==="reminders" && (
           <div style={{ display:"flex", flexDirection:"column", gap:16 }}>
@@ -548,14 +418,6 @@ export function OrganizeHub({ onNavigate }: { onNavigate?: (page: string) => voi
           </div>
         )}
 
-        {showAddFolder && (
-          <AddFolderModal
-            onClose={()=>setShowAddFolder(false)}
-            onAdd={addFolder}
-            form={newFolder}
-            setForm={setNewFolder}
-          />
-        )}
       </div>
     </div>
   );

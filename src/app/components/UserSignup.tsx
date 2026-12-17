@@ -61,8 +61,12 @@ export function UserSignup({ onSignedUp, onGoLogin, onBackToSite, afterConfirmPa
   const [gate, setGate] = useState<SignupGate | null | undefined>(undefined);
   const [invitationOnly, setInvitationOnly] = useState(false);
   useEffect(() => { signupGate().then(setGate); }, []);
-  const gateOpen = gate?.open === true;
-  const gateKnownClosed = gate ? !gate.open : false;
+  // Someone invited as a Legacy or Guardian Contact signs up from their
+  // invite link; the invitation stands in for the founders code (the
+  // database checks it is a live one).
+  const contactInviteToken = afterConfirmPath?.match(/^\/contact-accept\/([0-9a-f]{64})$/)?.[1];
+  const gateOpen = gate?.open === true || !!contactInviteToken;
+  const gateKnownClosed = gate && !contactInviteToken ? !gate.open : false;
   const launchDate = formatLaunchDate(gate?.opensAt);
 
   // On a phone the submit button is a long scroll below the messages, so
@@ -104,11 +108,13 @@ export function UserSignup({ onSignedUp, onGoLogin, onBackToSite, afterConfirmPa
       deviceType: detectDeviceType(),
       referralSource: referralSource || undefined,
       inviteCode: gateOpen ? undefined : inviteCode,
+      contactInviteToken,
     }, afterConfirmPath);
     setLoading(false);
     if (signUpError) {
       // The launch gate refusing the account comes back as a bare HTTP 500.
       if (isSignupRefusedByDatabase(signUpError)) {
+        if (contactInviteToken) { setError("This invitation link is no longer valid. Ask the person who invited you to send it again."); return; }
         if (!codeConfirmed) { setInvitationOnly(true); return; }
         setError("We couldn't create your account just now. Please try again in a moment.");
         return;

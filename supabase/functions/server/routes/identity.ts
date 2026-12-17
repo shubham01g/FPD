@@ -5,6 +5,8 @@
 //
 //   POST /session { purpose, consentText }  → { satisfied:true } | { url, verificationId, workflow }
 //   POST /status  { purpose?, verificationId? } → { enforced, satisfied, identityVerifiedAt, idOnFile, pendingGrant, latest }
+//   GET  /onboarding → { required, satisfied, latest }: must this member pass an
+//        ID check before using their vault? (client 12-16, lib/identitySettings.ts)
 import { Hono } from "npm:hono";
 import type { Context } from "npm:hono";
 import { adminClient } from "../lib/supabaseAdmin.ts";
@@ -12,6 +14,7 @@ import { isTrustedLinkOrigin, defaultOrigin, originOf } from "../lib/origins.ts"
 import { chooseWorkflow, grantAwaitsIdentity, isPurpose, type IdentityPurpose } from "../lib/didit.ts";
 import { diditConfig, diditFetch, identityEnforced, identityVerifiedAt, type IdentityRow, kycOnFile, reconcile } from "../lib/identity.ts";
 import type { AuthedUser } from "../middleware/userAuth.ts";
+import { diditReady, identitySwitches } from "../lib/identitySettings.ts";
 
 const identity = new Hono();
 
@@ -37,7 +40,7 @@ async function recoveryState(userId: string) {
 
 /** Is the purpose already met, so no new check (and no cost) is needed? */
 async function isSatisfied(userId: string, purpose: IdentityPurpose): Promise<boolean> {
-  if (purpose === "settings") return !!(await identityVerifiedAt(userId));
+  if (purpose !== "emergency_recovery") return !!(await identityVerifiedAt(userId));
   // Emergency Recovery: met once the pending grant has been opened. A new
   // grant always needs a new check, so there's nothing to reuse.
   const s = await recoveryState(userId);
@@ -192,6 +195,34 @@ identity.post("/status", async (c) => {
     latest: latest
       ? { id: latest.id, purpose: latest.purpose, workflow: latest.workflow, status: latest.status, reviewReason: latest.review_reason, decidedAt: latest.decided_at, createdAt: latest.created_at }
       : null,
+  });
+});
+
+// GET /account/identity/onboarding
+// Asked once a member has a plan. Required only when the switch is on, Didit
+// is set up, the member joined on or after the switch date, and they are not
+// staff. A check waiting for a person's review counts as done for now, so a
+// paying member is never stuck behind our own review queue.
+identity.get("/onboarding", async (c) => {
+  const user = c.get("user" as never) as AuthedUser;
+  const db = adminClient();
+  const [sw, { data: u }] = await Promise.all([
+    identitySwitches(),
+    db.from("users").select("plan, created_at, is_admin").eq("id", user.id).maybeSingle(),
+  ]);
+  const joined = u?.created_at ? Date.parse(u.created_at) : 0;
+  const required = sw.membersRequired && diditReady() && !!u && !u.is_admin && (u.plan ?? "none") !== "none"
+    && (!sw.membersSince || joined >= Date.parse(sw.membersSince));
+  if (!required) return c.json({ required: false, satisfied: true, latest: null });
+
+  if (await identityVerifiedAt(user.id)) return c.json({ required: true, satisfied: true, latest: null });
+  const { data: found } = await db.from("identity_verifications").select(STATUS_COLS)
+    .eq("user_id", user.id).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const latest = found ? await reconcile(found as unknown as IdentityRow) : null;
+  const satisfied = latest?.status === "approved" || latest?.status === "in_review";
+  return c.json({
+    required: true, satisfied,
+    latest: latest ? { id: latest.id, status: latest.status, reviewReason: latest.review_reason, createdAt: latest.created_at } : null,
   });
 });
 

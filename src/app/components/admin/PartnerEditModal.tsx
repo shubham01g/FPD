@@ -109,7 +109,7 @@ export function PartnerEditModal({ partner, editable, onClose, onSaved }: {
     setForm((f) => ({ ...f, [k]: e.target.value }));
 
   const invited = partner.status === "invited";
-  const dashboardLink = `${publicOrigin()}/partner`;
+  const dashboardLink = `${publicOrigin()}/partner/login`;
   const inviteLink = partner.partner_code ? `${publicOrigin()}/partner?ref=${partner.partner_code}` : null;
   const parCode = partner.partner_code ? partner.partner_code : partner.id.slice(0, 8);
 
@@ -291,8 +291,8 @@ export function PartnerEditModal({ partner, editable, onClose, onSaved }: {
                 </button>
               </div>
             )}
-            <LinkRow label="PARTNER DASHBOARD" value={dashboardLink} hint="Where the partner signs in to see their referral link, referrals and payouts."/>
-            {invited && inviteLink && <LinkRow label="INVITE LINK" value={inviteLink} hint={partner.setup_fee_waived ? "Opens their activation (no payment)." : "Opens their signup and the $599 payment."}/>}
+            <LinkRow label="PARTNER DASHBOARD" value={dashboardLink} hint="The partner's sign-in page (partner-only login). Their referral link, referrals, payouts and company profile are inside."/>
+            {invited && inviteLink && <LinkRow label="INVITE LINK" value={inviteLink} hint={partner.setup_fee_waived ? "Opens their activation (no payment, no account sign-up)." : "Opens their details and the $599 payment (no account sign-up)."}/>}
             {!invited && partner.partner_code && <LinkRow label="REFERRAL LINK" value={`${publicOrigin()}/signup?ref=${partner.partner_code}`} hint="Shown to the partner in their dashboard."/>}
             {partner.status === "active" && partner.user_id && editable && (
               <div className="flex items-center gap-2 flex-wrap">
@@ -301,6 +301,7 @@ export function PartnerEditModal({ partner, editable, onClose, onSaved }: {
                   {sendingWelcome ? <Loader2 size={14} className="animate-spin"/> : <Mail size={14}/>}
                   {partner.welcome_sent_at ? "Resend welcome email" : "Send welcome email"}
                 </button>
+                <span style={{ color: "var(--muted-foreground)", fontSize: 13 }}>If they haven't changed their temporary password yet, the email carries a new one.</span>
                 <span style={{ color: "var(--muted-foreground)", fontSize: 13 }}>
                   {partner.welcome_sent_at ? <><BadgeCheck size={12} className="inline mr-1"/>Last sent {fmtDate(partner.welcome_sent_at)}</> : "Not sent yet"}
                 </span>

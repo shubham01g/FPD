@@ -154,7 +154,7 @@ export function buildRules(src: CalendarSources): Rule[] {
     if (!due) continue;
     rules.push({
       key: `rem-${r.id}`, title: r.title, source: "reminder", recurrence: "none",
-      detail: r.notes || undefined, linkPage: "organize", linkLabel: "Folders & Reminders",
+      detail: r.notes || undefined, linkPage: "organize", linkLabel: "Reminders and Occasions",
       day: due.getDate(), month: due.getMonth(), year: due.getFullYear(),
     });
   }
@@ -166,7 +166,7 @@ export function buildRules(src: CalendarSources): Rule[] {
       key: `occ-${o.id}`, title: o.name, source: "occasion",
       recurrence: o.recurring === false ? "none" : "yearly",
       detail: [o.recipient, o.type].filter(Boolean).join(" · ") || undefined,
-      allDay: true, linkPage: "organize", linkLabel: "Folders & Reminders",
+      allDay: true, linkPage: "organize", linkLabel: "Reminders and Occasions",
       day: when.getDate(), month: when.getMonth(), year: when.getFullYear(),
     });
   }

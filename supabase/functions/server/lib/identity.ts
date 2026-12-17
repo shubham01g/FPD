@@ -169,9 +169,14 @@ export async function applyDecision(row: IdentityRow, decision: any): Promise<Id
   return updated;
 }
 
-/** What an approval unlocks. Today only Emergency Recovery has a side effect. */
+/** What an approval unlocks. Emergency Recovery opens its window; any approved
+ *  ID check verifies the contact invitations this person accepted. */
 export async function onApproved(row: IdentityRow): Promise<void> {
   if (row.purpose === "emergency_recovery") await openRecoveryWindow(row);
+  if (row.workflow === "kyc") {
+    const { markContactsVerified } = await import("./contactInvites.ts");
+    await markContactsVerified(row.user_id);
+  }
 }
 
 /**
@@ -299,7 +304,8 @@ export async function notifyMember(userId: string, o: { heading: string; paragra
 
 /** Tells the member an admin decided their check. Every "in review" screen promises this email. */
 export function notifyIdentityDecision(row: IdentityRow, decision: "approved" | "declined"): Promise<boolean> {
-  const forWhat = row.purpose === "emergency_recovery" ? "for Emergency Recovery" : "on your account";
+  const forWhat = row.purpose === "emergency_recovery" ? "for Emergency Recovery"
+    : row.purpose === "contact_invite" ? "for your contact invitation" : "on your account";
   const paragraphs = decision === "approved"
     ? [`We reviewed your identity check ${forWhat} and approved it.`,
        row.purpose === "emergency_recovery" ? "Your Emergency Recovery window opens from now; Disaster Protection shows how long it lasts." : "You don't need to do anything else."]
@@ -308,6 +314,10 @@ export function notifyIdentityDecision(row: IdentityRow, decision: "approved" | 
   return notifyMember(row.user_id, {
     heading: decision === "approved" ? "Identity check approved" : "Identity check not approved",
     paragraphs,
-    button: { href: `${defaultOrigin()}/dashboard?page=${row.purpose === "emergency_recovery" ? "disaster-recovery" : "account-settings"}`, label: "Open Final Pass Down" },
+    button: {
+      href: row.purpose === "contact_invite" ? `${defaultOrigin()}/access`
+        : `${defaultOrigin()}/dashboard?page=${row.purpose === "emergency_recovery" ? "disaster-recovery" : "account-settings"}`,
+      label: "Open Final Pass Down",
+    },
   });
 }

@@ -52,6 +52,14 @@ affiliates.patch("/:id", async (c) => {
   if (Object.keys(patch).length === 0) {
     return c.json({ error: "No updatable fields provided" }, 400);
   }
+  // Stored as a fraction: 0.15 = 15%. The admin screen converts the percentage.
+  if ("commission_rate" in patch) {
+    const rate = Number(patch.commission_rate);
+    if (!Number.isFinite(rate) || rate < 0 || rate > 1) {
+      return c.json({ error: "Commission rate must be between 0% and 100%." }, 400);
+    }
+    patch.commission_rate = rate;
+  }
 
   const { data, error } = await adminClient().from("affiliates").update(patch).eq("id", id).select().maybeSingle();
   if (error) return c.json({ error: error.message }, 500);

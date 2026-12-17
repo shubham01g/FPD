@@ -12,6 +12,8 @@ import { runScheduledCampaigns } from "../lib/campaigns.ts";
 import { runReminderDelivery, runStorageAlerts } from "../lib/reminderDelivery.ts";
 import { retryPendingRemovals } from "../lib/plaidItems.ts";
 import { runLapsedCleanup } from "../lib/lapsedCleanup.ts";
+import { runContactInviteSweep } from "../lib/contactInvites.ts";
+import { runHealthChecks } from "../lib/systemHealth.ts";
 
 const internal = new Hono();
 
@@ -58,6 +60,9 @@ internal.post("/messages/deliver", async (c) => {
   // Plaid connections whose removal (death, deletion, disconnect) Plaid didn't accept.
   try { out.plaidRemovals = await retryPendingRemovals(); }
   catch (err) { failed = true; console.error("plaid removal retry failed:", err); out.plaidRemovalsError = err instanceof Error ? err.message : "Plaid retry failed"; }
+  // Contact invitations: ID-check reminders and the 7-day cancellation (client 12-16).
+  try { out.contactInvites = await runContactInviteSweep(); }
+  catch (err) { failed = true; console.error("contact invite sweep failed:", err); out.contactInvitesError = err instanceof Error ? err.message : "Contact invite sweep failed"; }
   return c.json(out, failed ? 500 : 200);
 });
 
@@ -71,6 +76,17 @@ internal.post("/accounts/lapsed-cleanup", async (c) => {
   } catch (err) {
     console.error("lapsed cleanup failed:", err);
     return c.json({ error: err instanceof Error ? err.message : "Cleanup failed" }, 500);
+  }
+});
+
+// POST /internal/health/run — every 5 minutes (the system-health-monitor
+// cron, migration 20261216120001): System Health checks every service.
+internal.post("/health/run", async (c) => {
+  try {
+    return c.json(await runHealthChecks("cron"));
+  } catch (err) {
+    console.error("system health run failed:", err);
+    return c.json({ error: err instanceof Error ? err.message : "Health run failed" }, 500);
   }
 });
 

@@ -10,7 +10,7 @@ import { supabase } from "./supabase";
 import { SERVER_BASE } from "./serverBase";
 import { adminApi } from "./adminApi";
 
-export type IdentityPurpose = "settings" | "emergency_recovery";
+export type IdentityPurpose = "settings" | "emergency_recovery" | "contact_invite" | "onboarding";
 export type IdentityRowStatus = "pending" | "approved" | "declined" | "in_review" | "abandoned" | "expired" | "cleared";
 
 /** The exact wording a member agrees to. Stored with each check. It names
@@ -177,4 +177,30 @@ export const adminIdentity = {
   clear: (userId: string, note: string) =>
     adminApi.post<{ ok: true; clearedChecks: number }>(`/identity/clear/${encodeURIComponent(userId)}`, { note }),
   health: () => adminApi.get<{ status: "operational" | "degraded" | "outage" | "unconfigured"; detail: string; missing: string[]; enforced: boolean; latency: number | null }>("/settings/didit-status"),
+  analytics: (days = 30) => adminApi.get<IdentityAnalytics>(`/identity/analytics?days=${days}`),
+  settings: () => adminApi.get<IdentitySettings>("/identity/settings"),
+  saveSettings: (patch: { contactsRequired?: boolean; membersRequired?: boolean }) =>
+    adminApi.put<IdentitySettings & { ok: true }>("/identity/settings", patch),
 };
+
+export interface IdentityAnalytics {
+  days: number;
+  totals: {
+    started: number; approved: number; declined: number; inReview: number; pending: number; unfinished: number; cleared: number;
+    approvalRate: number | null; medianDecisionSeconds: number | null; manualDecisions: number;
+    allTime: number; approvedAllTime: number; diditSessions: number;
+  };
+  byPurpose: { key: string; count: number }[];
+  byWorkflow: { key: string; count: number }[];
+  byDocument: { key: string; count: number }[];
+  byCountry: { key: string; count: number }[];
+  perDay: { date: string; started: number; approved: number; declined: number }[];
+  contacts: { sent: number; accepted: number; declined: number; verified: number; expired: number; waitingForId: number };
+}
+
+export interface IdentitySettings {
+  contactsRequired: boolean;
+  membersRequired: boolean;
+  membersSince: string | null;
+  didit?: { ready: boolean; apiKey: boolean; kycWorkflow: boolean; biometricWorkflow: boolean; webhookSecret: boolean; enforceRecovery: boolean };
+}

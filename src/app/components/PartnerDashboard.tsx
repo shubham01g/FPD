@@ -1,14 +1,20 @@
 /* Partner Portal dashboard (finalpassdown.com/partner), laid out like the
    client's Figma "Partner Dashboard": a sidebar with Overview / Referrals /
-   Payouts / Resources / Settings. Every number is real (GET /account/partner);
+   Payouts / Resources / Company Profile / Password & Security. Every number
+   is real (GET /account/partner);
    nothing here is demo data. The referral link lives here — the welcome email
    only links to this page. */
 import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import {
-  LayoutDashboard, Users, Wallet, BookOpen, Settings as SettingsIcon, LogOut, ArrowLeft, Copy, Download,
-  Package, TrendingUp, Award, Calendar, Loader2, Save, Mail, Gift, CircleDollarSign, Lock,
+  LayoutDashboard, Users, Wallet, BookOpen, LogOut, ArrowLeft, Copy, Download,
+  Package, TrendingUp, Award, Calendar, Loader2, Save, Mail, Gift, CircleDollarSign, Lock, Building2, ShieldCheck, KeyRound,
 } from "lucide-react";
+import { useAuth } from "../context/AuthContext";
+import { changePassword } from "../services/auth";
+import { isPartnerOnly } from "../services/partnerApi";
+import { TwoFactorSettingsCard } from "./twofa/TwoFactorSettingsCard";
+import { PayoutAccountCard } from "./PayoutAccountCard";
 import { toast } from "sonner";
 import { FpdLogo } from "./FpdLogo";
 import { copyWithToast } from "../utils/clipboard";
@@ -31,13 +37,14 @@ const TIERS = [
   { tier: 3, rate: 30, min: 101, range: "101+ accounts" },
 ] as const;
 
-type Tab = "overview" | "referrals" | "payouts" | "resources" | "settings";
+type Tab = "overview" | "referrals" | "payouts" | "resources" | "settings" | "security";
 const NAV: { id: Tab; label: string; icon: React.ReactNode }[] = [
   { id: "overview", label: "Overview", icon: <LayoutDashboard size={16}/> },
   { id: "referrals", label: "Referrals", icon: <Users size={16}/> },
   { id: "payouts", label: "Payouts", icon: <Wallet size={16}/> },
   { id: "resources", label: "Resources", icon: <BookOpen size={16}/> },
-  { id: "settings", label: "Settings", icon: <SettingsIcon size={16}/> },
+  { id: "settings", label: "Company Profile", icon: <Building2 size={16}/> },
+  { id: "security", label: "Password & Security", icon: <ShieldCheck size={16}/> },
 ];
 
 const usd = (n: number) => `$${Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -70,7 +77,11 @@ function SectionTitle({ title, sub, action }: { title: string; sub?: string; act
 export function PartnerDashboard({ data, onSignOut, onReload }: { data: PartnerData; onSignOut: () => void; onReload: () => void }) {
   const p = data.partner!;
   const navigate = useNavigate();
-  const [tab, setTab] = useState<Tab>("overview");
+  // Back from Stripe's bank setup (?payouts=…): open the Payouts tab, where the card reads it.
+  const [tab, setTab] = useState<Tab>(() => (new URLSearchParams(window.location.search).has("payouts") ? "payouts" : "overview"));
+  // A partner-only sign-in (lib/partners.ts) has no member dashboard to go back to.
+  const { session } = useAuth();
+  const partnerOnly = isPartnerOnly(session?.user);
   const link = `${publicOrigin()}/signup?ref=${encodeURIComponent(p.partner_code)}`;
   const rate = Math.round(Number(p.commission_rate) * 100);
   const accounts = data.stats.totalAccounts;
@@ -119,9 +130,11 @@ export function PartnerDashboard({ data, onSignOut, onReload }: { data: PartnerD
           ))}
         </nav>
         <div className="px-3 pb-5 space-y-1">
-          <button onClick={() => navigate("/dashboard")} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl" style={{ color: MUTED, fontSize: 14.5 }}>
-            <ArrowLeft size={15}/> Exit Portal
-          </button>
+          {!partnerOnly && (
+            <button onClick={() => navigate("/dashboard")} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl" style={{ color: MUTED, fontSize: 14.5 }}>
+              <ArrowLeft size={15}/> Exit Portal
+            </button>
+          )}
           <button onClick={onSignOut} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl" style={{ color: MUTED, fontSize: 14.5 }}>
             <LogOut size={15}/> Sign out
           </button>
@@ -166,6 +179,7 @@ export function PartnerDashboard({ data, onSignOut, onReload }: { data: PartnerD
           {tab === "payouts" && <Payouts data={data} onReport={downloadReport}/>}
           {tab === "resources" && <Resources/>}
           {tab === "settings" && <SettingsTab partner={p} onSaved={onReload}/>}
+          {tab === "security" && <SecurityTab email={session?.user?.email ?? p.contact_email}/>}
         </main>
       </div>
     </div>
@@ -339,7 +353,8 @@ function Referrals({ data, link, onCopy }: { data: PartnerData; link: string; on
 function Payouts({ data, onReport }: { data: PartnerData; onReport: () => void }) {
   return (
     <>
-      <SectionTitle title="Payout History" sub="Payouts are reviewed and sent monthly by the Final Pass Down partnerships team."
+      <PayoutAccountCard returnPath="/partner" cardStyle={CARD} text={TEXT} muted={MUTED}/>
+      <SectionTitle title="Payout History" sub="Payouts are reviewed and sent monthly by the Final Pass Down partnerships team, to the bank account you connect above."
         action={<button onClick={onReport} className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold" style={{ background: "rgba(91,110,225,0.18)", color: "#C9D2F5" }}><Download size={14}/> Download report (CSV)</button>}/>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <Kpi label="TOTAL EARNED" value={usd(data.stats.totalEarned)} sub="All time, net of refunds"/>
@@ -469,7 +484,7 @@ function SettingsTab({ partner, onSaved }: { partner: PartnerProfile; onSaved: (
 
   return (
     <>
-      <SectionTitle title="Account Settings" sub="Your organization and contact details. Final Pass Down uses these to reach you about referrals and payouts."/>
+      <SectionTitle title="Company Profile" sub="Your organization and contact details. Final Pass Down uses these to reach you about referrals and payouts."/>
       <div className="p-5 sm:p-6" style={CARD}>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {SETTINGS_FIELDS.map((f) => (
@@ -506,11 +521,70 @@ function SettingsTab({ partner, onSaved }: { partner: PartnerProfile; onSaved: (
         <div className="flex items-start justify-between gap-4 py-1.5">
           <span style={{ color: MUTED, fontSize: 14.5 }} className="flex items-center gap-1.5"><Calendar size={12}/>Payout method</span>
           <span className="text-right" style={{ color: TEXT, fontSize: 14.5 }}>
-            Arranged with the partnerships team
-            <span style={{ display: "block", color: "#5E6E8C", fontSize: 12.5 }}>Email {FPD_EMAIL.partnerships} to set up or change how you're paid.</span>
+            Bank transfer (ACH) through Stripe
+            <span style={{ display: "block", color: "#5E6E8C", fontSize: 12.5 }}>Connect or change your bank in the Payouts tab.</span>
           </span>
         </div>
       </div>
+    </>
+  );
+}
+
+/* ── Password & Security ──────────────────────────────────────────── */
+/* Client fix list 2026-12-16, item 4: the partner changes their password and
+   turns on two-step verification here. Same server routes as a member's
+   Account page (routes/password.ts, the 2FA routes). */
+function SecurityTab({ email }: { email: string }) {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+  const field: React.CSSProperties = { background: "#141B2E", border: "1px solid rgba(91,110,225,0.25)", color: "#FFFFFF", fontSize: 16, outline: "none" };
+
+  const save = async () => {
+    if (next.length < 8) { toast.error("The new password must be at least 8 characters"); return; }
+    if (next !== confirm) { toast.error("The new passwords don't match"); return; }
+    setBusy(true);
+    try {
+      await changePassword(current, next);
+      toast.success("Password changed");
+      setCurrent(""); setNext(""); setConfirm("");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't change the password");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <SectionTitle title="Password & Security" sub="How you sign in to the Partner Portal."/>
+      <div className="p-5 sm:p-6" style={CARD}>
+        <div className="flex items-center gap-2 mb-1"><KeyRound size={16} color="#AEB9F5"/><span style={{ color: TEXT, fontSize: 17, fontWeight: 600 }}>Change password</span></div>
+        <p style={{ color: MUTED, fontSize: 14.5, marginBottom: 14 }}>You sign in as <strong style={{ color: TEXT }}>{email}</strong>. Forgot it? Use "Forgot password?" on the sign-in page.</p>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {[
+            { id: "pw-current", label: "CURRENT PASSWORD", value: current, set: setCurrent, auto: "current-password" },
+            { id: "pw-next", label: "NEW PASSWORD (8+)", value: next, set: setNext, auto: "new-password" },
+            { id: "pw-confirm", label: "CONFIRM NEW PASSWORD", value: confirm, set: setConfirm, auto: "new-password" },
+          ].map((f) => (
+            <div key={f.id}>
+              <label htmlFor={f.id} style={{ ...MONO, color: MUTED, fontSize: 12.5, display: "block", marginBottom: 6 }}>{f.label}</label>
+              <input id={f.id} type="password" autoComplete={f.auto} value={f.value} onChange={(e) => f.set(e.target.value)}
+                className="w-full px-4 py-2.5 rounded-xl" style={field}/>
+            </div>
+          ))}
+        </div>
+        <div className="flex justify-end mt-5">
+          <button onClick={() => void save()} disabled={busy || !current || !next || !confirm} className="flex items-center gap-2 px-5 py-2.5 rounded-xl font-semibold text-sm disabled:opacity-50"
+            style={{ background: "linear-gradient(135deg,#5B6EE1,#4A5BCB)", color: "#F0F4FA" }}>
+            {busy ? <Loader2 size={14} className="animate-spin"/> : <Save size={14}/>} Save new password
+          </button>
+        </div>
+      </div>
+      <TwoFactorSettingsCard eyebrow="YOUR PARTNER ACCOUNT" portalName="Partner Portal"
+        rationale="Your dashboard shows your referrals and your payouts. Add a second step so a password on its own can't open it."
+        downloadName="final-pass-down-partner-backup-codes.txt"/>
     </>
   );
 }

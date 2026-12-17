@@ -30,8 +30,8 @@ function SendInviteModal({ onClose, onCreated, canWaive }: { onClose: () => void
 
   // The Partner Program signup page; ?ref= credits this partner record.
   const onboardingLink = created ? `${publicOrigin()}/partner?ref=${created.partner_code}` : null;
-  const dashboardLink = `${publicOrigin()}/partner`;
-  const activation = waive ? "When they sign in through it and confirm their details, their partner dashboard opens (setup fee waived)." : "When they sign up and pay the setup fee through it, this partner record is activated.";
+  const dashboardLink = `${publicOrigin()}/partner/login`;
+  const activation = waive ? "When they confirm their details through it, the partner is activated and their login is emailed (setup fee waived). No account sign-up needed." : "When they pay the setup fee through it, the partner is activated and their login is emailed. No account sign-up needed.";
 
   const send = async () => {
     if (!email.trim()) { toast.error("Email address is required"); return; }
@@ -84,7 +84,7 @@ function SendInviteModal({ onClose, onCreated, canWaive }: { onClose: () => void
               <button onClick={() => { void copyWithToast(dashboardLink, "Link copied!"); }}
                 style={{ color:"#6E90C9", flexShrink:0 }}><Copy size={12}/></button>
             </div>
-            <p style={{ color:"#8A9AB8", fontSize:13 }}>Once active, they sign in at the dashboard link; their referral link is inside it. They also get a welcome email with the dashboard link.</p>
+            <p style={{ color:"#8A9AB8", fontSize:13 }}>Once active, they get a welcome email with this sign-in link and a temporary password for a partner-only login, and choose their own password the first time. Their referral link is inside the dashboard.</p>
             {waive && <p className="flex items-center gap-1.5" style={{ color:"#AEB9F5", fontSize:13.5 }}><Gift size={13}/> $599 setup fee waived</p>}
             <button onClick={onClose} className="w-full py-3 rounded-2xl font-semibold text-sm"
               style={{ background:"linear-gradient(135deg,#5B6EE1,#5B6EE1)", color:"#F0F4FA" }}>
@@ -188,7 +188,7 @@ export function PartnershipAdmin() {
     !q || p.organization_name.toLowerCase().includes(q) || p.contact_email.toLowerCase().includes(q) || p.id.includes(q)
     || (p.partner_code ?? "").toLowerCase().includes(q) || (p.contact_name ?? "").toLowerCase().includes(q)
   );
-  const portalLink = `${publicOrigin()}/partner`;
+  const portalLink = `${publicOrigin()}/partner/login`;
 
   const totalAccounts = partners.filter(p => p.status === "active").reduce((s, p) => s + p.total_accounts, 0);
   const totalMRR = partners.filter(p => p.status === "active").reduce((s, p) => s + Number(p.monthly_recurring), 0);

@@ -179,7 +179,7 @@ const PETS_CSS = `
 .fpd-pets .modal-foot .save:hover{filter:brightness(1.08);}
 
 /* pet form sections */
-.fpd-pets .pfsection .st{font-weight:700;font-size:19px;color:${TEXT};margin-bottom:12px;font-family:var(--font-display);}
+.fpd-pets .pfsection .st{font-weight:600;font-size:16px;color:${TEXT};margin-bottom:10px;font-family:var(--font-display);}
 .fpd-pets .pfrow{display:flex;flex-direction:column;gap:8px;margin-bottom:12px;}
 .fpd-pets .pfaddwrap{display:flex;justify-content:flex-end;}
 .fpd-pets .dropzone{width:100%;display:flex;flex-direction:column;align-items:center;gap:8px;padding:26px;border-radius:18px;border:2px dashed rgba(91,110,225,0.3);background:rgba(91,110,225,0.03);cursor:pointer;color:inherit;}
@@ -192,6 +192,15 @@ const PETS_CSS = `
 .fpd-pets .pfremove{position:absolute;top:-6px;right:-6px;width:18px;height:18px;border-radius:50%;background:${NEG};color:#fff;border:none;display:flex;align-items:center;justify-content:center;font-size:14px;cursor:pointer;line-height:1;}
 .fpd-pets .pfdocs{display:flex;flex-wrap:wrap;gap:7px;}
 .fpd-pets .pfdoc{padding:5px 10px;border-radius:7px;font-size:14.5px;background:rgba(91,110,225,0.08);color:#6FAE8B;}
+/* Labelled fields, the same as every other record form (Warranties, Daycare…). */
+.fpd-pets .field label{display:block;margin-bottom:6px;font-size:12px;font-weight:600;color:${MUTED};}
+.fpd-pets .field input,.fpd-pets .field select,.fpd-pets .field textarea{width:100%;padding:11px 13px;border-radius:18px;background:#0F1624;border:1px solid rgba(255,255,255,0.08);color:${TEXT};font-size:16px;outline:none;font-family:var(--font-body);transition:border-color .18s,box-shadow .18s;}
+.fpd-pets .field input::placeholder,.fpd-pets .field textarea::placeholder{color:${FAINT};}
+.fpd-pets .field input:focus,.fpd-pets .field select:focus,.fpd-pets .field textarea:focus{border-color:rgba(91,110,225,0.5);box-shadow:0 0 0 3px rgba(91,110,225,0.12);}
+.fpd-pets .pfgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:12px;}
+@media (max-width:560px){.fpd-pets .pfgrid{grid-template-columns:1fr;}}
+.fpd-pets .pfsection{padding-top:14px;border-top:1px solid rgba(255,255,255,0.06);}
+.fpd-pets .btn-sec{display:inline-flex;align-items:center;gap:7px;padding:9px 15px;border-radius:99px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);color:${MUTED};font-size:15.5px;font-weight:600;cursor:pointer;font-family:var(--font-body);}
 `;
 
 export function PetRecords() {
@@ -636,9 +645,11 @@ export function PetRecords() {
                 <div className="pfsection">
                   <div className="st">Emergency Pet Caretaker</div>
                   {petCaretakers.map((c,i)=>(
-                    <div key={i} className="pfrow">
-                      <input className="fin" value={c.name} onChange={e=>setPetCaretakers(p=>p.map((x,idx)=>idx===i?{...x,name:e.target.value}:x))} placeholder="Name"/>
-                      <input className="fin" value={c.phone} onChange={e=>setPetCaretakers(p=>p.map((x,idx)=>idx===i?{...x,phone:e.target.value}:x))} placeholder="🇺🇸 +1  Phone"/>
+                    <div key={i} className="pfgrid">
+                      <div className="field"><label>NAME</label>
+                        <input value={c.name} onChange={e=>setPetCaretakers(p=>p.map((x,idx)=>idx===i?{...x,name:e.target.value}:x))} placeholder="e.g. Maria Lopez"/></div>
+                      <div className="field"><label>PHONE</label>
+                        <input type="tel" value={c.phone} onChange={e=>setPetCaretakers(p=>p.map((x,idx)=>idx===i?{...x,phone:e.target.value}:x))} placeholder="+1 (555) 000-0000"/></div>
                     </div>
                   ))}
                   <div className="pfaddwrap"><button className="btn-mini" onClick={()=>setPetCaretakers(p=>[...p,{name:"",phone:""}])}><Plus size={12}/> Caretaker</button></div>
@@ -648,9 +659,11 @@ export function PetRecords() {
                 <div className="pfsection">
                   <div className="st">Long Term Pet Provider</div>
                   {petProviders.map((p,i)=>(
-                    <div key={i} className="pfrow">
-                      <input className="fin" value={p.name} onChange={e=>setPetProviders(pr=>pr.map((x,idx)=>idx===i?{...x,name:e.target.value}:x))} placeholder="Name"/>
-                      <input className="fin" value={p.phone} onChange={e=>setPetProviders(pr=>pr.map((x,idx)=>idx===i?{...x,phone:e.target.value}:x))} placeholder="🇺🇸 +1  Phone"/>
+                    <div key={i} className="pfgrid">
+                      <div className="field"><label>NAME</label>
+                        <input value={p.name} onChange={e=>setPetProviders(pr=>pr.map((x,idx)=>idx===i?{...x,name:e.target.value}:x))} placeholder="e.g. James Carter"/></div>
+                      <div className="field"><label>PHONE</label>
+                        <input type="tel" value={p.phone} onChange={e=>setPetProviders(pr=>pr.map((x,idx)=>idx===i?{...x,phone:e.target.value}:x))} placeholder="+1 (555) 000-0000"/></div>
                     </div>
                   ))}
                   <div className="pfaddwrap"><button className="btn-mini" onClick={()=>setPetProviders(p=>[...p,{name:"",phone:""}])}><Plus size={12}/> Provider</button></div>
@@ -661,8 +674,10 @@ export function PetRecords() {
                   <div className="st">Special Care Instructions</div>
                   {petInstructions.map((ins,i)=>(
                     <div key={i} className="pfrow">
-                      <input className="fin" value={ins.name} onChange={e=>setPetInstructions(p=>p.map((x,idx)=>idx===i?{...x,name:e.target.value}:x))} placeholder="Instructions"/>
-                      <textarea className="fin" value={ins.description} onChange={e=>setPetInstructions(p=>p.map((x,idx)=>idx===i?{...x,description:e.target.value}:x))} placeholder="Description" rows={3} style={{ resize: "none" }}/>
+                      <div className="field"><label>INSTRUCTION</label>
+                        <input value={ins.name} onChange={e=>setPetInstructions(p=>p.map((x,idx)=>idx===i?{...x,name:e.target.value}:x))} placeholder="e.g. Insulin twice a day"/></div>
+                      <div className="field"><label>DESCRIPTION</label>
+                        <textarea value={ins.description} onChange={e=>setPetInstructions(p=>p.map((x,idx)=>idx===i?{...x,description:e.target.value}:x))} placeholder="How, when and anything to watch for" rows={3} style={{ resize: "none" }}/></div>
                     </div>
                   ))}
                   <div className="pfaddwrap"><button className="btn-mini" onClick={()=>setPetInstructions(p=>[...p,{name:"",phone:"",description:""}])}><Plus size={12}/> Instruction</button></div>
@@ -671,28 +686,36 @@ export function PetRecords() {
                 {/* Favorites */}
                 <div className="pfsection">
                   <div className="st">Favorites</div>
-                  <div className="pfrow">
-                    <input className="fin" value={petExtras.favoriteToy} onChange={e=>setPetExtras(p=>({...p,favoriteToy:e.target.value}))} placeholder="Favorite Toy"/>
-                    <input className="fin" value={petExtras.bedding} onChange={e=>setPetExtras(p=>({...p,bedding:e.target.value}))} placeholder="Bedding"/>
-                    <input className="fin" value={petExtras.treats} onChange={e=>setPetExtras(p=>({...p,treats:e.target.value}))} placeholder="Treats"/>
+                  <div className="pfgrid">
+                    <div className="field"><label>FAVORITE TOY</label>
+                      <input value={petExtras.favoriteToy} onChange={e=>setPetExtras(p=>({...p,favoriteToy:e.target.value}))} placeholder="e.g. Squeaky duck"/></div>
+                    <div className="field"><label>BEDDING</label>
+                      <input value={petExtras.bedding} onChange={e=>setPetExtras(p=>({...p,bedding:e.target.value}))} placeholder="e.g. Blue fleece blanket"/></div>
+                    <div className="field"><label>TREATS</label>
+                      <input value={petExtras.treats} onChange={e=>setPetExtras(p=>({...p,treats:e.target.value}))} placeholder="e.g. Peanut butter biscuits"/></div>
                   </div>
                 </div>
 
                 {/* Travel Instructions */}
                 <div className="pfsection">
                   <div className="st">Travel Instructions</div>
-                  <textarea className="fin" value={petExtras.travelInstructions} onChange={e=>setPetExtras(p=>({...p,travelInstructions:e.target.value}))} placeholder="Carrier or crate, car sickness, sedation, airline rules" rows={3} style={{ resize: "none" }}/>
+                  <div className="field"><label>TRAVEL INSTRUCTIONS</label>
+                    <textarea value={petExtras.travelInstructions} onChange={e=>setPetExtras(p=>({...p,travelInstructions:e.target.value}))} placeholder="Carrier or crate, car sickness, sedation, airline rules" rows={3} style={{ resize: "none" }}/></div>
                 </div>
 
                 {/* Medications */}
                 <div className="pfsection">
                   <div className="st">Medications</div>
                   {petMeds.map((m,i)=>(
-                    <div key={i} className="pfrow">
-                      <input className="fin" value={m.name} onChange={e=>setPetMeds(p=>p.map((x,idx)=>idx===i?{...x,name:e.target.value}:x))} placeholder="Medication"/>
-                      <input className="fin" value={m.dose} onChange={e=>setPetMeds(p=>p.map((x,idx)=>idx===i?{...x,dose:e.target.value}:x))} placeholder="Dose"/>
-                      <input className="fin" value={m.frequency} onChange={e=>setPetMeds(p=>p.map((x,idx)=>idx===i?{...x,frequency:e.target.value}:x))} placeholder="How Often"/>
-                      <input className="fin" value={m.notes} onChange={e=>setPetMeds(p=>p.map((x,idx)=>idx===i?{...x,notes:e.target.value}:x))} placeholder="Notes (e.g. give with food)"/>
+                    <div key={i} className="pfgrid">
+                      <div className="field"><label>MEDICATION</label>
+                        <input value={m.name} onChange={e=>setPetMeds(p=>p.map((x,idx)=>idx===i?{...x,name:e.target.value}:x))} placeholder="e.g. Apoquel"/></div>
+                      <div className="field"><label>DOSE</label>
+                        <input value={m.dose} onChange={e=>setPetMeds(p=>p.map((x,idx)=>idx===i?{...x,dose:e.target.value}:x))} placeholder="e.g. 16 mg"/></div>
+                      <div className="field"><label>HOW OFTEN</label>
+                        <input value={m.frequency} onChange={e=>setPetMeds(p=>p.map((x,idx)=>idx===i?{...x,frequency:e.target.value}:x))} placeholder="e.g. Once a day"/></div>
+                      <div className="field"><label>NOTES</label>
+                        <input value={m.notes} onChange={e=>setPetMeds(p=>p.map((x,idx)=>idx===i?{...x,notes:e.target.value}:x))} placeholder="e.g. Give with food"/></div>
                     </div>
                   ))}
                   <div className="pfaddwrap"><button className="btn-mini" onClick={()=>setPetMeds(p=>[...p,EMPTY_MED])}><Plus size={12}/> Medication</button></div>
@@ -701,17 +724,24 @@ export function PetRecords() {
                 {/* About Your Beloved Pet */}
                 <div className="pfsection">
                   <div className="st">About Your Beloved Pet</div>
-                  <div className="pfrow">
-                    <input className="fin" value={petAbout.name} onChange={e=>setPetAbout(p=>({...p,name:e.target.value}))} placeholder="Name"/>
-                    <input className="fin" value={petAbout.dateOfBirth} onChange={e=>setPetAbout(p=>({...p,dateOfBirth:e.target.value}))} placeholder="Date of Birth"/>
-                    <select className="fin" value={petAbout.gender} onChange={e=>setPetAbout(p=>({...p,gender:e.target.value}))}>
-                      <option value="">Gender</option>
-                      <option>Male</option><option>Female</option><option>Unknown</option>
-                    </select>
-                    <input className="fin" value={petAbout.breed} onChange={e=>setPetAbout(p=>({...p,breed:e.target.value}))} placeholder="Breed"/>
-                    <input className="fin" value={petAbout.colour} onChange={e=>setPetAbout(p=>({...p,colour:e.target.value}))} placeholder="Colour"/>
-                    <input className="fin" value={petAbout.microchip} onChange={e=>setPetAbout(p=>({...p,microchip:e.target.value}))} placeholder="Microchip number"/>
-                    {/* Upload Documents */}
+                  <div className="pfgrid">
+                    <div className="field"><label>NAME</label>
+                      <input value={petAbout.name} onChange={e=>setPetAbout(p=>({...p,name:e.target.value}))} placeholder="e.g. Max"/></div>
+                    <div className="field"><label>DATE OF BIRTH</label>
+                      <input value={petAbout.dateOfBirth} onChange={e=>setPetAbout(p=>({...p,dateOfBirth:e.target.value}))} placeholder="e.g. Mar 4, 2019"/></div>
+                    <div className="field"><label>GENDER</label>
+                      <select value={petAbout.gender} onChange={e=>setPetAbout(p=>({...p,gender:e.target.value}))}>
+                        <option value="">Select</option>
+                        <option>Male</option><option>Female</option><option>Unknown</option>
+                      </select></div>
+                    <div className="field"><label>BREED</label>
+                      <input value={petAbout.breed} onChange={e=>setPetAbout(p=>({...p,breed:e.target.value}))} placeholder="e.g. Golden Retriever"/></div>
+                    <div className="field"><label>COLOUR</label>
+                      <input value={petAbout.colour} onChange={e=>setPetAbout(p=>({...p,colour:e.target.value}))} placeholder="e.g. Gold"/></div>
+                    <div className="field"><label>MICROCHIP NUMBER</label>
+                      <input value={petAbout.microchip} onChange={e=>setPetAbout(p=>({...p,microchip:e.target.value}))} placeholder="15-digit number"/></div>
+                  </div>
+                  <div className="field" style={{ marginTop: 12 }}><label>DOCUMENTS</label>
                     <div className="dropzone sm">
                       <span style={{ fontSize: 35.5 }}>📄</span>
                       <div className="dt" style={{ fontSize: 16 }}>Upload Documents</div>
@@ -723,21 +753,24 @@ export function PetRecords() {
                         toast.success(`"${doc.name}" attached — saved with the pet`);
                       }} size="sm" label="Scan or Upload"/>
                     </div>
-                    {petDocs.length > 0 && <div className="pfdocs">{petDocs.map(d=>(
-                      <span key={d} className="pfdoc">📄 {attachmentDisplayName(d)}
-                        <button type="button" title="Remove" onClick={() => setPetDocs(p => p.filter(x => x !== d))} style={{ marginLeft: 6, color: "#FC8181", background: "none", border: "none", cursor: "pointer" }}>×</button>
-                      </span>))}</div>}
                   </div>
+                  {petDocs.length > 0 && <div className="pfdocs" style={{ marginTop: 8 }}>{petDocs.map(d=>(
+                    <span key={d} className="pfdoc">📄 {attachmentDisplayName(d)}
+                      <button type="button" title="Remove" onClick={() => setPetDocs(p => p.filter(x => x !== d))} style={{ marginLeft: 6, color: "#FC8181", background: "none", border: "none", cursor: "pointer" }}>×</button>
+                    </span>))}</div>}
                 </div>
 
                 {/* Health Info */}
                 <div className="pfsection">
                   <div className="st">Health Info</div>
-                  <textarea className="fin" value={petMedHistory} onChange={e=>setPetMedHistory(e.target.value)} placeholder="Medical History Or Back Story On Your Pet" rows={4} style={{ resize: "none", marginBottom: 12 }}/>
+                  <div className="field" style={{ marginBottom: 12 }}><label>MEDICAL HISTORY</label>
+                    <textarea value={petMedHistory} onChange={e=>setPetMedHistory(e.target.value)} placeholder="Medical history or back story on your pet" rows={4} style={{ resize: "none" }}/></div>
                   {petVaccinations.map((v,i)=>(
-                    <div key={i} className="r-grid" style={{ marginTop: 0, marginBottom: 8 }}>
-                      <input className="fin" value={v.type} onChange={e=>setPetVaccinations(p=>p.map((x,idx)=>idx===i?{...x,type:e.target.value}:x))} placeholder="Vaccination Type"/>
-                      <input className="fin" value={v.date} onChange={e=>setPetVaccinations(p=>p.map((x,idx)=>idx===i?{...x,date:e.target.value}:x))} placeholder="Vaccination Date"/>
+                    <div key={i} className="pfgrid">
+                      <div className="field"><label>VACCINATION TYPE</label>
+                        <input value={v.type} onChange={e=>setPetVaccinations(p=>p.map((x,idx)=>idx===i?{...x,type:e.target.value}:x))} placeholder="e.g. Rabies"/></div>
+                      <div className="field"><label>VACCINATION DATE</label>
+                        <input value={v.date} onChange={e=>setPetVaccinations(p=>p.map((x,idx)=>idx===i?{...x,date:e.target.value}:x))} placeholder="e.g. Jan 12, 2026"/></div>
                     </div>
                   ))}
                   <div className="pfaddwrap"><button className="btn-mini" onClick={()=>setPetVaccinations(p=>[...p,{type:"",date:""}])}><Plus size={12}/> Vaccination</button></div>
@@ -746,10 +779,13 @@ export function PetRecords() {
                 {/* Vet Info */}
                 <div className="pfsection">
                   <div className="st">Vet Info</div>
-                  <div className="pfrow">
-                    <input className="fin" value={petVet.vetName} onChange={e=>setPetVet(p=>({...p,vetName:e.target.value}))} placeholder="Name"/>
-                    <input className="fin" value={petVet.vetPhone} onChange={e=>setPetVet(p=>({...p,vetPhone:e.target.value}))} placeholder="🇺🇸 +1  Phone"/>
-                    <input className="fin" value={petVet.vetEmail} onChange={e=>setPetVet(p=>({...p,vetEmail:e.target.value}))} placeholder="Email Address" type="email"/>
+                  <div className="pfgrid">
+                    <div className="field"><label>VET NAME</label>
+                      <input value={petVet.vetName} onChange={e=>setPetVet(p=>({...p,vetName:e.target.value}))} placeholder="e.g. Dr. Patel, Oak Street Animal Clinic"/></div>
+                    <div className="field"><label>PHONE</label>
+                      <input type="tel" value={petVet.vetPhone} onChange={e=>setPetVet(p=>({...p,vetPhone:e.target.value}))} placeholder="+1 (555) 000-0000"/></div>
+                    <div className="field"><label>EMAIL</label>
+                      <input value={petVet.vetEmail} onChange={e=>setPetVet(p=>({...p,vetEmail:e.target.value}))} placeholder="clinic@example.com" type="email"/></div>
                   </div>
                 </div>
 
@@ -757,13 +793,17 @@ export function PetRecords() {
                 <div className="pfsection">
                   <div className="st">Feeding</div>
                   {petFeedings.map((f,i)=>(
-                    <div key={i} className="pfrow">
-                      <input className="fin" value={f.foodType} onChange={e=>setPetFeedings(p=>p.map((x,idx)=>idx===i?{...x,foodType:e.target.value}:x))} placeholder="Food Type"/>
-                      <select className="fin" value={f.timeType} onChange={e=>setPetFeedings(p=>p.map((x,idx)=>idx===i?{...x,timeType:e.target.value}:x))}>
-                        {["Morning","Afternoon","Evening","Night","As Needed"].map(t=><option key={t}>{t}</option>)}
-                      </select>
-                      <input className="fin" value={f.quantity} onChange={e=>setPetFeedings(p=>p.map((x,idx)=>idx===i?{...x,quantity:e.target.value}:x))} placeholder="Quantity"/>
-                      <input className="fin" value={f.locationOfFood} onChange={e=>setPetFeedings(p=>p.map((x,idx)=>idx===i?{...x,locationOfFood:e.target.value}:x))} placeholder="Location of Food"/>
+                    <div key={i} className="pfgrid">
+                      <div className="field"><label>FOOD TYPE</label>
+                        <input value={f.foodType} onChange={e=>setPetFeedings(p=>p.map((x,idx)=>idx===i?{...x,foodType:e.target.value}:x))} placeholder="e.g. Dry kibble"/></div>
+                      <div className="field"><label>TIME OF DAY</label>
+                        <select value={f.timeType} onChange={e=>setPetFeedings(p=>p.map((x,idx)=>idx===i?{...x,timeType:e.target.value}:x))}>
+                          {["Morning","Afternoon","Evening","Night","As Needed"].map(t=><option key={t}>{t}</option>)}
+                        </select></div>
+                      <div className="field"><label>QUANTITY</label>
+                        <input value={f.quantity} onChange={e=>setPetFeedings(p=>p.map((x,idx)=>idx===i?{...x,quantity:e.target.value}:x))} placeholder="e.g. 1 cup"/></div>
+                      <div className="field"><label>WHERE THE FOOD IS</label>
+                        <input value={f.locationOfFood} onChange={e=>setPetFeedings(p=>p.map((x,idx)=>idx===i?{...x,locationOfFood:e.target.value}:x))} placeholder="e.g. Pantry, bottom shelf"/></div>
                     </div>
                   ))}
                   <div className="pfaddwrap"><button className="btn-mini" onClick={()=>setPetFeedings(p=>[...p,{foodType:"",timeType:"Morning",quantity:"",locationOfFood:""}])}><Plus size={12}/> Food</button></div>
@@ -772,7 +812,8 @@ export function PetRecords() {
 
               {/* Upload / Save button */}
               <div className="modal-foot">
-                <button className="save" onClick={guard(savePetRecord)} disabled={saving}>{editingId !== null ? "Save Changes" : "Upload"}</button>
+                <button className="save" onClick={guard(savePetRecord)} disabled={saving}>{editingId !== null ? "Save Changes" : "Add Pet Record"}</button>
+                <button className="btn-sec" onClick={closePetForm}>Cancel</button>
               </div>
             </div>
           </div>

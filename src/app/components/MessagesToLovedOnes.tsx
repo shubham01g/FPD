@@ -552,7 +552,7 @@ function ComposeModal({
                 </>
               ) : recipients.length === 0 && (
                 <span className="field-hint">
-                  Pick "Someone else" to type a name, or add them under Legacy, Guardian or Emergency Contacts.
+                  Pick "Someone else" to type a name, or add them under Legacy or Guardian Contacts.
                 </span>
               )}
             </div>

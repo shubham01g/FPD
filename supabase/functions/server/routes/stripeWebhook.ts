@@ -25,7 +25,8 @@ import { recordCommission, restoreForWonDispute, reverseForDispute, reverseForRe
 import { userForCustomer } from "../lib/billing/customers.ts";
 import { usd } from "../lib/billing/consent.ts";
 import { overageDeclinedEmail, paymentFailedEmail, renewalReminderEmail } from "../lib/email.ts";
-import { activateInvitedPartner, PARTNERSHIPS_MAILBOX, sameEmail, sendPartnerWelcome } from "../lib/partners.ts";
+import { saveAccountStatus, type StripeAccount } from "../lib/payoutAccounts.ts";
+import { activateInvitedPartner, ensurePartnerLogin, PARTNERSHIPS_MAILBOX, sameEmail, sendPartnerWelcome } from "../lib/partners.ts";
 
 // deno-lint-ignore no-explicit-any
 type Obj = Record<string, any>;
@@ -86,6 +87,9 @@ async function handle(event: StripeEvent) {
     case "charge.refunded": return await onChargeRefunded(obj.id);
     case "charge.dispute.created":
     case "charge.dispute.closed": return await onDispute(obj.id, event.type === "charge.dispute.closed");
+    // A partner/affiliate payout account (Stripe Connect, lib/payoutAccounts.ts)
+    // changed: bank added, requirements met. Pages also refresh on return.
+    case "account.updated": await saveAccountStatus(obj as unknown as StripeAccount); return;
   }
 }
 
@@ -160,9 +164,19 @@ async function invoiceUser(inv: Obj): Promise<string | null> {
 async function onCheckoutCompleted(sessionId: string) {
   const db = adminClient();
   const session = await stripe<Obj>("GET", `/checkout/sessions/${sessionId}`, {}, { expand: ["payment_intent.payment_method"] });
-  const userId = (session.metadata?.userId ?? session.client_reference_id) as string | undefined;
-  if (!userId || session.status !== "complete" || session.payment_status === "unpaid") return;
+  let userId = (session.metadata?.userId ?? session.client_reference_id) as string | undefined;
+  if (session.status !== "complete" || session.payment_status === "unpaid") return;
   const purchase = session.metadata?.purchaseType as string | undefined;
+  // Partner setup paid on the public onboarding page (routes/partnerPublic.ts):
+  // nobody was signed in, so the partner's own sign-in is made now.
+  let partnerTempPassword: string | null = null;
+  if (!userId && purchase === "partner_setup" && session.metadata?.publicCheckout === "1") {
+    const made = await partnerLoginForCheckout(session);
+    if (!made) return;
+    userId = made.userId;
+    partnerTempPassword = made.tempPassword;
+  }
+  if (!userId) return;
 
   if ((purchase === "plan" || purchase === "dr_addon") && session.subscription) {
     const sub = await retrieveSubscription(idOf(session.subscription)!);
@@ -209,7 +223,7 @@ async function onCheckoutCompleted(sessionId: string) {
     if (!client?.length) await must(db.from("wg_clients").insert({ user_id: userId, status: "intake", reason: "White Glove setup paid" }), "wg_clients insert");
   }
 
-  if (purchase === "partner_setup" || purchase === "wl_setup") await onOrgSetupPaid(session, userId, purchase);
+  if (purchase === "partner_setup" || purchase === "wl_setup") await onOrgSetupPaid(session, userId, purchase, partnerTempPassword);
 
   await must(db.from("billing_consents").update({ completed_at: nowIso() }).eq("checkout_session_id", session.id).is("completed_at", null), "billing_consents update");
 }
@@ -278,7 +292,32 @@ async function refundUnusablePass(session: Obj, userId: string, why: string) {
 /* Partner Program / White Label setup paid (migration 053). Idempotent on
    the Checkout session id. The team is told; the buyer gets Stripe's receipt,
    and a new partner gets the welcome email with their dashboard link. */
-async function onOrgSetupPaid(session: Obj, userId: string, purchase: "partner_setup" | "wl_setup") {
+/* The sign-in for a partner setup paid without one (metadata.loginEmail, set
+   by the server at checkout: the invited address, or the business email typed
+   on the form). Redelivered events find the partner already made and reuse its
+   sign-in, so a temporary password that was emailed is never replaced. A
+   failure is reported to the team rather than retried forever: the payment
+   stands and the team links the record by hand. */
+async function partnerLoginForCheckout(session: Obj): Promise<{ userId: string; tempPassword: string | null } | null> {
+  const db = adminClient();
+  const m = (session.metadata ?? {}) as Record<string, string>;
+  const { data: done } = await db.from("partners").select("user_id").eq("stripe_checkout_session_id", session.id).maybeSingle();
+  if (done?.user_id) return { userId: String(done.user_id), tempPassword: null };
+  try {
+    const login = await ensurePartnerLogin(m.loginEmail || m.contactEmail || "", m.contactName);
+    return { userId: login.userId, tempPassword: login.tempPassword };
+  } catch (err) {
+    const why = err instanceof Error ? err.message : String(err);
+    console.error("partner sign-in for checkout failed:", why);
+    await notifyTeam(`Partner paid, sign-in not created: ${m.orgName || "unknown"}`, [
+      `${m.orgName || "A business"} paid the Partner Program setup fee (Checkout ${session.id}) but their partner sign-in couldn't be created: ${why}`,
+      `Login email: ${m.loginEmail || "(none)"}. ${m.inviteCode ? `Invite code ${m.inviteCode} is still 'invited'.` : "No partner record was made."} Set it up by hand or refund.`,
+    ], PARTNERSHIPS_MAILBOX);
+    return null;
+  }
+}
+
+async function onOrgSetupPaid(session: Obj, userId: string, purchase: "partner_setup" | "wl_setup", tempPassword: string | null = null) {
   const db = adminClient();
   const m = (session.metadata ?? {}) as Record<string, string>;
   const paid = (session.amount_total ?? 0) / 100;
@@ -303,7 +342,7 @@ async function onOrgSetupPaid(session: Obj, userId: string, purchase: "partner_s
       if (invited) {
         await notifyTeam(`Partner activated: ${m.orgName}`, [`${m.orgName} paid the $${paid.toFixed(2)} Partner Program setup fee through their invite link.`,
           `Contact: ${m.contactName} <${m.contactEmail}>. Partner code ${invited.partner_code}.`], PARTNERSHIPS_MAILBOX);
-        await sendPartnerWelcome(String(invited.id));
+        await sendPartnerWelcome(String(invited.id), { tempPassword });
         return;
       }
     }
@@ -322,7 +361,7 @@ async function onOrgSetupPaid(session: Obj, userId: string, purchase: "partner_s
     if (error && error.code !== "23505") throw new Error(`partner insert failed: ${error.message}`);
     await notifyTeam(`New partner: ${m.orgName}`, [`${m.orgName} (${m.orgType || "organisation"}) paid the $${paid.toFixed(2)} Partner Program setup fee.`,
       `Contact: ${m.contactName} <${m.contactEmail}>${m.contactPhone ? `, ${m.contactPhone}` : ""}. Partner code ${code}.`], PARTNERSHIPS_MAILBOX);
-    if (created?.id) await sendPartnerWelcome(String(created.id));
+    if (created?.id) await sendPartnerWelcome(String(created.id), { tempPassword });
   } else {
     // Paying unlocks White Label at once (wl_entitlements, read by the app's
     // WLEntitlementContext). payment_ref is the PaymentIntent, which is what a

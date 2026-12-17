@@ -1,5 +1,7 @@
 import { Hono } from "npm:hono";
 import { adminClient } from "../lib/supabaseAdmin.ts";
+import { isLivemode, stripe, stripeMode } from "../lib/stripe.ts";
+import { connectNotEnabled, refreshPayoutAccount } from "../lib/payoutAccounts.ts";
 
 const payouts = new Hono();
 
@@ -16,7 +18,67 @@ payouts.get("/", async (c) => {
 
   const { data, error } = await q;
   if (error) return c.json({ error: error.message }, 500);
-  return c.json({ payouts: data });
+  // Whether each recipient has connected a bank through Stripe (item 16).
+  const ids = [...new Set((data ?? []).map((p) => p.recipient_user_id as string))];
+  const banks = new Map<string, { payoutsEnabled: boolean; detailsSubmitted: boolean; bankName: string | null; bankLast4: string | null }>();
+  if (ids.length) {
+    const { data: accts } = await adminClient().from("payout_accounts")
+      .select("user_id, payouts_enabled, details_submitted, bank_name, bank_last4, livemode").in("user_id", ids);
+    for (const a of accts ?? []) {
+      if (Boolean(a.livemode) !== isLivemode()) continue;
+      banks.set(a.user_id as string, { payoutsEnabled: Boolean(a.payouts_enabled), detailsSubmitted: Boolean(a.details_submitted), bankName: a.bank_name, bankLast4: a.bank_last4 });
+    }
+  }
+  return c.json({ payouts: (data ?? []).map((p) => ({ ...p, payout_account: banks.get(p.recipient_user_id as string) ?? null })) });
+});
+
+// POST /admin/payouts/:id/send-stripe — pays an open payout to the recipient's
+// Stripe Connect account (client fix list 2026-12-16, item 16): a transfer from
+// the platform's Stripe balance, which Stripe then pays out to their bank by
+// ACH. Marks the payout paid with the transfer id. The idempotency key is the
+// payout id, so a double click or a retry can never send it twice.
+payouts.post("/:id/send-stripe", async (c) => {
+  const id = c.req.param("id");
+  if (!stripeMode()) return c.json({ error: "Stripe is not configured" }, 503);
+  const db = adminClient();
+  const { data: payout, error } = await db.from("payouts")
+    .select("id, recipient_user_id, amount, status, payout_type, billing_period, stripe_transfer_id").eq("id", id).maybeSingle();
+  if (error) return c.json({ error: error.message }, 500);
+  if (!payout) return c.json({ error: "Payout not found" }, 404);
+  if (!["pending", "processing"].includes(String(payout.status))) return c.json({ error: `This payout is ${payout.status}; only a pending or processing payout can be sent.` }, 409);
+  const cents = Math.round(Number(payout.amount ?? 0) * 100);
+  if (cents < 100) return c.json({ error: "Stripe can't send less than $1.00. Pay this one outside the app and mark it paid." }, 400);
+
+  let account;
+  try {
+    account = await refreshPayoutAccount(String(payout.recipient_user_id));
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : "Couldn't read the recipient's Stripe account" }, 502);
+  }
+  if (!account) return c.json({ error: "This person hasn't connected a bank account yet. Ask them to open Payouts in their dashboard and click \"Connect bank account\"." }, 409);
+  if (!account.payouts_enabled) return c.json({ error: "Their Stripe setup isn't finished (Stripe still needs details from them), so it can't receive money yet." }, 409);
+
+  let transferId = payout.stripe_transfer_id as string | null;
+  if (!transferId) {
+    try {
+      const transfer = await stripe<{ id: string }>("POST", "/transfers", {
+        amount: cents, currency: "usd", destination: account.stripe_account_id,
+        description: `Final Pass Down ${payout.payout_type === "partnership" ? "partner" : "affiliate"} commission${payout.billing_period ? ` ${payout.billing_period}` : ""}`,
+        transfer_group: `payout_${payout.id}`,
+        metadata: { payoutId: String(payout.id), payoutType: String(payout.payout_type), recipientUserId: String(payout.recipient_user_id) },
+      }, { idempotencyKey: `payout-transfer-${payout.id}` });
+      transferId = transfer.id;
+    } catch (err) {
+      if (connectNotEnabled(err)) return c.json({ error: "Stripe Connect isn't switched on for this Stripe account yet." }, 503);
+      const msg = err instanceof Error ? err.message : "Stripe transfer failed";
+      return c.json({ error: /insufficient/i.test(msg) ? `Not enough available balance in Stripe to send this (${msg}). Add funds or wait for pending payments to become available.` : msg }, 502);
+    }
+  }
+  const { data: paid, error: upErr } = await db.from("payouts")
+    .update({ status: "paid", processed_at: new Date().toISOString(), stripe_transfer_id: transferId, payment_method: "stripe_connect" })
+    .eq("id", id).in("status", ["pending", "processing"]).select().maybeSingle();
+  if (upErr) return c.json({ error: `Sent (${transferId}), but the payout couldn't be marked paid: ${upErr.message}` }, 500);
+  return c.json({ payout: paid, transferId });
 });
 
 // POST /admin/payouts/generate { type: "affiliate"|"partnership", period? }

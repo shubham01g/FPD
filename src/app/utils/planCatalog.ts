@@ -65,6 +65,19 @@ export function usePlans(): Plan[] {
   return plans;
 }
 
+/* What each plan includes, as listed in every plan card — the public pricing
+ * page and the in-portal plan picker both read it. Marketing copy, not
+ * admin-editable data: keyed by subscription_plans.id. */
+const CORE_FEATURES = ["Document Vault", "Encrypted Documents", "Media Uploads", "Photos and Videos", "Legacy Messaging", "Text, Video & Voice Messages", "Calendar Reminders", "Access Control", "Advanced Security"];
+const UNLIMITED = ["Legacy Storage", "Unlimited Legacy Contacts", "Unlimited Guardian Contacts", ...CORE_FEATURES, "Priority Support", "Email Support"];
+export const PLAN_FEATURES: Record<string, string[]> = {
+  starter: ["Legacy Storage", "Legacy Contact", "Guardian Contact", ...CORE_FEATURES, "Email Support"],
+  foundation: ["Legacy Storage", "Legacy Contacts", "Guardian Contacts", ...CORE_FEATURES, "Email Support"],
+  family_archive: UNLIMITED,
+  legacy_pro: UNLIMITED,
+  legacy_vault: UNLIMITED,
+};
+
 export function formatStorage(gb: number): string {
   return gb >= 1024 ? `${+(gb / 1024).toFixed(1)} TB` : `${gb} GB`;
 }

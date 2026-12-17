@@ -100,6 +100,10 @@ export function IdentityVerifyDialog({ open, onClose, purpose, returnPath, onSat
               <div>
                 {purpose === "emergency_recovery"
                   ? "Before Emergency Recovery opens, we need to confirm it's really you."
+                  : purpose === "contact_invite"
+                  ? "We put security first. To finish accepting the invitation, confirm it's really you. You have 7 days, or the invitation is cancelled."
+                  : purpose === "onboarding"
+                  ? "We put security first on our platform. Before you start, confirm it's really you. It only takes a couple of minutes, once."
                   : "Confirm your identity once, so it's on file if you ever need Emergency Recovery."}
               </div>
               <ul>

@@ -49,11 +49,14 @@ import secretVault from "./routes/secretVault.ts";
 import receiptsRoute from "./routes/receipts.ts";
 import conciergePortal from "./routes/conciergePortal.ts";
 import partnerAccount from "./routes/partnerAccount.ts";
+import partnerPublic from "./routes/partnerPublic.ts";
+import payoutAccount from "./routes/payoutAccount.ts";
 import vitalCloneHandoff from "./routes/vitalCloneHandoff.ts";
 import legalConsent from "./routes/legalConsent.ts";
 import plaidRoute from "./routes/plaid.ts";
 import identityRoute from "./routes/identity.ts";
 import adminIdentity from "./routes/adminIdentity.ts";
+import adminSystemHealth from "./routes/adminSystemHealth.ts";
 
 const app = new Hono();
 // Supabase hands the function the full path INCLUDING the function's own name,
@@ -205,6 +208,11 @@ admin.use("/disaster-recovery/*", drGate);
 // the Legacy Management admins who grant Emergency Recovery both review them.
 admin.use("/identity", requireAnyModulePermission(["verification", "legacy_management"]));
 admin.use("/identity/*", requireAnyModulePermission(["verification", "legacy_management"]));
+// System Health: every admin may look; changes need Admin Team or Audit access.
+const healthGate = (c: Context, next: Next) =>
+  c.req.method === "GET" ? next() : requireAnyModulePermission(["admin_team", "audit"])(c, next);
+admin.use("/system-health", healthGate);
+admin.use("/system-health/*", healthGate);
 
 admin.route("/analytics", analytics);
 admin.route("/users", users);
@@ -234,6 +242,7 @@ admin.route("/white-glove", whiteGlove);
 admin.route("/wl-entitlements", wlEntitlements);
 admin.route("/disaster-recovery", drState);
 admin.route("/identity", adminIdentity);
+admin.route("/system-health", adminSystemHealth);
 
 api.route("/admin", admin);
 
@@ -250,7 +259,7 @@ account.use("*", requireUser);
 for (const path of ["/receipts", "/receipts/*", "/vault", "/vault/*", "/access", "/access/*", "/vital-clone", "/vital-clone/*", "/plaid", "/plaid/*"]) {
   account.use(path, requireSecondFactor);
 }
-for (const path of ["/billing", "/billing/*", "/contacts", "/contacts/*", "/partner", "/partner/*", "/affiliate", "/affiliate/*", "/legal", "/legal/*"]) {
+for (const path of ["/billing", "/billing/*", "/contacts", "/contacts/*", "/partner", "/partner/*", "/affiliate", "/affiliate/*", "/legal", "/legal/*", "/payouts", "/payouts/*"]) {
   account.use(path, requireSecondFactorForWrites);
 }
 account.route("/2fa", twoFactor);
@@ -266,12 +275,16 @@ account.route("/identity", identityRoute);
 account.route("/billing", billing);
 account.route("/contacts", contacts);
 account.route("/affiliate", affiliateJoin);
+// Stripe Connect bank details for affiliates and partners (routes/payoutAccount.ts).
+account.route("/payouts", payoutAccount);
 account.route("/vault", vaultReset);
 // The Access Portal: a Legacy/Guardian Contact reading what they were given.
 account.route("/access", contactAccess);
 api.route("/account", account);
 
 // Public, unauthenticated data for the customer-facing app.
+// Partner Program onboarding without a sign-in (routes/partnerPublic.ts).
+api.route("/public/partner", partnerPublic);
 api.route("/public", publicRoutes);
 
 // Scheduled jobs (pg_cron), authenticated by CRON_SECRET.

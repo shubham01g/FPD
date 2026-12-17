@@ -47,6 +47,7 @@ function LiveUpdatedBadge({ updatedAt, loading }: { updatedAt: number | null; lo
 }
 import { toast } from "sonner";
 import { useAuth } from "../../context/AuthContext";
+import { DEFAULT_WAIVER, WaiverLengthPicker, type WaiverLength } from "./WaiverLength";
 
 const GLASS: React.CSSProperties = { background:"#101728", border:"1px solid rgba(91,110,225,0.16)", borderRadius:20 };
 const MONO: React.CSSProperties = { fontFamily: "var(--font-mono)" };
@@ -297,16 +298,20 @@ function OnboardUserModal({ onClose, onCreated }: { onClose: () => void; onCreat
     whiteGlove:false, sendWelcome:true, notes:"",
   });
   const [saving, setSaving] = useState(false);
+  // How long the waiver lasts (client 12-16).
+  const [waiver, setWaiver] = useState<WaiverLength>(DEFAULT_WAIVER);
 
   const selectedPlan = findAdminPlan(PLANS, form.plan);
 
   async function submit() {
     if (!form.name.trim() || !form.email.trim()) { toast.error("Name and email are required"); return; }
+    if (form.subscriptionWaived && waiver.duration === "custom" && !waiver.until) { toast.error("Choose the date the waiver ends"); return; }
     setSaving(true);
     try {
       await adminApi.post("/users", {
         name: form.name, email: form.email, phone: form.phone || undefined, plan: form.plan,
         subscriptionWaived: form.subscriptionWaived, waiveReason: form.waiveReason, whiteGlove: form.whiteGlove,
+        ...(form.subscriptionWaived ? { waiveDuration: waiver.duration, waiveUntil: waiver.duration === "custom" ? waiver.until : undefined } : {}),
         notes: form.notes || undefined, sendWelcome: form.sendWelcome,
       });
       onCreated();
@@ -451,6 +456,7 @@ function OnboardUserModal({ onClose, onCreated }: { onClose: () => void; onCreat
                         </button>
                       ))}
                     </div>
+                    <div style={{ marginTop: 12 }}><WaiverLengthPicker value={waiver} onChange={setWaiver}/></div>
                   </div>
                 )}
               </div>
@@ -1636,7 +1642,13 @@ export function MasterAdmin({ onNavigate }: { onNavigate?: (page: AdminPageId) =
               })()}
             </div>
             <div className="p-6 rounded-2xl" style={GLASS}>
-              <h3 style={{ fontFamily:"var(--font-display)", fontSize:19, color:"#E8EDF5", marginBottom:16 }}>ID Verification Queue</h3>
+              <div className="flex items-center justify-between gap-2 flex-wrap" style={{ marginBottom:16 }}>
+                <h3 style={{ fontFamily:"var(--font-display)", fontSize:19, color:"#E8EDF5" }}>ID Verification Queue</h3>
+                {/* Didit analytics + switches live on their own page (client 12-16). */}
+                <button onClick={()=>onNavigate?.("identity-checks")} className="px-3 py-1.5 rounded-xl" style={{background:"rgba(91,110,225,0.15)",color:"#AEB9F5",fontWeight:700,fontSize:13.5}}>
+                  Identity Checks (Didit) analytics →
+                </button>
+              </div>
               {pending.length > 0 && (
                 <div className="flex items-center gap-2 mb-4 px-3 py-2 rounded-2xl" style={{background:"rgba(246,173,85,0.08)",border:"1px solid rgba(246,173,85,0.25)"}}>
                   <Clock size={13} color="#F6AD55"/>

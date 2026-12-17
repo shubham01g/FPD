@@ -81,7 +81,8 @@ export function AffiliateAdmin() {
   async function openDetail(aff: AffiliateRow) {
     setDetailAff(aff);
     setEditTier(aff.tier);
-    setEditRate(String(aff.commission_rate));
+    // Shown and typed as a percentage (15 = 15%); stored as a fraction (0.15).
+    setEditRate(String(Math.round(Number(aff.commission_rate) * 10000) / 100));
     setReferrals(null);
     setReferralsLoading(true);
     try {
@@ -96,11 +97,12 @@ export function AffiliateAdmin() {
 
   async function saveEdit() {
     if (!detailAff) return;
-    const rate = Number(editRate);
-    if (!Number.isFinite(rate) || rate < 0 || rate > 1) {
-      toast.error("Commission rate must be a decimal between 0 and 1 (e.g. 0.15 for 15%)");
+    const pct = Number(editRate.replace(/%/g, "").trim());
+    if (editRate.trim() === "" || !Number.isFinite(pct) || pct < 0 || pct > 100) {
+      toast.error("Enter the commission as a percentage from 0 to 100, for example 15 for 15%.");
       return;
     }
+    const rate = Math.round(pct * 100) / 10000;
     setSavingEdit(true);
     try {
       await adminApi.patch(`/affiliates/${detailAff.id}`, { tier: editTier, commission_rate: rate });
@@ -331,8 +333,13 @@ export function AffiliateAdmin() {
                 </select>
               </div>
               <div>
-                <label style={{ color: "var(--muted-foreground)", fontSize: 14, display: "block", marginBottom: 4 }}>Commission Rate</label>
-                <input value={editRate} onChange={(e) => setEditRate(e.target.value)} placeholder="0.15" className="w-full px-3 py-2 rounded-xl" style={{ background: "var(--secondary)", color: "var(--foreground)", fontSize: 16 }} />
+                <label htmlFor="aff-rate" style={{ color: "var(--muted-foreground)", fontSize: 14, display: "block", marginBottom: 4 }}>Commission Rate (%)</label>
+                <div className="relative">
+                  <input id="aff-rate" type="number" inputMode="decimal" min={0} max={100} step="0.01" value={editRate}
+                    onChange={(e) => setEditRate(e.target.value)} placeholder="15" className="w-full pl-3 pr-8 py-2 rounded-xl"
+                    style={{ background: "var(--secondary)", color: "var(--foreground)", fontSize: 16 }} />
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2" style={{ color: "var(--muted-foreground)", fontSize: 16, pointerEvents: "none" }}>%</span>
+                </div>
               </div>
             </div>
             <button onClick={saveEdit} disabled={savingEdit} className="w-full py-2.5 rounded-2xl font-semibold disabled:opacity-50 mb-6" style={{ background: "rgba(91,110,225,0.18)", color: "#AEB9F5", fontSize: 16 }}>

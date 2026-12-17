@@ -3,7 +3,9 @@
 // requireUser: the caller is the CONTACT, signed in with their own login.
 //
 //   GET  /invite/:token        can the signed-in user accept this invite?
-//   POST /invite/:token        accept it: link the contact row to this login
+//   POST /invite/:token        accept it: link the contact row to this login,
+//                              start the 7-day ID window (lib/contactInvites.ts)
+//                              and tell the member
 //   GET  /owners               every account that named this login, and
 //                              whether access is open yet
 //   GET  /:ownerId/sections    the sections and document folders open to them
@@ -26,6 +28,10 @@ import { Hono } from "npm:hono";
 import { adminClient } from "../lib/supabaseAdmin.ts";
 import type { AuthedUser } from "../middleware/userAuth.ts";
 import { sha256Hex } from "../lib/contactLink.ts";
+import {
+  IDENTITY_DAYS, contactIdRequired, diditReady, markContactsVerified, notifyOwnerAnswer, recordInviteEvent,
+} from "../lib/contactInvites.ts";
+import { identityVerifiedAt } from "../lib/identity.ts";
 import { formatRow, ownerColumn, sectionsFor, type PortalRow } from "../lib/accessSections.ts";
 import { stripe, stripeMode } from "../lib/stripe.ts";
 import { billingPaused, returnOrigin } from "../lib/billingConfig.ts";
@@ -50,17 +56,19 @@ interface Grant {
   expiresAt: string | null;
   /** Legacy only: the owner's continuation fee is paid (it may still await activation). */
   feePaid?: boolean;
+  /** Accepted, but the ID check is still to do: the invitation is cancelled after this. */
+  identityDueAt: string | null;
 }
 
 interface ContactRow {
-  id: string; owner_user_id: string; contact_type: Kind; verification_status: string;
+  id: string; owner_user_id: string; contact_type: Kind; verification_status: string; identity_due_at: string | null;
   allowed_folder_ids: string[] | null; owner: { full_name: string | null; email: string } | null;
 }
 
 /** Every grant this login holds, with its current status. */
 async function grantsFor(db: DB, userId: string): Promise<Grant[]> {
   const { data: rows, error } = await db.from("contacts")
-    .select("id, owner_user_id, contact_type, verification_status, allowed_folder_ids, owner:owner_user_id(full_name, email)")
+    .select("id, owner_user_id, contact_type, verification_status, identity_due_at, allowed_folder_ids, owner:owner_user_id(full_name, email)")
     .eq("contact_user_id", userId)
     .in("contact_type", ["legacy", "guardian"])
     .returns<ContactRow[]>();
@@ -93,6 +101,7 @@ async function grantsFor(db: DB, userId: string): Promise<Grant[]> {
       contactId: r.id, ownerId: r.owner_user_id, kind: r.contact_type,
       ownerName: r.owner?.full_name || r.owner?.email || "A Final Pass Down member",
       folders: r.allowed_folder_ids ?? [], expiresAt: null as string | null,
+      identityDueAt: r.verification_status === "pending" ? r.identity_due_at : null,
     };
     if (r.contact_type === "guardian") {
       const status: Status = r.verification_status === "verified" ? "active"
@@ -165,20 +174,21 @@ const notOpen = (c: { json: (b: unknown, s: number) => Response }) =>
 
 // ── Invite acceptance ───────────────────────────────────────────────────
 
-type InviteProblem = "invalid" | "expired" | "own_account" | "linked_other";
+type InviteProblem = "invalid" | "expired" | "own_account" | "linked_other" | "declined";
 
 async function inspectInvite(db: DB, token: string, user: AuthedUser) {
   if (!/^[0-9a-f]{64}$/.test(token)) return { row: null, problem: "invalid" as InviteProblem };
   const { data } = await db.from("contacts")
-    .select("id, full_name, contact_type, owner_user_id, contact_user_id, invite_token_expires_at, owner:owner_user_id(full_name, email)")
+    .select("id, full_name, email, contact_type, owner_user_id, contact_user_id, verification_status, invite_token_expires_at, owner:owner_user_id(full_name, email)")
     .eq("invite_token_hash", await sha256Hex(token))
     .in("contact_type", ["legacy", "guardian"])
     .maybeSingle<{
-      id: string; full_name: string; contact_type: Kind; owner_user_id: string; contact_user_id: string | null;
-      invite_token_expires_at: string | null; owner: { full_name: string | null; email: string } | null;
+      id: string; full_name: string; email: string | null; contact_type: Kind; owner_user_id: string; contact_user_id: string | null;
+      verification_status: string; invite_token_expires_at: string | null; owner: { full_name: string | null; email: string } | null;
     }>();
   if (!data) return { row: null, problem: "invalid" as InviteProblem };
   if (data.owner_user_id === user.id) return { row: data, problem: "own_account" as InviteProblem };
+  if (data.verification_status === "declined") return { row: data, problem: "declined" as InviteProblem };
   if (data.contact_user_id && data.contact_user_id !== user.id) return { row: data, problem: "linked_other" as InviteProblem };
   if (data.invite_token_expires_at && new Date(data.invite_token_expires_at).getTime() <= Date.now()) {
     return { row: data, problem: "expired" as InviteProblem };
@@ -196,6 +206,9 @@ access.get("/invite/:token", async (c) => {
     contactName: row.full_name,
     ownerName: row.owner?.full_name || row.owner?.email || "A Final Pass Down member",
     alreadyAccepted: row.contact_user_id === user.id,
+    verified: row.verification_status === "verified",
+    idDays: IDENTITY_DAYS,
+    idRequired: (await contactIdRequired()) && diditReady(),
   });
 });
 
@@ -205,15 +218,46 @@ access.post("/invite/:token", async (c) => {
   const { row, problem } = await inspectInvite(db, c.req.param("token"), user);
   if (problem || !row) return c.json({ ok: false, problem: problem ?? "invalid" }, 400);
 
+  // ID check (Admin → Identity Checks → "Contacts must verify their ID"):
+  // the contact has IDENTITY_DAYS to pass it or the invitation is cancelled.
+  // Only when Didit is set up, or nobody could ever pass it.
+  const idRequired = (await contactIdRequired(db)) && diditReady();
+  const firstAnswer = row.contact_user_id !== user.id;
+  const now = new Date();
+  const patch: Record<string, unknown> = {
+    contact_user_id: user.id, accepted_at: now.toISOString(), invite_token_hash: null, invite_token_expires_at: null,
+  };
+  if (idRequired && row.verification_status !== "verified") {
+    patch.identity_due_at = new Date(now.getTime() + IDENTITY_DAYS * 86_400_000).toISOString();
+    patch.identity_reminded_at = null;
+    if (row.verification_status === "not_sent" || row.verification_status === "expired") patch.verification_status = "pending";
+  }
+
   // Spend the link, and only if nobody else linked the row in the meantime.
   const { data: linked, error } = await db.from("contacts")
-    .update({ contact_user_id: user.id, accepted_at: new Date().toISOString(), invite_token_hash: null, invite_token_expires_at: null })
+    .update(patch)
     .eq("id", row.id)
     .or(`contact_user_id.is.null,contact_user_id.eq.${user.id}`)
     .select("id");
   if (error) return c.json({ error: error.message }, 500);
   if (!linked?.length) return c.json({ ok: false, problem: "linked_other" }, 400);
-  return c.json({ ok: true });
+
+  const contact = { id: row.id, full_name: row.full_name, email: row.email, contact_type: row.contact_type, owner_user_id: row.owner_user_id };
+  if (firstAnswer) {
+    await recordInviteEvent(db, contact, "accepted", {
+      actor: user.id, ip: (c.req.header("x-forwarded-for") ?? "").split(",")[0].trim() || null, ua: c.req.header("user-agent") ?? null,
+    });
+    await notifyOwnerAnswer(db, contact, true, idRequired);
+  }
+
+  // Already verified with an approved ID (e.g. a member who checked before):
+  // no new check, and no cost.
+  let verified = row.verification_status === "verified";
+  if (idRequired && !verified && await identityVerifiedAt(user.id)) verified = (await markContactsVerified(user.id)) > 0;
+  return c.json({
+    ok: true, idRequired: idRequired && !verified, verified,
+    identityDueAt: idRequired && !verified ? patch.identity_due_at ?? null : null, idDays: IDENTITY_DAYS,
+  });
 });
 
 // ── The legacy contact pays the continuation fee ────────────────────────

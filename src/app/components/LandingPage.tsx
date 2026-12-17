@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from "react-router";
 import { useWLPackages } from "../context/WLPackagesContext";
 import type { WLPackage } from "../services/wlPackages";
 import { publicApi } from "../services/publicApi";
-import { useProducts } from "../utils/planCatalog";
+import { PLAN_FEATURES, useProducts } from "../utils/planCatalog";
 import { useAdminFetch } from "../hooks/useAdminFetch";
 import { usePlatform } from "../services/platform";
 import {
@@ -373,7 +373,7 @@ function Hero({ onStart, onNavigate }: { onStart: () => void; onNavigate: (id: s
 function About({ onStart }: { onStart: () => void }) {
   const points = [
     "Store every document securely in one encrypted vault",
-    "Designate Legacy, Guardian & Emergency Contacts",
+    "Designate Legacy & Guardian Contacts",
     "Record video messages for loved ones to receive after you pass",
     "Plan your funeral, write your final wishes, answer life questions",
     "Keep medical, financial, and personal records organized",
@@ -458,7 +458,7 @@ function ContactsStory({ onNavigate }: { onNavigate: (id: string) => void }) {
   const points = [
     "Legacy Contacts receive your vault exactly when the time comes",
     "Guardian Contacts step in for approvals and emergencies",
-    "Emergency Contacts get instant access to critical information",
+    "Every contact accepts or declines your invitation, and you're told either way",
     "Every contact verifies their identity with government-issued ID",
   ];
   return (
@@ -744,15 +744,16 @@ type Plan = { id: string; name: string; price: number; priceAnnual: number; stor
 
 interface DBPlan { id: string; name: string; price_monthly: number; price_annual: number; storage_gb: number; max_contacts: number; overage_rate: number; pass_days?: number | null; }
 
-/* Marketing copy (feature bullets, color, "most popular" flag) isn't admin-editable data —
- * it stays here, keyed by the same plan id as subscription_plans, and is merged with the
- * live pricing/storage/contacts/overage numbers fetched from /public/plans. */
+/* Marketing copy (color, "most popular" flag) isn't admin-editable data — it stays here,
+ * keyed by the same plan id as subscription_plans, and is merged with the live
+ * pricing/storage/contacts/overage numbers fetched from /public/plans. The feature
+ * bullets live in utils/planCatalog (PLAN_FEATURES), shared with the in-portal plan picker. */
 const PLAN_META: Record<string, Pick<Plan, "color" | "popular" | "features">> = {
-  starter: { color: "#D99A6B", popular: false, features: ["Legacy Storage", "Legacy Contact", "Guardian Contact", "Document Vault", "Encrypted Documents", "Media Uploads", "Photos and Videos", "Legacy Messaging", "Text, Video & Voice Messages", "Calendar Reminders", "Access Control", "Advanced Security", "Email Support"] },
-  foundation: { color: "#6E90C9", popular: false, features: ["Legacy Storage", "Legacy Contacts", "Guardian Contacts", "Document Vault", "Encrypted Documents", "Media Uploads", "Photos and Videos", "Legacy Messaging", "Text, Video & Voice Messages", "Calendar Reminders", "Access Control", "Advanced Security", "Email Support"] },
-  family_archive: { color: "#A98CC7", popular: true, features: ["Legacy Storage", "Unlimited Legacy Contacts", "Unlimited Guardian Contacts", "Document Vault", "Encrypted Documents", "Media Uploads", "Photos and Videos", "Legacy Messaging", "Text, Video & Voice Messages", "Calendar Reminders", "Access Control", "Advanced Security", "Priority Support", "Email Support"] },
-  legacy_pro: { color: "#A98CC7", popular: false, features: ["Legacy Storage", "Unlimited Legacy Contacts", "Unlimited Guardian Contacts", "Document Vault", "Encrypted Documents", "Media Uploads", "Photos and Videos", "Legacy Messaging", "Text, Video & Voice Messages", "Calendar Reminders", "Access Control", "Advanced Security", "Priority Support", "Email Support"] },
-  legacy_vault: { color: "#ED8936", popular: false, features: ["Legacy Storage", "Unlimited Legacy Contacts", "Unlimited Guardian Contacts", "Document Vault", "Encrypted Documents", "Media Uploads", "Photos and Videos", "Legacy Messaging", "Text, Video & Voice Messages", "Calendar Reminders", "Access Control", "Advanced Security", "Priority Support", "Email Support"] },
+  starter: { color: "#D99A6B", popular: false, features: PLAN_FEATURES.starter },
+  foundation: { color: "#6E90C9", popular: false, features: PLAN_FEATURES.foundation },
+  family_archive: { color: "#A98CC7", popular: true, features: PLAN_FEATURES.family_archive },
+  legacy_pro: { color: "#A98CC7", popular: false, features: PLAN_FEATURES.legacy_pro },
+  legacy_vault: { color: "#ED8936", popular: false, features: PLAN_FEATURES.legacy_vault },
 };
 
 /* Same 5 plans, same numbers, kept as a fallback so the pricing page still

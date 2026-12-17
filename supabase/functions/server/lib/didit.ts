@@ -195,7 +195,9 @@ export const REVIEW_REASON_TEXT: Record<string, string> = {
 
 // ─── Emergency Recovery rules (pure) ──────────────────────────────────────
 
-export const PURPOSES = ["settings", "emergency_recovery"] as const;
+// contact_invite: a Legacy/Guardian Contact who accepted an invitation.
+// onboarding: a new member after choosing a plan ("we put security first").
+export const PURPOSES = ["settings", "emergency_recovery", "contact_invite", "onboarding"] as const;
 export type IdentityPurpose = typeof PURPOSES[number];
 export const isPurpose = (p: unknown): p is IdentityPurpose => PURPOSES.includes(p as IdentityPurpose);
 
