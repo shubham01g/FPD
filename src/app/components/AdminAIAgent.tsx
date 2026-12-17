@@ -46,7 +46,13 @@ function TypingIndicator() {
   );
 }
 
-export function AdminAIAgent({ inline = false }: { inline?: boolean }) {
+/**
+ * Ask Josh. In the admin portal it is opened from the "Ask Josh" item in the
+ * sidebar (client 2026-12-17: the floating circle sat on top of page buttons),
+ * so AdminLayout passes `open` / `onClose`. Without them it keeps its own
+ * floating button.
+ */
+export function AdminAIAgent({ inline = false, open: openProp, onClose }: { inline?: boolean; open?: boolean; onClose?: () => void }) {
   const platform = usePlatform();
   const ctx: GuideContext = {
     feeAmount: platform.continuationFee.amount, feeMonths: platform.continuationFee.months,
@@ -54,7 +60,10 @@ export function AdminAIAgent({ inline = false }: { inline?: boolean }) {
     partnerFee: platform.prices.partnerSetup, drMonthly: platform.prices.drMonthly, drYearly: platform.prices.drYearly,
     supportEmail: platform.support.email || null,
   };
-  const [open, setOpen] = useState(inline);
+  const controlled = openProp !== undefined;
+  const [openState, setOpenState] = useState(inline);
+  const open = controlled ? openProp : openState;
+  const setOpen = (v: boolean) => (controlled ? !v && onClose?.() : setOpenState(v));
   const [minimized, setMinimized] = useState(false);
   const [messages, setMessages] = useState<Message[]>([{
     id:"init", role:"agent",
@@ -82,8 +91,9 @@ export function AdminAIAgent({ inline = false }: { inline?: boolean }) {
 
   const wrapStyle: React.CSSProperties = inline
     ? { display:"flex", flexDirection:"column", height:"calc(100vh - 120px)", borderRadius:22, overflow:"hidden", border:"1.5px solid rgba(91,167,214,0.35)", background:"#101728", boxShadow:"0 0 0 1px rgba(91,167,214,0.12), 0 8px 24px rgba(0,0,0,0.35)" }
-    : { position:"fixed", bottom:96, right:24, zIndex:50, display:"flex", flexDirection:"column", borderRadius:22, overflow:"hidden", boxShadow:"0 0 0 1px rgba(91,167,214,0.12), 0 20px 60px rgba(0,0,0,0.5)", width:"min(390px, calc(100vw - 48px))", maxHeight:"calc(100vh - 116px)", height:minimized?"auto":580, background:"#101728", border:"1.5px solid rgba(91,167,214,0.35)" };
+    : { position:"fixed", bottom:controlled ? 24 : 96, right:24, zIndex:50, display:"flex", flexDirection:"column", borderRadius:22, overflow:"hidden", boxShadow:"0 0 0 1px rgba(91,167,214,0.12), 0 20px 60px rgba(0,0,0,0.5)", width:"min(390px, calc(100vw - 48px))", maxHeight:controlled ? "calc(100vh - 48px)" : "calc(100vh - 116px)", height:minimized?"auto":580, background:"#101728", border:"1.5px solid rgba(91,167,214,0.35)" };
 
+  if (!open && !inline && controlled) return null;
   if (!open && !inline) return (
     <button onClick={() => setOpen(true)} title="Ask Josh" aria-label="Ask Josh"
       className="flex items-center justify-center rounded-full shadow-2xl"
@@ -111,7 +121,7 @@ export function AdminAIAgent({ inline = false }: { inline?: boolean }) {
         <div className="flex items-center gap-1">
           <button onClick={reset} title="Reset" style={{ color:"rgba(255,255,255,0.6)", padding:4 }}><RefreshCw size={13}/></button>
           {!inline && <button onClick={()=>setMinimized(m=>!m)} style={{ color:"rgba(255,255,255,0.6)", padding:4 }}>{minimized?<Maximize2 size={13}/>:<Minimize2 size={13}/>}</button>}
-          {!inline && <button onClick={()=>setOpen(false)} style={{ color:"rgba(255,255,255,0.6)", padding:4 }}><X size={14}/></button>}
+          {!inline && <button onClick={()=>setOpen(false)} title="Close" aria-label="Close Ask Josh" style={{ color:"rgba(255,255,255,0.6)", padding:4 }}><X size={14}/></button>}
         </div>
       </div>
 
