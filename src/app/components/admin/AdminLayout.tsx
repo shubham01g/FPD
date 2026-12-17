@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import {
   Crown, Users, Handshake, DollarSign, Settings,
   Code, Mail, Layers, LogOut, Bell, BarChart3,
-  Shield, ChevronRight, UserCheck, PanelLeft, PanelLeftClose, CreditCard
+  Shield, ChevronRight, UserCheck, PanelLeft, PanelLeftClose, CreditCard, Sparkles
 } from "lucide-react";
 import fpdSquareLogo from "../../../imports/FPD_mark_square.png";
 import { FpdLogo } from "../FpdLogo";
@@ -96,6 +96,8 @@ interface AdminLayoutProps {
 
 export function AdminLayout({ currentPage, onNavigate, canOpen = () => true, onSignOut, children }: AdminLayoutProps) {
   const [collapsed, setCollapsed] = useState(false);
+  // Ask Josh opens from the sidebar, not a floating circle (client 2026-12-17).
+  const [joshOpen, setJoshOpen] = useState(false);
   const { authUser } = useAuth();
   const adminEmail = authUser?.email ?? "";
   const isActive = (id: AdminPageId) => currentPage === id;
@@ -195,8 +197,18 @@ export function AdminLayout({ currentPage, onNavigate, canOpen = () => true, onS
           ))}
         </nav>
 
-        {/* Footer — sign out */}
-        <div className="flex-shrink-0" style={{ borderTop: `1px solid ${BORDER}`, padding: collapsed ? "10px 12px" : "12px" }}>
+        {/* Footer — Ask Josh, sign out */}
+        <div className="flex-shrink-0 flex flex-col" style={{ borderTop: `1px solid ${BORDER}`, padding: collapsed ? "10px 12px" : "12px", gap: 8 }}>
+          <button onClick={() => setJoshOpen(o => !o)} title={collapsed ? "Ask Josh" : undefined} aria-label="Ask Josh" aria-expanded={joshOpen}
+            className="w-full flex items-center rounded-xl transition-all"
+            style={{
+              gap: collapsed ? 0 : 10, justifyContent: collapsed ? "center" : "flex-start",
+              padding: collapsed ? "10px 0" : "9px 11px",
+              background: joshOpen ? "rgba(91,167,214,0.24)" : "rgba(91,167,214,0.12)", border: "1px solid rgba(91,167,214,0.35)", color: TEXT,
+            }}>
+            <Sparkles size={15} color="#5BA7D6"/>
+            {!collapsed && <span style={{ fontSize: 15, fontWeight: 600 }}>Ask Josh</span>}
+          </button>
           <button onClick={onSignOut} title={collapsed ? "Exit Admin Portal" : undefined}
             className="w-full flex items-center rounded-xl transition-all"
             style={{
@@ -251,7 +263,7 @@ export function AdminLayout({ currentPage, onNavigate, canOpen = () => true, onS
         </main>
       </div>
 
-      <AdminAIAgent/>
+      <AdminAIAgent open={joshOpen} onClose={() => setJoshOpen(false)}/>
     </div>
   );
 }
