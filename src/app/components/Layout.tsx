@@ -55,7 +55,7 @@ const navGroups: NavGroup[] = [
     items: [
       { id: "file-cabinet", label: "File Cabinet", icon: <FolderOpen size={16}/>, highlight: true },
       { id: "legacy-vault", label: "Legacy Vault Export", icon: <Archive size={16}/> },
-      { id: "organize", label: "Folders & Reminders", icon: <Folder size={16}/> },
+      { id: "organize", label: "Reminders and Occasions", icon: <Bell size={16}/> },
       { id: "calendar", label: "Calendar", icon: <Calendar size={16}/> },
     ],
   },
@@ -322,7 +322,9 @@ export function Layout({ currentPage, onNavigate, onBack, onGoAdmin, onSignOut, 
         onMouseEnter={e => { if (!active) e.currentTarget.style.background = "rgba(91,110,225,0.12)"; }}
         onMouseLeave={e => { if (!active) e.currentTarget.style.background = "transparent"; }}>
         <span style={{ flexShrink: 0, color: "#FFFFFF", display: "flex" }}>{item.icon}</span>
-        {!collapsed && <span style={{ fontSize: 16, fontWeight: active ? 650 : 500, flex: 1, minWidth: 0, textAlign: "left", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{item.label}</span>}
+        {/* A long name wraps onto a second line rather than being cut off with
+            "…" ("Reminders and Occasions", "Messages to Loved Ones" at 264px). */}
+        {!collapsed && <span style={{ fontSize: 16, fontWeight: active ? 650 : 500, flex: 1, minWidth: 0, textAlign: "left", lineHeight: 1.3, overflowWrap: "break-word" }}>{item.label}</span>}
         {!collapsed && onLocked && item.id !== "dashboard" && <Lock size={13} aria-label="Needs a plan" style={{ color: MUTED, flexShrink: 0 }}/>}
         {!collapsed && !onLocked && item.badge && (
           <span style={{

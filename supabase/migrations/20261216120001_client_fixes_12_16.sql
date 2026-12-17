@@ -201,9 +201,12 @@ CREATE TABLE IF NOT EXISTS public.system_health_endpoints (
   method          TEXT        NOT NULL DEFAULT 'GET' CHECK (method IN ('GET','HEAD','POST')),
   expected_status INTEGER     NOT NULL DEFAULT 200,
   warn_ms         INTEGER     NOT NULL DEFAULT 1500,
+  -- Slower than this counts as down (NULL: only a failed answer is down).
+  down_ms         INTEGER,
   enabled         BOOLEAN     NOT NULL DEFAULT TRUE,
   created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE public.system_health_endpoints ADD COLUMN IF NOT EXISTS down_ms INTEGER;
 
 ALTER TABLE public.system_health_checks           ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.system_health_incidents        ENABLE ROW LEVEL SECURITY;
@@ -305,3 +308,60 @@ INSERT INTO public.email_templates (id, category, name, subject, trigger_event, 
   ('announcement',              'Messages',  'Admin announcement',                  '{{subject}}', 'announcement',              ARRAY['subject','content','app_name'], '{{content}}', TRUE),
   ('system_health_alert',       'Security',  'System Health alert (staff)',         '{{subject}}', 'system_health_alert',       ARRAY['subject','content','app_name'], '{{content}}', TRUE)
 ON CONFLICT (id) DO NOTHING;
+
+-- ── 7. Founders launch gate: invited Legacy / Guardian Contacts ─────────
+-- Until launch (migration 20261202130001) a sign-up needs the founders code.
+-- A person invited as a Legacy or Guardian Contact has no code, so they
+-- couldn't create the sign-in that accepting needs (fixes 6 and 11). The
+-- sign-up page now sends the invite link's token as contact_invite_token;
+-- it is let through only if it matches a live, unanswered invitation (same
+-- SHA-256 hex hash as lib/contactLink.ts). The token is never kept on the
+-- account. Everything else is the 12-02 function unchanged.
+CREATE OR REPLACE FUNCTION public.enforce_launch_gate()
+RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  g      public.launch_gate%ROWTYPE;
+  found_ BOOLEAN;
+  meta   JSONB := COALESCE(NEW.raw_user_meta_data, '{}'::jsonb);
+  token  TEXT  := meta->>'launch_gate_token';
+  cinv   TEXT  := meta->>'contact_invite_token';
+BEGIN
+  SELECT * INTO g FROM public.launch_gate WHERE id;
+  found_ := FOUND;
+
+  -- Never keep either token on the account, whatever happens next.
+  IF token IS NOT NULL OR cinv IS NOT NULL THEN
+    NEW.raw_user_meta_data := meta - 'launch_gate_token' - 'contact_invite_token';
+  END IF;
+
+  IF NOT found_ OR NOW() >= g.opens_at THEN
+    RETURN NEW;
+  END IF;
+
+  IF token IS NOT NULL AND token = g.server_token THEN
+    RETURN NEW;
+  END IF;
+
+  IF cinv ~ '^[0-9a-f]{64}$' AND EXISTS (
+    SELECT 1 FROM public.contacts c
+    WHERE c.invite_token_hash = encode(sha256(convert_to(cinv, 'UTF8')), 'hex')
+      AND c.contact_type IN ('legacy', 'guardian')
+      AND c.verification_status NOT IN ('declined', 'verified')
+      AND (c.invite_token_expires_at IS NULL OR c.invite_token_expires_at > NOW())
+  ) THEN
+    RETURN NEW;
+  END IF;
+
+  IF LOWER(BTRIM(COALESCE(meta->>'invite_code', ''))) = LOWER(g.invite_code) THEN
+    NEW.raw_user_meta_data := COALESCE(NEW.raw_user_meta_data, '{}'::jsonb)
+      || jsonb_build_object('invite_code', LOWER(g.invite_code));
+    RETURN NEW;
+  END IF;
+
+  RAISE EXCEPTION 'Only by invitation. Final Pass Down launches January 1, 2027.'
+    USING ERRCODE = 'P0001', HINT = 'launch_gate';
+END;
+$$;
+
+REVOKE EXECUTE ON FUNCTION public.enforce_launch_gate() FROM PUBLIC, anon, authenticated;
+GRANT  EXECUTE ON FUNCTION public.enforce_launch_gate() TO service_role;

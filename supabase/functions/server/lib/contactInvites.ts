@@ -1,7 +1,7 @@
 // Legacy / Guardian Contact invitations (client 12-16, fixes 1, 6 and 11).
 //
 //   sent      the member invites the contact (routes/contacts.ts)
-//   declined  the contact answers "No" (no sign-in needed: routes/contactInvitePublic.ts)
+//   declined  the contact answers "No" (no sign-in needed: routes/public.ts)
 //   accepted  the contact answers "Yes" and signs in (routes/contactAccess.ts).
 //             If ID checks for contacts are on (Admin → Identity Checks) they
 //             then have IDENTITY_DAYS to pass a Didit ID + face check.

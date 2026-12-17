@@ -322,6 +322,18 @@ function endpointBody(b: Record<string, unknown>, partial: boolean): { row?: Rec
   if ("method" in b) { const m = String(b.method).toUpperCase(); if (!["GET", "HEAD", "POST"].includes(m)) return { error: "Method must be GET, HEAD or POST." }; row.method = m; }
   if ("expectedStatus" in b) { const n = Number(b.expectedStatus); if (!Number.isInteger(n) || n < 100 || n > 599) return { error: "Expected status must be an HTTP code (100–599)." }; row.expected_status = n; }
   if ("warnMs" in b) { const n = Number(b.warnMs); if (!Number.isFinite(n) || n < 50 || n > 30000) return { error: "Slow threshold must be 50–30000 ms." }; row.warn_ms = Math.round(n); }
+  if ("downMs" in b) {
+    if (b.downMs === null || String(b.downMs).trim() === "") row.down_ms = null;
+    else {
+      const n = Number(b.downMs);
+      // A check gives up after 8 seconds (lib/systemHealth.ts), so a higher limit would never apply.
+      if (!Number.isFinite(n) || n < 50 || n > 8000) return { error: "Down threshold must be 50–8000 ms (a check gives up after 8 seconds), or left empty." };
+      row.down_ms = Math.round(n);
+    }
+  }
+  if (typeof row.warn_ms === "number" && typeof row.down_ms === "number" && row.down_ms <= row.warn_ms) {
+    return { error: "The down threshold must be higher than the slow threshold." };
+  }
   if (typeof b.enabled === "boolean") row.enabled = b.enabled;
   return { row };
 }

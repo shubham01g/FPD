@@ -125,15 +125,20 @@ async function probe(id: string): Promise<Result> {
   return { status: "unconfigured", latency_ms: null, detail: "Unknown service" };
 }
 
-export interface EndpointRow { id: string; name: string; url: string; method: string; expected_status: number; warn_ms: number; enabled: boolean }
+export interface EndpointRow { id: string; name: string; url: string; method: string; expected_status: number; warn_ms: number; down_ms?: number | null; enabled: boolean }
 
 export async function probeEndpoint(ep: EndpointRow): Promise<Result> {
-  return timed(async () => {
+  const r = await timed(async () => {
     const res = await fetch(ep.url, { method: ep.method, redirect: "follow", headers: { "User-Agent": "FinalPassDown-SystemHealth/1.0" } });
     await res.body?.cancel();
     const ok = res.status === ep.expected_status;
     return { ok, http: res.status, detail: ok ? `HTTP ${res.status}` : `Expected ${ep.expected_status}, got ${res.status}` };
   }, ep.warn_ms);
+  // The endpoint's own down threshold: an answer this slow counts as down.
+  if (ep.down_ms && r.status !== "outage" && r.latency_ms !== null && r.latency_ms > ep.down_ms) {
+    return { ...r, status: "outage", detail: `Too slow: ${r.latency_ms} ms (down above ${ep.down_ms} ms)` };
+  }
+  return r;
 }
 
 /** Only https URLs to public hosts can be monitored (no internal addresses). */

@@ -25,6 +25,9 @@ export interface SignUpDemographics {
   referralSource?: string;
   /** The founders invitation code; required until launch (see signupGate). */
   inviteCode?: string;
+  /** An invited Legacy / Guardian Contact's invite token: lets them past the
+   *  launch gate without the founders code (migration 20261216120001). */
+  contactInviteToken?: string;
 }
 
 /* Founders launch gate (migration 20261202130001). Until Final Pass Down
@@ -90,6 +93,7 @@ export async function signUpWithPassword(
         // The affiliate whose link brought them here (migration 041).
         referral_code: storedReferral() ?? undefined,
         invite_code: demographics?.inviteCode?.trim() || undefined,
+        contact_invite_token: demographics?.contactInviteToken || undefined,
       },
     },
   });

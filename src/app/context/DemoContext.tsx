@@ -291,7 +291,7 @@ interface DemoCtx {
   renameFolder: (id: string, name: string) => Promise<void>;
   /** Refuses (resolves false) while any document is still filed in the folder or its sub-folders. */
   deleteFolder: (id: string) => Promise<boolean>;
-  /* One-shot handoff so another page (Folders & Reminders) can open the File
+  /* One-shot handoff so another page can open the File
      Cabinet straight onto a folder. The cabinet consumes and clears it. */
   pendingFolderId: string | null;
   setPendingFolderId: (id: string | null) => void;

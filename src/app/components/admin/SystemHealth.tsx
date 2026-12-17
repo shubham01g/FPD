@@ -17,7 +17,7 @@
 import React, { useMemo, useState } from "react";
 import {
   AlertTriangle, Bell, CheckCircle, ChevronDown, ChevronRight, Clock, Database, Globe, Loader2,
-  Mail, Pause, Play, Plus, RefreshCw, Send, Server, Trash2, Users, Zap,
+  Mail, Pause, Pencil, Play, Plus, RefreshCw, Send, Server, Trash2, Users, Zap,
 } from "lucide-react";
 import { toast } from "sonner";
 import { adminApi } from "../../services/adminApi";
@@ -58,7 +58,7 @@ interface Recipient { id: string; name: string; email: string; role: string | nu
 interface TeamMember { id: string; name: string; email: string; role: string | null; phone: string | null; on_call: boolean }
 interface EndpointCheck { status: SvcStatus; latency_ms: number | null; http_status: number | null; detail: string | null; checked_at: string; source?: string }
 interface Endpoint {
-  id: string; name: string; url: string; method: string; expected_status: number; warn_ms: number; enabled: boolean;
+  id: string; name: string; url: string; method: string; expected_status: number; warn_ms: number; down_ms: number | null; enabled: boolean;
   last: EndpointCheck | null; uptime24h: number | null; avgLatency24h: number | null; spark: number[];
 }
 
@@ -466,10 +466,15 @@ function ApiMonitorPanel({ onChanged }: { onChanged: () => void }) {
   const eps = useAdminFetch(() => adminApi.get<{ endpoints: Endpoint[] }>("/system-health/endpoints"), [], 60_000);
   const { busy, run } = useAction();
   const [adding, setAdding] = useState(false);
-  const blank = { name: "", url: "https://", method: "GET", expectedStatus: "200", warnMs: "1500" };
+  const blank = { name: "", url: "https://", method: "GET", expectedStatus: "200", warnMs: "1500", downMs: "" };
   const [form, setForm] = useState(blank);
   const [history, setHistory] = useState<{ id: string; rows: EndpointCheck[] } | null>(null);
+  // Thresholds of one endpoint, being changed in place.
+  const [editing, setEditing] = useState<{ id: string; expectedStatus: string; warnMs: string; downMs: string } | null>(null);
+  const [filter, setFilter] = useState<"all" | "up" | "slow" | "down" | "paused">("all");
   const list = eps.data?.endpoints ?? [];
+  const stateOf = (e: Endpoint) => !e.enabled ? "paused" : e.last?.status === "operational" ? "up" : e.last?.status === "degraded" ? "slow" : e.last?.status === "outage" ? "down" : "none";
+  const shown = filter === "all" ? list : list.filter((e) => stateOf(e) === filter);
   const enabled = list.filter((e) => e.enabled);
   const upN = enabled.filter((e) => e.last?.status === "operational").length;
   const slowN = enabled.filter((e) => e.last?.status === "degraded").length;
@@ -502,19 +507,30 @@ function ApiMonitorPanel({ onChanged }: { onChanged: () => void }) {
             <div><label style={LABEL}>METHOD</label><select style={INPUT} value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value })}><option>GET</option><option>HEAD</option><option>POST</option></select></div>
             <div><label style={LABEL}>EXPECTED STATUS</label><input style={INPUT} inputMode="numeric" value={form.expectedStatus} onChange={(e) => setForm({ ...form, expectedStatus: e.target.value })}/></div>
             <div><label style={LABEL}>SLOW ABOVE (ms)</label><input style={INPUT} inputMode="numeric" value={form.warnMs} onChange={(e) => setForm({ ...form, warnMs: e.target.value })}/></div>
+            <div><label style={LABEL}>DOWN ABOVE (ms, optional)</label><input style={INPUT} inputMode="numeric" value={form.downMs} placeholder="e.g. 5000" onChange={(e) => setForm({ ...form, downMs: e.target.value })}/></div>
           </div>
           <div className="flex gap-2">
-            <Btn tone="primary" disabled={!form.name.trim() || busy !== null} onClick={() => void run("add", () => adminApi.post("/system-health/endpoints", { ...form, expectedStatus: Number(form.expectedStatus), warnMs: Number(form.warnMs) }), "Endpoint added", () => { setAdding(false); setForm(blank); refresh(); })}>{busy === "add" ? "Adding…" : "Add endpoint"}</Btn>
+            <Btn tone="primary" disabled={!form.name.trim() || busy !== null} onClick={() => void run("add", () => adminApi.post("/system-health/endpoints", { ...form, expectedStatus: Number(form.expectedStatus), warnMs: Number(form.warnMs), downMs: form.downMs.trim() === "" ? null : Number(form.downMs) }), "Endpoint added", () => { setAdding(false); setForm(blank); refresh(); })}>{busy === "add" ? "Adding…" : "Add endpoint"}</Btn>
             <Btn onClick={() => setAdding(false)}>Cancel</Btn>
           </div>
         </div>
       )}
 
       {eps.error && <div style={{ ...CARD, color: T.red }}>{eps.error}</div>}
+      <div className="flex items-center gap-2 flex-wrap">
+        <span style={{ color: T.sub, fontSize: 13.5 }}>Filter:</span>
+        {(["all", "up", "slow", "down", "paused"] as const).map((f) => (
+          <Btn key={f} tone={filter === f ? "primary" : "neutral"} onClick={() => setFilter(f)}>
+            {f === "all" ? `All (${list.length})` : `${f[0].toUpperCase()}${f.slice(1)} (${list.filter((e) => stateOf(e) === f).length})`}
+          </Btn>
+        ))}
+        <span style={{ marginLeft: "auto", color: T.muted, fontSize: 12.5, ...MONO }}>Checked by the server every 5 minutes</span>
+      </div>
       <div style={CARD}>
-        {list.length === 0 ? <Empty>{eps.loading ? "Loading…" : "No endpoints yet. Add any public https address to check it every 5 minutes."}</Empty> : (
+        {list.length === 0 ? <Empty>{eps.loading ? "Loading…" : "No endpoints yet. Add any public https address to check it every 5 minutes."}</Empty>
+          : shown.length === 0 ? <Empty>No endpoints match this filter.</Empty> : (
           <div className="space-y-2">
-            {list.map((e) => {
+            {shown.map((e) => {
               const st = e.last?.status ?? "none";
               const meta = e.enabled ? STATUS_META[st] : { label: "Paused", color: T.muted };
               return (
@@ -535,9 +551,21 @@ function ApiMonitorPanel({ onChanged }: { onChanged: () => void }) {
                     <Btn disabled={busy !== null} onClick={() => void run(`chk-${e.id}`, () => adminApi.post(`/system-health/endpoints/${e.id}/check`), "Checked", refresh)}>{busy === `chk-${e.id}` ? <Loader2 size={13} className="animate-spin"/> : <Zap size={13}/>} Check now</Btn>
                     <Btn disabled={busy !== null} onClick={() => void run(`tog-${e.id}`, () => adminApi.patch(`/system-health/endpoints/${e.id}`, { enabled: !e.enabled }), e.enabled ? "Paused" : "Resumed", refresh)}>{e.enabled ? <><Pause size={13}/> Pause</> : <><Play size={13}/> Resume</>}</Btn>
                     <Btn disabled={busy !== null} onClick={() => void showHistory(e.id)}><Clock size={13}/> {history?.id === e.id ? "Hide history" : "History"}</Btn>
+                    <Btn disabled={busy !== null} onClick={() => setEditing(editing?.id === e.id ? null : { id: e.id, expectedStatus: String(e.expected_status), warnMs: String(e.warn_ms), downMs: e.down_ms ? String(e.down_ms) : "" })}><Pencil size={13}/> Thresholds</Btn>
                     <Btn tone="danger" disabled={busy !== null} onClick={() => { if (window.confirm(`Stop monitoring ${e.name} and delete its history?`)) void run(`del-${e.id}`, () => adminApi.del(`/system-health/endpoints/${e.id}`), "Endpoint removed", refresh); }}><Trash2 size={13}/> Remove</Btn>
                   </div>
-                  {e.last?.detail && <div style={{ color: T.muted, fontSize: 12.5, marginTop: 6 }}>Last: {e.last.detail} · {ago(e.last.checked_at)} · expects {e.expected_status}, slow above {e.warn_ms} ms</div>}
+                  {e.last?.detail && <div style={{ color: T.muted, fontSize: 12.5, marginTop: 6 }}>Last: {e.last.detail} · {ago(e.last.checked_at)} · expects {e.expected_status}, slow above {e.warn_ms} ms{e.down_ms ? `, down above ${e.down_ms} ms` : ""}</div>}
+                  {editing?.id === e.id && (
+                    <div className="grid gap-3 items-end" style={{ marginTop: 10, gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))" }}>
+                      <div><label style={LABEL}>EXPECTED STATUS</label><input style={INPUT} inputMode="numeric" value={editing.expectedStatus} onChange={(ev) => setEditing({ ...editing, expectedStatus: ev.target.value })}/></div>
+                      <div><label style={LABEL}>SLOW ABOVE (ms)</label><input style={INPUT} inputMode="numeric" value={editing.warnMs} onChange={(ev) => setEditing({ ...editing, warnMs: ev.target.value })}/></div>
+                      <div><label style={LABEL}>DOWN ABOVE (ms, optional)</label><input style={INPUT} inputMode="numeric" value={editing.downMs} onChange={(ev) => setEditing({ ...editing, downMs: ev.target.value })}/></div>
+                      <div className="flex gap-2">
+                        <Btn tone="primary" disabled={busy !== null} onClick={() => void run(`thr-${e.id}`, () => adminApi.patch(`/system-health/endpoints/${e.id}`, { expectedStatus: Number(editing.expectedStatus), warnMs: Number(editing.warnMs), downMs: editing.downMs.trim() === "" ? null : Number(editing.downMs) }), "Thresholds saved", () => { setEditing(null); refresh(); })}>Save</Btn>
+                        <Btn onClick={() => setEditing(null)}>Cancel</Btn>
+                      </div>
+                    </div>
+                  )}
                   {history?.id === e.id && (
                     <div style={{ marginTop: 10, maxHeight: 260, overflowY: "auto" }}>
                       {history.rows.length === 0 ? <Empty>No checks yet.</Empty> : history.rows.map((h, i) => (
@@ -556,6 +584,15 @@ function ApiMonitorPanel({ onChanged }: { onChanged: () => void }) {
             })}
           </div>
         )}
+      </div>
+      <div className="flex items-center gap-4 flex-wrap" style={{ ...CARD, padding: "12px 18px", fontSize: 13 }}>
+        <span style={{ color: T.sub }}>Status key:</span>
+        {([["Up", T.green, "answered as expected, within the slow threshold"], ["Slow", T.amber, "answered, but above the slow threshold"],
+          ["Down", T.red, "wrong status, no answer in 8 s, or above the down threshold"], ["Paused", T.muted, "not being checked"]] as const).map(([l, c, d]) => (
+          <span key={l} className="inline-flex items-center gap-1.5" style={{ color: T.sub }}>
+            <span style={{ width: 7, height: 7, borderRadius: "50%", background: c }}/><strong style={{ color: c }}>{l}</strong> {d}
+          </span>
+        ))}
       </div>
     </div>
   );
