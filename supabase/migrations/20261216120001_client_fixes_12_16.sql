@@ -103,9 +103,12 @@ ALTER TABLE public.identity_verifications ADD CONSTRAINT identity_verifications_
   CHECK (purpose IN ('settings','emergency_recovery','contact_invite','onboarding'));
 
 -- 'true' / 'false'. members_since: members created before it are not asked.
+-- Both start OFF: Didit checks wait for the client's approval of the Privacy
+-- Policy wording, then an admin turns them on in Identity Checks (Didit),
+-- which also moves members_since to that moment.
 INSERT INTO public.admin_settings (key, value, updated_at) VALUES
-  ('didit_contacts_required', 'true', NOW()),
-  ('didit_members_required',  'true', NOW()),
+  ('didit_contacts_required', 'false', NOW()),
+  ('didit_members_required',  'false', NOW()),
   ('didit_members_since',     to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), NOW())
 ON CONFLICT (key) DO NOTHING;
 
