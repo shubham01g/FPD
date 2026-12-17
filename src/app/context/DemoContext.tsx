@@ -39,7 +39,9 @@ export interface VaultFolder {
 export interface Contact {
   id: string; type: "legacy"|"guardian"|"emergency"|"pet_emergency";
   name: string; relationship: string; email: string; phone: string;
-  verificationStatus: "verified"|"pending"|"not_sent"|"rejected"; accessLevel?: string; notes?: string; avatar: string; photo?: string;
+  verificationStatus: "verified"|"pending"|"not_sent"|"rejected"|"declined"|"expired"; accessLevel?: string;
+  /** Invitation answer: accepted (with the ID-check deadline), declined, or cancelled (expired). */
+  acceptedAt?: string | null; declinedAt?: string | null; identityDueAt?: string | null; expiredAt?: string | null; notes?: string; avatar: string; photo?: string;
   allowedFolderIds?: string[];
   idVerificationStatus?: "pending"|"approved"|"rejected" | null;
   idRejectionReason?: string | null;
@@ -204,6 +206,8 @@ function rowToContact(row: DBContact, latestIdv?: DBIdVerification): Contact {
     allowedFolderIds: row.allowed_folder_ids ?? [],
     idVerificationStatus: latestIdv?.status ?? null,
     idRejectionReason: latestIdv?.rejection_reason ?? null,
+    acceptedAt: row.accepted_at ?? null, declinedAt: row.declined_at ?? null,
+    identityDueAt: row.identity_due_at ?? null, expiredAt: row.expired_at ?? null,
   };
 }
 
@@ -681,7 +685,7 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
     const tid = toast.loading("Sending verification invite...");
     const { error, verificationStatus } = await db.sendContactInvite(id);
     if (error) { toast.error(`Invite not sent: ${error}`, { id: tid }); return; }
-    setContacts(c => c.map(x => x.id === id ? { ...x, verificationStatus: verificationStatus ?? x.verificationStatus } : x));
+    setContacts(c => c.map(x => x.id === id ? { ...x, verificationStatus: verificationStatus ?? x.verificationStatus, declinedAt: null, expiredAt: null } : x));
     toast.success("Invite email sent", { id: tid });
   }, []);
 

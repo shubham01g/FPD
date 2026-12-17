@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import {
   Crown, Users, Handshake, DollarSign, Settings,
   Code, Mail, Layers, LogOut, Bell, BarChart3,
-  Shield, ChevronRight, UserCheck, PanelLeft, PanelLeftClose, CreditCard
+  Shield, ChevronRight, UserCheck, PanelLeft, PanelLeftClose, CreditCard, ScanFace
 } from "lucide-react";
 import fpdSquareLogo from "../../../imports/FPD_mark_square.png";
 import { FpdLogo } from "../FpdLogo";
@@ -15,7 +15,7 @@ export type AdminPageId =
   | "enterprise-api" | "email-templates" | "white-label"
   | "continuation-fee-admin" | "partner-onboarding-admin"
   | "white-glove-admin" | "crypto-merchant" | "admin-roles"
-  | "admin-settings" | "payment-processors";
+  | "admin-settings" | "payment-processors" | "identity-checks";
 
 interface AdminNavItem {
   id: AdminPageId;
@@ -43,6 +43,7 @@ const adminGroups: { label: string; items: AdminNavItem[] }[] = [
   {
     label: "Operations",
     items: [
+      { id: "identity-checks",     label: "Identity Checks (Didit)", icon: <ScanFace size={16}/> },
       { id: "id-verification",     label: "ID Verification",   icon: <UserCheck size={16}/> },
       { id: "payout-management",   label: "Payouts",           icon: <DollarSign size={16}/> },
       { id: "subscription-config", label: "Subscription Config", icon: <Settings size={16}/> },

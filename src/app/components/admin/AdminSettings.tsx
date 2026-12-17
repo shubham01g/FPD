@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import {
   Globe, Shield, Bell, Mail, Database, Users, ToggleLeft, ToggleRight, RefreshCw, Plus, Trash2, AlertCircle, Download, Lock, Activity, Zap, Save, Info, AlertTriangle, CheckCircle, X, Key, UserX,
 } from "lucide-react";
-import { SERVICES as HEALTH_SERVICES } from "./SystemHealth";
+import { SERVICES as HEALTH_SERVICES } from "./healthProbes";
 import { toast } from "sonner";
 import { adminApi } from "../../services/adminApi";
 import { useAdminFetch } from "../../hooks/useAdminFetch";
@@ -960,9 +960,10 @@ export function AdminSettings({ onNavigate }: { onNavigate?: (page: AdminPageId)
             <table style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead>
                 <tr style={{ background: "rgba(159,122,234,0.04)" }}>
-                  {["Event ID","Admin","Action","Target","IP","Severity","Timestamp", ...(auditActions.canDelete ? [""] : [])].map(h => (
+                  {["Event ID","Admin","Action","Target","IP","Severity","Timestamp", ...(auditActions.canDelete ? ["Delete"] : [])].map(h => (
                     <th key={h} style={{ padding: "10px 14px", textAlign: "left", fontSize: 10,
-                      ...MONO, color: "#8A9AB8", fontWeight: 700, whiteSpace: "nowrap" }}>{h}</th>
+                      ...MONO, color: "#8A9AB8", fontWeight: 700, whiteSpace: "nowrap",
+                      ...(h === "Delete" ? { position: "sticky", right: 0, background: "#141B2D" } : {}) }}>{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -985,7 +986,8 @@ export function AdminSettings({ onNavigate }: { onNavigate?: (page: AdminPageId)
                       </span>
                     </td>
                     <td style={{ padding: "11px 14px", fontSize: 11, color: "#8A9AB8", whiteSpace: "nowrap" }}>{fmtWhen(e.created_at)}</td>
-                    {auditActions.canDelete && <td style={{ padding: "6px 10px" }}>{auditActions.deleteButton(e)}</td>}
+                    {/* Pinned to the right edge so it stays in view when the table scrolls sideways. */}
+                    {auditActions.canDelete && <td style={{ padding: "6px 10px", position: "sticky", right: 0, background: "#141B2D" }}>{auditActions.deleteButton(e)}</td>}
                   </tr>
                 ))}
                 {filteredAudit.length === 0 && (

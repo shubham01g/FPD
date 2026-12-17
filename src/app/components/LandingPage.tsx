@@ -373,7 +373,7 @@ function Hero({ onStart, onNavigate }: { onStart: () => void; onNavigate: (id: s
 function About({ onStart }: { onStart: () => void }) {
   const points = [
     "Store every document securely in one encrypted vault",
-    "Designate Legacy, Guardian & Emergency Contacts",
+    "Designate Legacy & Guardian Contacts",
     "Record video messages for loved ones to receive after you pass",
     "Plan your funeral, write your final wishes, answer life questions",
     "Keep medical, financial, and personal records organized",
@@ -458,7 +458,7 @@ function ContactsStory({ onNavigate }: { onNavigate: (id: string) => void }) {
   const points = [
     "Legacy Contacts receive your vault exactly when the time comes",
     "Guardian Contacts step in for approvals and emergencies",
-    "Emergency Contacts get instant access to critical information",
+    "Every contact accepts or declines your invitation, and you're told either way",
     "Every contact verifies their identity with government-issued ID",
   ];
   return (

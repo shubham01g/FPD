@@ -88,10 +88,14 @@ export function useAuditDelete(onChanged: () => void, total: number) {
     </label>
   ) : null;
 
+  /* A labelled button, not a bare icon: the client couldn't find the icon
+     at the far end of a wide table (12-16). */
   const deleteButton = (e: AuditEntryLike) => isSuper ? (
-    <button onClick={() => deleteEntry(e)} title="Delete this entry" aria-label="Delete this audit entry"
-      style={{ color: "#FC8181", background: "transparent", border: "none", cursor: "pointer", padding: 4, flexShrink: 0 }}>
-      <Trash2 size={13}/>
+    <button onClick={() => deleteEntry(e)} title="Delete this event" aria-label="Delete this audit event"
+      className="flex items-center gap-1 rounded-lg font-semibold"
+      style={{ color: "#FC8181", background: "rgba(252,129,129,0.08)", border: "1px solid rgba(252,129,129,0.25)",
+        cursor: "pointer", padding: "4px 10px", fontSize: 12.5, flexShrink: 0, whiteSpace: "nowrap" }}>
+      <Trash2 size={12}/> Delete
     </button>
   ) : null;
 

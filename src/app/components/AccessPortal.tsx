@@ -25,6 +25,7 @@ import {
   type GrantStatus, type OwnerSections, type PortalDocument, type SectionData, type SharedOwner,
 } from "../services/contactAccess";
 import { usePlatform } from "../services/platform";
+import { IdentityVerifyDialog } from "./identity/IdentityVerifyDialog";
 
 const TEXT = "#EFF2F9";
 const SOFT = "#BCC5DA";
@@ -80,7 +81,9 @@ function statusLine(o: SharedOwner): { text: string; color: string } {
     active: o.kind === "legacy"
       ? { text: o.expiresAt ? `Open until ${fmtDate(o.expiresAt)}` : "Open", color: LEGACY }
       : { text: "View-only access is open", color: GUARDIAN },
-    awaiting_verification: { text: "Waiting for Final Pass Down to verify you", color: WARN },
+    awaiting_verification: o.identityDueAt
+      ? { text: `Verify your identity by ${fmtDate(o.identityDueAt)} to finish accepting`, color: WARN }
+      : { text: "Waiting for Final Pass Down to verify you", color: WARN },
     awaiting_claim: { text: "Nothing is shared yet. Opens only after a claim on their passing is approved.", color: MUTED },
     awaiting_activation: o.feePaid
       ? { text: "Claim approved and the Legacy Continuation Fee is paid. Final Pass Down is opening access.", color: WARN }
@@ -102,10 +105,16 @@ export function AccessPortal() {
   const [section, setSection] = useState<SectionData | null>(null);
   const [docs, setDocs] = useState<PortalDocument[] | null>(null);
   const [busy, setBusy] = useState(false);
+  // An accepted invitation still waiting for the ID check (client 12-16).
+  const [verifyOpen, setVerifyOpen] = useState(false);
 
+  const loadOwners = () => listSharedOwners().then(setOwners).catch(e => setErr((e as Error).message));
+  useEffect(() => { void loadOwners(); }, []);
+  const idDue = (owners ?? []).filter(o => o.identityDueAt).sort((a, b) => a.identityDueAt!.localeCompare(b.identityDueAt!))[0];
+  // From the reminder email (?verify=1): open the check straight away.
   useEffect(() => {
-    listSharedOwners().then(setOwners).catch(e => setErr((e as Error).message));
-  }, []);
+    if (idDue && new URLSearchParams(window.location.search).get("verify") === "1") setVerifyOpen(true);
+  }, [idDue?.identityDueAt]);
 
   // Back from Stripe: the webhook records the fee within seconds.
   const payment = new URLSearchParams(window.location.search).get("payment");
@@ -278,6 +287,23 @@ export function AccessPortal() {
     body = (
       <>
         {err && <p className="err" style={{ marginBottom: 12 }}>{err}</p>}
+        {idDue && (
+          <div className="card" style={{ marginBottom: 14, borderColor: "rgba(217,165,94,0.45)", background: "rgba(217,165,94,0.08)" }}>
+            <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
+              <Shield size={20} color={WARN} style={{ flexShrink: 0, marginTop: 2 }} />
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 16.5, fontWeight: 650, marginBottom: 4 }}>Verify your identity by {fmtDate(idDue.identityDueAt ?? null)}</div>
+                <p style={{ margin: "0 0 12px" }}>
+                  We put security first. To finish accepting {idDue.ownerName}'s invitation, verify your identity with a photo ID and a selfie.
+                  If it isn't done by {fmtDate(idDue.identityDueAt ?? null)}, the invitation is cancelled.
+                </p>
+                <button className="btn" onClick={() => setVerifyOpen(true)}>Verify my identity</button>
+              </div>
+            </div>
+          </div>
+        )}
+        <IdentityVerifyDialog open={verifyOpen} onClose={() => { setVerifyOpen(false); void loadOwners(); }}
+          purpose="contact_invite" returnPath="/access" onSatisfied={() => void loadOwners()} />
         {payment === "success" && (
           <p style={{ marginBottom: 12, color: "#9AD7B5", fontSize: 15 }}>
             Thank you. Stripe has your payment and emails your receipt. Final Pass Down will open access once it's activated.

@@ -62,7 +62,7 @@ export type PlanWallReason = "choose" | "cancelled" | "starter_ended";
  *  member can look around, but every feature opens the plan picker. */
 export function LockedPortalBanner({ reason, onChoose }: { reason: PlanWallReason; onChoose: () => void }) {
   const text = reason === "choose"
-    ? "Your account isn't active yet. Look around, then choose a plan to unlock every feature."
+    ? "You must choose a plan to get access. Nothing on your dashboard works until you do."
     : reason === "starter_ended"
       ? "Your 14-day Starter has ended. Everything you stored is safe. Choose a plan to unlock your vault again."
       : "Your plan has ended. Everything you stored is safe. Choose a plan to unlock your vault again.";

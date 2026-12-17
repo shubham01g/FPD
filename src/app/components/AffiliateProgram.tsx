@@ -7,6 +7,7 @@ import { useAuth } from "../context/AuthContext";
 import heroAffiliatePhoto from "../../imports/affiliateprogram_hero_photo.webp";
 import { FPD_EMAIL } from "../utils/fpdEmails";
 import { publicOrigin } from "../utils/publicOrigin";
+import { PayoutAccountCard } from "./PayoutAccountCard";
 
 /* ── Royal Vault Blue palette (matched to the redesigned dashboard, calendar, AI assistant) ── */
 const TEXT    = "#EFF2F9";
@@ -361,6 +362,13 @@ export function AffiliateProgram() {
             </div>
           </div>
         </div>
+
+        {/* ── Bank for payouts (Stripe Connect, client fix list 2026-12-16 item 16) ── */}
+        {affiliate && (
+          <div className="card">
+            <PayoutAccountCard returnPath="/dashboard?page=affiliate" cardStyle={{}} text={TEXT} muted={MUTED}/>
+          </div>
+        )}
 
         {/* ── Referral table ── */}
         <div className="card" style={{ overflow: "hidden" }} ref={referralsRef}>

@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { adminApi } from "../../services/adminApi";
 import { useAdminFetch } from "../../hooks/useAdminFetch";
 import { usePlans } from "../../utils/planCatalog";
+import { DEFAULT_WAIVER, WaiverLengthPicker, waiverBody, type WaiverLength } from "./WaiverLength";
 
 /* One account's billing for admins (GET /admin/user-billing/:id): what it
    has, what it paid, and the actions that change it. Every action goes
@@ -40,7 +41,8 @@ export function AdminUserBillingPanel({ userId, onChanged }: { userId: string; o
   const { data, loading, error, refetch } = useAdminFetch(() => adminApi.get<Billing>(`/user-billing/${userId}`), [userId]);
   const plans = usePlans().filter(p => p.billable);
   const [busy, setBusy] = useState<string | null>(null);
-  const [form, setForm] = useState<null | "refund-end" | "comp" | "change">(null);
+  const [form, setForm] = useState<null | "refund-end" | "comp" | "change" | "comp-length">(null);
+  const [waiver, setWaiver] = useState<WaiverLength>(DEFAULT_WAIVER);
   const [reason, setReason] = useState("");
   const [amount, setAmount] = useState("");
   const [planId, setPlanId] = useState("foundation");
@@ -86,6 +88,7 @@ export function AdminUserBillingPanel({ userId, onChanged }: { userId: string; o
           {paidPlan && <Btn tone="danger" disabled={busy !== null} onClick={() => setForm(form === "refund-end" ? null : "refund-end")}><RotateCcw size={12}/> Refund &amp; end plan</Btn>}
           {paidPlan && <Btn disabled={busy !== null} onClick={() => setForm(form === "change" ? null : "change")}><ArrowUpDown size={12}/> Change plan</Btn>}
           {!paidPlan && !comped && <Btn disabled={busy !== null} onClick={() => setForm(form === "comp" ? null : "comp")}><Gift size={12}/> Comp a plan</Btn>}
+          {comped && <Btn disabled={busy !== null} onClick={() => setForm(form === "comp-length" ? null : "comp-length")}><Gift size={12}/> Change waiver length</Btn>}
           {comped && <Btn tone="danger" disabled={busy !== null} onClick={() => { if (window.confirm("End this comped plan? The account will be asked to choose a paid plan.")) void act("uncomp", () => adminApi.del(`/user-billing/${userId}/comp`), "Comped plan ended"); }}>End comped plan</Btn>}
         </div>
 
@@ -102,6 +105,23 @@ export function AdminUserBillingPanel({ userId, onChanged }: { userId: string; o
           </div>
         )}
 
+        {comped && (
+          <div style={{ marginTop: 10, fontSize: 14.5, color: "#C9D3E6" }}>
+            Fee waived{planSub?.current_period_end ? <> until <strong>{day(planSub.current_period_end)}</strong>. The plan ends by itself then and the member is asked to choose a paid plan.</> : <> with <strong>no end date</strong>.</>}
+          </div>
+        )}
+
+        {form === "comp-length" && comped && (
+          <div className="flex flex-wrap items-center gap-2 mt-4">
+            <WaiverLengthPicker value={waiver} onChange={setWaiver}/>
+            <Btn tone="primary" disabled={busy !== null || (waiver.duration === "custom" && !waiver.until)} onClick={() =>
+              void act("comp-length", () => adminApi.patch(`/user-billing/${userId}/comp`, waiverBody(waiver)), "Waiver length saved")}>
+              {busy === "comp-length" ? "Saving…" : "Save"}
+            </Btn>
+            <div style={{ width: "100%", color: "#8A9AB8", fontSize: 13 }}>The new length counts from today.</div>
+          </div>
+        )}
+
         {(form === "comp" || form === "change") && (
           <div className="flex flex-wrap items-end gap-2 mt-4">
             <select value={planId} onChange={e => setPlanId(e.target.value)} style={INPUT}>
@@ -113,8 +133,9 @@ export function AdminUserBillingPanel({ userId, onChanged }: { userId: string; o
               </select>
             )}
             {form === "comp" && <input placeholder="Reason (required)" value={reason} onChange={e => setReason(e.target.value)} style={{ ...INPUT, flex: 1, minWidth: 220 }}/>}
-            <Btn tone="primary" disabled={busy !== null || (form === "comp" && !reason.trim())} onClick={() => form === "comp"
-              ? void act("comp", () => adminApi.post(`/user-billing/${userId}/comp`, { planId, reason }), `${planName(planId)} comped`)
+            {form === "comp" && <div style={{ width: "100%" }}><WaiverLengthPicker value={waiver} onChange={setWaiver}/></div>}
+            <Btn tone="primary" disabled={busy !== null || (form === "comp" && (!reason.trim() || (waiver.duration === "custom" && !waiver.until)))} onClick={() => form === "comp"
+              ? void act("comp", () => adminApi.post(`/user-billing/${userId}/comp`, { planId, reason, ...waiverBody(waiver) }), `${planName(planId)} comped`)
               : void act("change", () => adminApi.post(`/user-billing/${userId}/change-plan`, { planId, interval }), "Plan change applied (upgrades now, downgrades at period end)")}>
               {busy ? "Working…" : form === "comp" ? "Comp plan" : "Change plan"}
             </Btn>
@@ -131,7 +152,7 @@ export function AdminUserBillingPanel({ userId, onChanged }: { userId: string; o
             <span style={{ ...MONO, fontSize: 12.5, color: "#8A9AB8", minWidth: 190 }}>{s.id}</span>
             <span style={{ flex: 1 }}>
               {s.product_line === "plan" ? planName(s.plan_id) : "Disaster Recovery"} {s.interval ? `· ${s.interval}ly` : ""} · <strong>{s.status}</strong>
-              {s.current_period_end ? ` · ${!ACCESS.includes(s.status) ? "ended" : s.cancel_at_period_end ? "ends" : "renews"} ${day(s.ended_at ?? s.current_period_end)}` : ""}
+              {s.current_period_end ? ` · ${!ACCESS.includes(s.status) ? "ended" : s.id.startsWith("comp_") ? "waived until" : s.cancel_at_period_end ? "ends" : "renews"} ${day(s.ended_at ?? s.current_period_end)}` : ""}
               {s.pending_plan_id ? ` · switching to ${planName(s.pending_plan_id)} on ${day(s.pending_change_at)}` : ""}
               {s.comp_reason ? ` · comp: ${s.comp_reason} (${s.comp_granted_by ?? "admin"})` : ""}
             </span>

@@ -8,9 +8,23 @@
 // - sendPartnerWelcome: the partner's welcome email. It links to the partner
 //   DASHBOARD (/partner). The referral link lives in the dashboard, not in the
 //   email (the client: "Partner is supposed to be sent dashboard link").
+//
+// Partner logins (client fix list 2026-12-16, item 4): a business invited by
+// an admin no longer signs up for a member account. When its record becomes
+// active (setup fee paid, or waived), ensurePartnerLogin creates a sign-in
+// for the invited address with a temporary password, and the welcome email
+// carries that password and a link to /partner/login. app_metadata (only the
+// server can write it) marks the account:
+//   partner_only          the sign-in opens the partner dashboard, never the
+//                         member dashboard (App.tsx sends it to /partner)
+//   must_change_password  the dashboard asks for a new password first;
+//                         POST /account/password clears it
+// An address that already has a member account keeps it: the partner record
+// is linked to it and the email says to use the existing password.
 import { adminClient } from "./supabaseAdmin.ts";
 import { defaultOrigin } from "./origins.ts";
-import { EMAIL_CONFIGURED, noticeEmail, sendEmail } from "./email.ts";
+import { EMAIL_CONFIGURED, partnerWelcomeEmail, sendEmail } from "./email.ts";
+import { launchGateMetadata } from "./launchGate.ts";
 
 export const PARTNER_TIERS = [
   { tier: 1, rate: 20, min: 1, label: "1–50 active accounts" },
@@ -110,13 +124,92 @@ export async function activateInvitedPartner(o: {
 }
 
 export const partnerDashboardUrl = (origin?: string | null) => `${origin || defaultOrigin()}/partner`;
+export const partnerLoginUrl = (origin?: string | null) => `${origin || defaultOrigin()}/partner/login`;
+
+/** A one-time password: 12 characters from a 31-letter alphabet without
+ *  look-alikes (0/O, 1/I/L), about 59 bits. Same shape as concierge staff. */
+export function partnerTempPassword(): string {
+  const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  const chars = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => alphabet[b % alphabet.length]).join("");
+  return `${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8)}`;
+}
+
+/** Escapes LIKE wildcards so an address is matched literally. */
+const likeLiteral = (s: string) => s.replace(/[\\%_]/g, (m) => `\\${m}`);
+
+export interface PartnerLogin {
+  userId: string;
+  email: string;
+  /** Set when this call created the sign-in or gave it a fresh temporary password. */
+  tempPassword: string | null;
+}
+
+/** Whether an auth user is a partner-only sign-in still on its temporary password. */
+async function stillOnTempPassword(userId: string): Promise<boolean> {
+  const { data } = await adminClient().auth.admin.getUserById(userId);
+  const meta = (data?.user?.app_metadata ?? {}) as Record<string, unknown>;
+  return meta.partner_only === true && meta.must_change_password === true;
+}
+
+/** Gives a partner-only sign-in that never replaced its temporary password a
+ *  new one (we don't keep the old one, so it can't be emailed again). */
+async function reissueTempPassword(userId: string): Promise<string | null> {
+  if (!(await stillOnTempPassword(userId))) return null;
+  const temp = partnerTempPassword();
+  const { error } = await adminClient().auth.admin.updateUserById(userId, { password: temp });
+  if (error) throw new Error(`could not set a temporary password: ${error.message}`);
+  return temp;
+}
 
 /**
- * The partner's welcome email with their dashboard link. Sent once per
- * partner (welcome_sent_at) unless `force` (the admin's "Resend").
+ * The sign-in a partner record belongs to, for the invited address. Creates a
+ * partner-only sign-in with a temporary password when the address has none.
+ * An existing member account is reused as it is (its password is never
+ * touched). Throws when the address belongs to a sign-in that has no member
+ * row (admin or concierge staff), which can't own a partner record.
+ */
+export async function ensurePartnerLogin(email: string, fullName?: string | null): Promise<PartnerLogin> {
+  const address = String(email ?? "").trim().toLowerCase();
+  if (!EMAIL_RE.test(address)) throw new Error("The partner record has no valid email address to sign in with.");
+  const db = adminClient();
+  const { data: found, error: findErr } = await db.from("users").select("id, email")
+    .ilike("email", likeLiteral(address)).limit(1).maybeSingle();
+  if (findErr) throw new Error(`account lookup failed: ${findErr.message}`);
+  if (found) {
+    // A webhook retried after the sign-in was made, or an admin resend: a
+    // partner-only sign-in still on its temporary password gets a new one.
+    return { userId: String(found.id), email: String(found.email), tempPassword: await reissueTempPassword(String(found.id)) };
+  }
+
+  const tempPassword = partnerTempPassword();
+  const { data: created, error } = await db.auth.admin.createUser({
+    email: address,
+    password: tempPassword,
+    email_confirm: true,
+    // launchGateMetadata: the server may create a sign-in before launch day.
+    user_metadata: { full_name: String(fullName ?? "").trim() || address.split("@")[0], ...(await launchGateMetadata(db)) },
+    app_metadata: { partner_only: true, must_change_password: true },
+  });
+  if (error || !created?.user) {
+    throw new Error(/already|registered|exists/i.test(error?.message ?? "")
+      ? `${address} already has a Final Pass Down staff or admin sign-in. Use a different email for the partner.`
+      : `could not create the partner sign-in: ${error?.message ?? "unknown error"}`);
+  }
+  return { userId: created.user.id, email: address, tempPassword };
+}
+
+/**
+ * The partner's welcome email: the link to /partner/login and how to sign
+ * in, with the temporary password when there is one. Sent once per partner
+ * (welcome_sent_at) unless `force` (the admin's "Resend"). A resend to a
+ * partner-only sign-in that never changed its temporary password issues a
+ * new temporary password, since the first one isn't kept.
  * Never throws: a failed email must not undo an activation.
  */
-export async function sendPartnerWelcome(partnerId: string, o: { origin?: string | null; force?: boolean } = {}): Promise<{ sent: boolean; reason?: string }> {
+export async function sendPartnerWelcome(
+  partnerId: string,
+  o: { origin?: string | null; force?: boolean; tempPassword?: string | null } = {},
+): Promise<{ sent: boolean; reason?: string }> {
   if (!EMAIL_CONFIGURED) return { sent: false, reason: "Email sending isn't set up on this deployment." };
   const db = adminClient();
   try {
@@ -130,25 +223,20 @@ export async function sendPartnerWelcome(partnerId: string, o: { origin?: string
     // The dashboard opens for the sign-in that owns the record.
     const { data: owner } = await db.from("users").select("email").eq("id", p.user_id).maybeSingle();
     const signInEmail = String(owner?.email ?? p.contact_email ?? "");
-    const to = String(p.contact_email || signInEmail).trim();
+    const to = String(signInEmail || p.contact_email).trim();
     if (!to) return { sent: false, reason: "No email address on the partner record" };
-    const rate = Math.round(Number(p.commission_rate ?? 0.2) * 100);
-    const org = String(p.organization_name ?? "Your organization");
+    const tempPassword = o.tempPassword ?? (o.force ? await reissueTempPassword(String(p.user_id)) : null);
 
     await sendEmail({
       to,
-      ...noticeEmail({
-        name: String(p.contact_name || "").trim() || org,
-        heading: "Your partner dashboard is ready",
-        paragraphs: [
-          `${org} is now a Final Pass Down partner. You start on Tier ${p.tier ?? 1}: ${rate}% of what every member you refer pays for their plan, for as long as they stay subscribed. Your tier rises automatically at 51 and 101 active accounts.`,
-          "Your partner dashboard has your referral link, the accounts you've referred, your earnings and your payouts.",
-          signInEmail ? `Sign in with ${signInEmail} to open it.` : "Sign in to open it.",
-        ],
-        button: { href: partnerDashboardUrl(o.origin), label: "Open my partner dashboard" },
-        category: "partnership_welcome",
-        replyTo: PARTNERSHIPS_MAILBOX,
-        footnote: `Questions? Reply to this email or write to ${PARTNERSHIPS_MAILBOX}.`,
+      ...partnerWelcomeEmail({
+        contactName: String(p.contact_name || "").trim(),
+        organization: String(p.organization_name ?? "Your organization"),
+        tier: Number(p.tier ?? 1),
+        rate: Math.round(Number(p.commission_rate ?? 0.2) * 100),
+        link: partnerLoginUrl(o.origin),
+        loginEmail: signInEmail || to,
+        tempPassword,
       }),
     });
     await db.from("partners").update({ welcome_sent_at: new Date().toISOString() }).eq("id", p.id);

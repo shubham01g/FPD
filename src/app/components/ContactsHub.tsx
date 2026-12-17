@@ -6,7 +6,7 @@ import {
   AlertTriangle, Upload, RefreshCw, UserCheck, Smartphone, FileUp, Edit2
 } from "lucide-react";
 import { useDemo, type Contact } from "../context/DemoContext";
-import { db, type ContactVerificationInput } from "../services/supabase";
+import { db, supabase, type ContactVerificationInput } from "../services/supabase";
 import { toast } from "sonner";
 import { deviceContactsSupported, devicePickerUnavailableText, contactsExportSteps, CONTACTS_FILE_ACCEPT } from "../utils/deviceContacts";
 import { ScanButton, type ScannedDocument } from "./DocumentScanner";
@@ -32,11 +32,14 @@ const NEG     = "#D06B6B";
 
 // Extended verification status — derived from the contact's real DB verification_status
 // plus the status of its latest id_verifications submission (see computeVerifStatus below).
-type VerifStatus = "not_sent" | "pending" | "id_submitted" | "verified" | "rejected";
+type VerifStatus = "not_sent" | "pending" | "accepted" | "id_submitted" | "verified" | "rejected" | "declined" | "expired";
 
 const verifConfig: Record<VerifStatus, { label:string; color:string; icon:React.ReactNode }> = {
   not_sent:     { label:"NOT SENT",     color:MUTED, icon:<X size={11}/> },
   pending:      { label:"INVITE SENT",  color:WARN,  icon:<Clock size={11}/> },
+  accepted:     { label:"ACCEPTED · ID CHECK DUE", color:"#6FAE8B", icon:<UserCheck size={11}/> },
+  declined:     { label:"DECLINED",     color:NEG,   icon:<X size={11}/> },
+  expired:      { label:"CANCELLED",    color:NEG,   icon:<AlertTriangle size={11}/> },
   id_submitted: { label:"ID SUBMITTED", color:"#6FAE8B", icon:<Upload size={11}/> },
   verified:     { label:"VERIFIED",     color:"#D99A6B",   icon:<CheckCircle size={11}/> },
   rejected:     { label:"REJECTED",     color:NEG,   icon:<AlertTriangle size={11}/> },
@@ -49,7 +52,59 @@ function computeVerifStatus(c: Contact): VerifStatus {
   if (c.verificationStatus === "verified") return "verified";
   if (c.verificationStatus === "rejected") return "rejected";
   if (c.verificationStatus === "not_sent") return "not_sent";
+  if (c.verificationStatus === "declined") return "declined";
+  if (c.verificationStatus === "expired") return "expired";
+  if (c.acceptedAt && c.identityDueAt) return "accepted";
   return c.idVerificationStatus === "pending" ? "id_submitted" : "pending";
+}
+
+const fmtDay = (iso?: string | null) =>
+  iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "";
+
+/** One line saying where the invitation stands (client 12-16). */
+function answerText(c: Contact): string | null {
+  if (c.verificationStatus === "declined") return `Declined the invitation${c.declinedAt ? ` on ${fmtDay(c.declinedAt)}` : ""}. You can send it again or name someone else.`;
+  if (c.verificationStatus === "expired") return `Invitation cancelled${c.expiredAt ? ` on ${fmtDay(c.expiredAt)}` : ""}: they accepted but didn't verify their ID within 7 days. You can send it again.`;
+  if (c.verificationStatus === "verified") return "Accepted and identity verified.";
+  if (c.acceptedAt && c.identityDueAt) return `Accepted on ${fmtDay(c.acceptedAt)}. They have until ${fmtDay(c.identityDueAt)} to verify their ID.`;
+  if (c.acceptedAt) return `Accepted on ${fmtDay(c.acceptedAt)}.`;
+  if (c.verificationStatus === "pending") return "Invitation sent. Waiting for their answer.";
+  return null;
+}
+
+const EVENT_TEXT: Record<string, string> = {
+  sent: "Invitation sent", accepted: "Accepted", declined: "Declined", id_verified: "Identity verified", expired: "Cancelled (ID not verified in 7 days)",
+};
+
+/** The invitation's record: every send and answer, newest first. */
+function InviteHistory({ contactId }: { contactId: string }) {
+  const [open, setOpen] = useState(false);
+  const [rows, setRows] = useState<{ id: string; event: string; created_at: string }[] | null>(null);
+  useEffect(() => {
+    if (!open || rows) return;
+    supabase.from("contact_invite_events").select("id, event, created_at").eq("contact_id", contactId)
+      .order("created_at", { ascending: false }).limit(30)
+      .then(({ data }) => setRows((data ?? []) as { id: string; event: string; created_at: string }[]));
+  }, [open, rows, contactId]);
+  return (
+    <div style={{ marginTop: 6 }}>
+      <button onClick={() => setOpen(o => !o)} style={{ background: "none", border: "none", padding: 0, cursor: "pointer", color: "#AEB9F5", fontSize: 13.5, textDecoration: "underline", textUnderlineOffset: 3 }}>
+        {open ? "Hide invitation history" : "Invitation history"}
+      </button>
+      {open && (
+        <div style={{ marginTop: 6, padding: "8px 12px", borderRadius: 10, background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)" }}>
+          {rows === null ? <div style={{ color: MUTED, fontSize: 13.5 }}>Loading…</div>
+            : rows.length === 0 ? <div style={{ color: MUTED, fontSize: 13.5 }}>No answers recorded yet.</div>
+            : rows.map(r => (
+              <div key={r.id} style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13.5, color: SOFT, padding: "3px 0" }}>
+                <span>{EVENT_TEXT[r.event] ?? r.event}</span>
+                <span style={{ color: MUTED, fontFamily: "var(--font-mono)", fontSize: 12.5 }}>{new Date(r.created_at).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}</span>
+              </div>
+            ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 type ContactType = "legacy"|"guardian"|"emergency"|"pet_emergency";
@@ -74,6 +129,8 @@ const VERIFICATION_METHODS = [
 ];
 
 const verStyle = {
+  declined: { color:NEG,  label:"DECLINED", icon:<X size={11}/> },
+  expired:  { color:NEG,  label:"CANCELLED", icon:<AlertTriangle size={11}/> },
   verified: { color:"#D99A6B",  label:"VERIFIED", icon:<CheckCircle size={11}/> },
   pending:  { color:WARN, label:"PENDING",  icon:<Clock size={11}/> },
   not_sent: { color:MUTED,label:"NOT SENT", icon:<X size={11}/> },
@@ -676,7 +733,14 @@ function ContactSection({
                     </div>
                   )}
 
-                  {isGuardian && c.email && (
+                  {isGuardian && answerText(c) && (
+                    <div style={{ marginTop: 6, fontSize: 14, color: c.verificationStatus === "declined" || c.verificationStatus === "expired" ? NEG : SOFT }}>
+                      {answerText(c)}
+                    </div>
+                  )}
+                  {(isGuardian || isLegacy) && c.verificationStatus !== "not_sent" && <InviteHistory contactId={c.id} />}
+
+                  {isGuardian && c.email && c.verificationStatus !== "verified" && (
                     <button onClick={()=>onSendInvite?.(c.id)} className="btn-sec" style={{ marginTop: 10 }}>
                       <Mail size={10}/> {c.verificationStatus === "not_sent" ? "Send Invite" : "Resend Invite"}
                     </button>
@@ -702,7 +766,10 @@ function ContactSection({
                           </div>
                           <span style={{ color:MUTED, fontSize:14 }}>
                             {vs2==="not_sent" && "ID verification invite not yet sent"}
-                            {vs2==="pending" && "Invite sent — awaiting ID submission"}
+                            {vs2==="pending" && "Invite sent — waiting for their answer"}
+                            {vs2==="accepted" && `Accepted — ID check due by ${fmtDay(c.identityDueAt)}`}
+                            {vs2==="declined" && "They declined the invitation"}
+                            {vs2==="expired" && "Cancelled — ID not verified within 7 days"}
                             {vs2==="id_submitted" && `ID submitted — pending compliance review (1–2 days). Questions: ${FPD_EMAIL.verify}`}
                             {vs2==="verified" && "Government ID verified by compliance team ✓"}
                             {vs2==="rejected" && (c.idRejectionReason ? `Rejected: ${c.idRejectionReason}` : "ID rejected — please resubmit")}
@@ -715,9 +782,9 @@ function ContactSection({
                               <Mail size={10}/> Send Verification Invite
                             </button>
                           )}
-                          {vs2 === "pending" && (
+                          {(vs2 === "pending" || vs2 === "declined" || vs2 === "expired") && (
                             <button onClick={()=>onSendInvite?.(c.id)} className="btn-sec">
-                              Resend Invite
+                              {vs2 === "pending" ? "Resend Invite" : "Send Invite Again"}
                             </button>
                           )}
                           {vs2 === "id_submitted" && (

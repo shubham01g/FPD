@@ -39,7 +39,13 @@ password.post("/", async (c) => {
   // one session; the default ("global") would sign the user out everywhere.
   await adminClient().auth.admin.signOut(signedIn.session.access_token, "local").catch(() => {});
 
-  const { error } = await adminClient().auth.admin.updateUserById(user.id, { password: next });
+  // A partner sign-in made with a temporary password (lib/partners.ts) stops
+  // being asked for a new one once it has chosen its own.
+  const appMeta = (signedIn.user?.app_metadata ?? {}) as Record<string, unknown>;
+  const { error } = await adminClient().auth.admin.updateUserById(user.id, {
+    password: next,
+    ...(appMeta.must_change_password ? { app_metadata: { ...appMeta, must_change_password: false } } : {}),
+  });
   if (error) {
     // Supabase's own rules (length, leaked-password check) come back here.
     return c.json({ error: error.message }, 400);

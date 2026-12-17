@@ -1,0 +1,162 @@
+// Legacy / Guardian Contact invitations (client 12-16, fixes 1, 6 and 11).
+//
+//   sent      the member invites the contact (routes/contacts.ts)
+//   declined  the contact answers "No" (no sign-in needed: routes/contactInvitePublic.ts)
+//   accepted  the contact answers "Yes" and signs in (routes/contactAccess.ts).
+//             If ID checks for contacts are on (Admin → Identity Checks) they
+//             then have IDENTITY_DAYS to pass a Didit ID + face check.
+//   id_verified  Didit approved the contact (lib/identity.ts onApproved)
+//   expired   the ID window passed without a check: the invitation is cancelled
+//
+// Every step is kept in contact_invite_events (the member's record) and the
+// member is told by email and in the app.
+import type { SupabaseClient } from "jsr:@supabase/supabase-js@2.49.8";
+import { adminClient } from "./supabaseAdmin.ts";
+import {
+  EMAIL_CONFIGURED, contactExpiredEmail, contactIdReminderEmail, contactResponseEmail, contactVerifiedEmail, sendEmail,
+} from "./email.ts";
+import { defaultOrigin } from "./origins.ts";
+import { diditReady, identitySwitches } from "./identitySettings.ts";
+
+type DB = SupabaseClient;
+export type InviteEvent = "sent" | "accepted" | "declined" | "id_verified" | "expired";
+type Kind = "legacy" | "guardian";
+
+export const IDENTITY_DAYS = 7;
+/** Reminder goes out when this much of the window is left. */
+const REMIND_BEFORE_MS = 2 * 86_400_000;
+
+export interface InviteContact {
+  id: string; full_name: string; email: string | null; contact_type: Kind; owner_user_id: string;
+  contact_user_id?: string | null;
+}
+
+/** Admin → Identity Checks switch "Contacts must verify their ID". Default on. */
+export async function contactIdRequired(_db?: DB): Promise<boolean> {
+  return (await identitySwitches()).contactsRequired;
+}
+
+export { diditReady };
+
+export async function recordInviteEvent(db: DB, contact: InviteContact, event: InviteEvent, o: { actor?: string | null; ip?: string | null; ua?: string | null } = {}) {
+  const { error } = await db.from("contact_invite_events").insert({
+    contact_id: contact.id, owner_user_id: contact.owner_user_id, contact_name: contact.full_name, contact_email: contact.email,
+    contact_type: contact.contact_type, event, actor_user_id: o.actor ?? null,
+    ip_address: o.ip ? o.ip.slice(0, 64) : null, user_agent: o.ua ? o.ua.slice(0, 300) : null,
+  });
+  if (error) console.error("contact_invite_events insert failed:", error.message);
+}
+
+const contactsLink = (k: Kind) => `${defaultOrigin()}/dashboard?page=${k === "legacy" ? "contacts-legacy" : "contacts-guardian"}`;
+const roleName = (k: Kind) => (k === "legacy" ? "Legacy Contact" : "Guardian Contact");
+const fmtDate = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+
+async function owner(db: DB, id: string) {
+  const { data } = await db.from("users").select("email, full_name").eq("id", id).maybeSingle();
+  return data as { email: string | null; full_name: string | null } | null;
+}
+
+async function inApp(db: DB, userId: string, title: string, message: string, type: "info" | "success" | "warning", actionUrl: string) {
+  const { error } = await db.from("notifications").insert({ user_id: userId, title, message, type, action_url: actionUrl });
+  if (error) console.error("contact invite: in-app notification failed:", error.message);
+}
+
+async function mail(to: string | null | undefined, msg: ReturnType<typeof contactResponseEmail>) {
+  if (!to || !EMAIL_CONFIGURED) return false;
+  try { await sendEmail({ to, ...msg }); return true; }
+  catch (err) { console.error("contact invite email failed:", err); return false; }
+}
+
+/** Tells the member their contact answered. */
+export async function notifyOwnerAnswer(db: DB, contact: InviteContact, accepted: boolean, idRequired: boolean) {
+  const o = await owner(db, contact.owner_user_id);
+  const link = contactsLink(contact.contact_type);
+  const verb = accepted ? "accepted" : "declined";
+  const tail = accepted
+    ? (idRequired ? ` They have ${IDENTITY_DAYS} days to verify their identity.` : "")
+    : " You can name someone else or send the invitation again.";
+  await inApp(db, contact.owner_user_id, `${contact.full_name} ${verb} your invitation`,
+    `${contact.full_name} ${verb} your invitation to be your ${roleName(contact.contact_type)}.${tail}`,
+    accepted ? "success" : "warning", `/dashboard?page=${contact.contact_type === "legacy" ? "contacts-legacy" : "contacts-guardian"}`);
+  const msg = contactResponseEmail({
+    ownerName: o?.full_name ?? "", contactName: contact.full_name, contactEmail: contact.email ?? "",
+    type: contact.contact_type, accepted, when: fmtDate(new Date()), idDays: IDENTITY_DAYS, link, idRequired,
+  });
+  await mail(o?.email, msg);
+}
+
+/** Didit approved a contact: every accepted invitation of theirs waiting for the check is now verified. */
+export async function markContactsVerified(contactUserId: string): Promise<number> {
+  const db = adminClient();
+  const now = new Date().toISOString();
+  const { data, error } = await db.from("contacts")
+    .update({ verification_status: "verified", id_verified_at: now, identity_due_at: null })
+    .eq("contact_user_id", contactUserId).eq("verification_status", "pending").not("accepted_at", "is", null)
+    .in("contact_type", ["legacy", "guardian"])
+    .select("id, full_name, email, contact_type, owner_user_id");
+  if (error) { console.error("contact verify failed:", error.message); return 0; }
+  for (const c of (data ?? []) as InviteContact[]) {
+    await recordInviteEvent(db, c, "id_verified", { actor: contactUserId });
+    const o = await owner(db, c.owner_user_id);
+    await inApp(db, c.owner_user_id, `${c.full_name} is verified`,
+      `${c.full_name} passed the identity check and is now your verified ${roleName(c.contact_type)}.`, "success",
+      `/dashboard?page=${c.contact_type === "legacy" ? "contacts-legacy" : "contacts-guardian"}`);
+    await mail(o?.email, contactVerifiedEmail({ ownerName: o?.full_name ?? "", contactName: c.full_name, type: c.contact_type, link: contactsLink(c.contact_type) }));
+  }
+  return data?.length ?? 0;
+}
+
+/**
+ * Hourly (internal /messages/deliver): reminds contacts whose ID window is
+ * nearly over, and cancels the invitations whose window has passed.
+ */
+export async function runContactInviteSweep(): Promise<{ reminded: number; expired: number }> {
+  const db = adminClient();
+  const now = Date.now();
+  let reminded = 0, expired = 0;
+
+  // Reminders, once, in the last two days.
+  const { data: soon } = await db.from("contacts")
+    .select("id, full_name, email, contact_type, owner_user_id, contact_user_id, identity_due_at")
+    .eq("verification_status", "pending").not("accepted_at", "is", null).is("identity_reminded_at", null)
+    .gt("identity_due_at", new Date(now).toISOString()).lte("identity_due_at", new Date(now + REMIND_BEFORE_MS).toISOString())
+    .limit(200);
+  for (const c of (soon ?? []) as (InviteContact & { identity_due_at: string })[]) {
+    const { data: claimed } = await db.from("contacts").update({ identity_reminded_at: new Date().toISOString() })
+      .eq("id", c.id).is("identity_reminded_at", null).select("id");
+    if (!claimed?.length) continue;
+    let to = c.email;
+    if (c.contact_user_id) {
+      const { data: u } = await db.from("users").select("email").eq("id", c.contact_user_id).maybeSingle();
+      to = u?.email ?? to;
+    }
+    const o = await owner(db, c.owner_user_id);
+    const daysLeft = Math.max(1, Math.ceil((new Date(c.identity_due_at).getTime() - now) / 86_400_000));
+    if (await mail(to, contactIdReminderEmail({
+      contactName: c.full_name, ownerName: o?.full_name || o?.email || "A Final Pass Down member", type: c.contact_type,
+      link: `${defaultOrigin()}/access?verify=1`, daysLeft,
+    }))) reminded++;
+  }
+
+  // Expiry: the window has passed. The invitation is cancelled and the link to
+  // the contact's sign-in is removed, so they get no access.
+  const { data: due } = await db.from("contacts")
+    .select("id, full_name, email, contact_type, owner_user_id, contact_user_id")
+    .eq("verification_status", "pending").not("accepted_at", "is", null).not("identity_due_at", "is", null)
+    .lte("identity_due_at", new Date(now).toISOString())
+    .limit(200);
+  for (const c of (due ?? []) as InviteContact[]) {
+    const { data: done } = await db.from("contacts")
+      .update({ verification_status: "expired", expired_at: new Date().toISOString(), contact_user_id: null, accepted_at: null, identity_due_at: null })
+      .eq("id", c.id).eq("verification_status", "pending").select("id");
+    if (!done?.length) continue;
+    expired++;
+    await recordInviteEvent(db, c, "expired");
+    const o = await owner(db, c.owner_user_id);
+    await inApp(db, c.owner_user_id, `Invitation to ${c.full_name} cancelled`,
+      `${c.full_name} didn't verify their identity within ${IDENTITY_DAYS} days, so the invitation was cancelled. You can send it again.`, "warning",
+      `/dashboard?page=${c.contact_type === "legacy" ? "contacts-legacy" : "contacts-guardian"}`);
+    await mail(o?.email, contactExpiredEmail({ ownerName: o?.full_name ?? "", contactName: c.full_name, type: c.contact_type, idDays: IDENTITY_DAYS, link: contactsLink(c.contact_type) }));
+  }
+  return { reminded, expired };
+}

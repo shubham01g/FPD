@@ -13,6 +13,7 @@ import { findCustomer } from "../lib/billing/customers.ts";
 import { provisionSubscription, retrieveSubscription } from "../lib/billing/provision.ts";
 import { changePlan, liveSubscriptionRow, PlanChangeError } from "../lib/billing/planChange.ts";
 import { CatalogError } from "../lib/billing/catalog.ts";
+import { CompPeriodError, compPeriodFields, compUntil } from "../lib/billing/compPeriod.ts";
 import type { AdminUser } from "../middleware/adminAuth.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -142,13 +143,20 @@ userBilling.post("/:id/refund", async (c) => {
   }
 });
 
-// POST /admin/user-billing/:id/comp { planId, reason } — a free plan, never invoiced.
+// POST /admin/user-billing/:id/comp { planId, reason, duration?, until? } — a
+// free plan, never invoiced. duration/until set how long it lasts
+// (lib/billing/compPeriod.ts); without them it has no end date.
 userBilling.post("/:id/comp", async (c) => {
   const id = c.req.param("id");
   const admin = c.get("admin");
   const body = await c.req.json().catch(() => ({}));
   const reason = String(body.reason ?? "").trim();
   if (!body.planId || !reason) return c.json({ error: "A plan and a reason are required" }, 400);
+  let until: string | null;
+  try { until = compUntil(body); } catch (err) {
+    if (err instanceof CompPeriodError) return c.json({ error: err.message }, 400);
+    throw err;
+  }
   const db = adminClient();
   const { data: plan } = await db.from("subscription_plans").select("id, billable, is_active").eq("id", body.planId).maybeSingle();
   if (!plan || !plan.billable || !plan.is_active) return c.json({ error: "Choose a paid plan to comp" }, 400);
@@ -159,9 +167,32 @@ userBilling.post("/:id/comp", async (c) => {
   const { error } = await db.rpc("provision_subscription", { p: {
     id: `comp_${id}`, user_id: id, product_line: "plan", plan_id: plan.id, status: "active",
     canceled_at: null, ended_at: null, comp_reason: reason, comp_granted_by: admin.email,
+    ...compPeriodFields(until),
   } });
   if (error) return c.json({ error: error.message }, 500);
-  return c.json({ ok: true });
+  await db.from("users").update({ subscription_waived: true, waive_reason: reason }).eq("id", id);
+  return c.json({ ok: true, until });
+});
+
+// PATCH /admin/user-billing/:id/comp { duration?, until? } — change how long
+// an existing waiver lasts (extend it, shorten it, or remove the end date).
+// The length counts from today.
+userBilling.patch("/:id/comp", async (c) => {
+  const id = c.req.param("id");
+  const body = await c.req.json().catch(() => ({}));
+  let until: string | null;
+  try { until = compUntil(body); } catch (err) {
+    if (err instanceof CompPeriodError) return c.json({ error: err.message }, 400);
+    throw err;
+  }
+  const db = adminClient();
+  const { data: row } = await db.from("subscriptions").select("*").eq("id", `comp_${id}`).maybeSingle();
+  if (!row || row.status !== "active") return c.json({ error: "This account has no comped plan" }, 409);
+  const { error } = await db.rpc("provision_subscription", { p: {
+    ...row, current_period_end: until, cancel_at_period_end: until !== null, cancel_at: until,
+  } });
+  if (error) return c.json({ error: error.message }, 500);
+  return c.json({ ok: true, until });
 });
 
 // DELETE /admin/user-billing/:id/comp — ends the free plan (the account then
@@ -175,6 +206,7 @@ userBilling.delete("/:id/comp", async (c) => {
     ...row, status: "canceled", canceled_at: new Date().toISOString(), ended_at: new Date().toISOString(),
   } });
   if (error) return c.json({ error: error.message }, 500);
+  await db.from("users").update({ subscription_waived: false }).eq("id", id);
   return c.json({ ok: true });
 });
 

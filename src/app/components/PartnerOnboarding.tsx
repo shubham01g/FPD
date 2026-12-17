@@ -4,7 +4,8 @@ import { useNavigate } from "react-router";
 import { useAuth } from "../context/AuthContext";
 import { billing } from "../services/billing";
 import { supabase } from "../services/supabase";
-import { partnerApi, type PartnerData, type PartnerInvite } from "../services/partnerApi";
+import { partnerApi, partnerPublicApi, mustChangePassword, type PartnerData, type PartnerInvite, type PartnerClaimResult } from "../services/partnerApi";
+import { PartnerFirstPassword } from "./PartnerFirstPassword";
 import { PartnerDashboard } from "./PartnerDashboard";
 import { CryptoPayment } from "./CryptoPayment";
 import { useWLEntitlement } from "../context/WLEntitlementContext";
@@ -86,35 +87,49 @@ function WizardOnboarding({ onComplete, onActivated }: { onComplete: () => void;
   const { session } = useAuth();
   const navigate = useNavigate();
 
-  /* An admin invite link (/partner?ref=<code>). Signed in, we look it up:
-     the org it's for (prefilled) and whether the setup fee was waived. A
-     waived invite activates on "Activate my partner account" — no payment. */
+  /* An admin invite link (/partner?ref=<code>). Looked up without a sign-in
+     (client fix list 2026-12-16, item 4): the org it's for (prefilled),
+     whether the setup fee was waived and where the login will be emailed.
+     A business never creates a member account: once it pays (or at once when
+     the fee was waived) the server makes its partner-only login and emails it
+     with a temporary password. */
   const inviteCode = new URLSearchParams(window.location.search).get("ref") ?? "";
   const [invite, setInvite] = useState<PartnerInvite | null>(null);
   const [inviteErr, setInviteErr] = useState("");
   const [activating, setActivating] = useState(false);
+  const [claimed, setClaimed] = useState<PartnerClaimResult | null>(null);
   const waived = Boolean(invite?.waived);
-  const signInHref = `/login?next=${encodeURIComponent("/partner" + window.location.search)}`;
+  // Signed in without an invite: the partner record attaches to that member
+  // account, as before. Everyone else uses the public flow.
+  const memberFlow = Boolean(session) && !inviteCode;
   useEffect(() => {
-    if (!inviteCode || !session) return;
+    if (!inviteCode) return;
     let live = true;
-    partnerApi.invite(inviteCode).then(({ invite: inv }) => {
+    partnerPublicApi.invite(inviteCode).then(({ invite: inv }) => {
       if (!live) return;
       setInvite(inv);
       setInviteErr("");
-      setOrg(o => ({ ...o, name: o.name || inv.organization_name, type: inv.organization_type || o.type, email: o.email || session.user?.email || "" }));
+      setOrg(o => ({ ...o, name: o.name || inv.organization_name, type: inv.organization_type || o.type, contact: o.contact || inv.contact_name || "" }));
     }).catch((err) => { if (live) setInviteErr(err instanceof Error ? err.message : "Could not open this invite"); });
     return () => { live = false; };
-  }, [inviteCode, session]);
+  }, [inviteCode]);
+
+  const checkDetails = () => {
+    if (org.name.trim().length < 2) { toast.error("Enter your organization's name"); setStep("details"); return false; }
+    if (!org.contact.trim()) { toast.error("Enter the primary contact's name"); setStep("details"); return false; }
+    if (!inviteCode && !memberFlow && !/^\S+@\S+\.\S+$/.test(org.email.trim())) {
+      toast.error("Enter your business email. Your login is sent there."); setStep("details"); return false;
+    }
+    return true;
+  };
 
   const activate = async () => {
-    if (!session) { navigate(signInHref); return; }
-    if (org.name.trim().length < 2) { toast.error("Enter your organization's name"); setStep("details"); return; }
-    if (!org.contact.trim()) { toast.error("Enter the primary contact's name"); setStep("details"); return; }
+    if (!checkDetails()) return;
     setActivating(true);
     try {
-      await partnerApi.claim(inviteCode, org);
-      toast.success("Your partner account is active");
+      const result = await partnerPublicApi.claim(inviteCode, org);
+      setClaimed(result);
+      setStep("complete");
       onActivated();
     } catch (err) {
       setActivating(false);
@@ -123,17 +138,15 @@ function WizardOnboarding({ onComplete, onActivated }: { onComplete: () => void;
   };
 
   /* Real payment: Stripe Checkout (product partner_setup, migration 053).
-     No card details are typed into this page. The webhook creates the
-     partner record once Stripe confirms; the dashboard then shows it.
-     Paying needs a Final Pass Down sign-in to attach it to. */
+     No card details are typed into this page. The webhook activates the
+     partner once Stripe confirms and emails the login. */
   const submitPayment = async () => {
-    if (!session) { navigate(`/login?next=${encodeURIComponent("/partner" + window.location.search)}`); return; }
-    if (org.name.trim().length < 2) { toast.error("Enter your organization's name"); setStep("details"); return; }
+    if (!checkDetails()) return;
     setPaying(true);
     try {
-      // An admin invite link (/partner?ref=<code>) activates that partner record.
-      const inviteCode = new URLSearchParams(window.location.search).get("ref") ?? undefined;
-      const { url } = await billing.partnerCheckout(org, inviteCode);
+      const { url } = memberFlow
+        ? await billing.partnerCheckout(org)
+        : await partnerPublicApi.checkout(org, inviteCode || undefined);
       window.location.href = url;
     } catch (err) {
       setPaying(false);
@@ -141,6 +154,7 @@ function WizardOnboarding({ onComplete, onActivated }: { onComplete: () => void;
     }
   };
 
+  if (step === "complete" && claimed) return <LoginEmailed hint={claimed.login_hint} existing={claimed.existingAccount} note={claimed.note}/>;
   if (step === "complete") {
     return (
       <div className="min-h-screen flex items-center justify-center px-6" style={{ background:"#070A12" }}>
@@ -182,10 +196,12 @@ function WizardOnboarding({ onComplete, onActivated }: { onComplete: () => void;
       </div>
 
       <div className="max-w-3xl mx-auto px-6 py-10">
-        {inviteCode && !session && (
+        {invite && (
           <div className="mb-6 rounded-2xl p-4 flex items-center justify-between gap-3 flex-wrap" style={{ background:"rgba(91,110,225,0.08)", border:"1px solid rgba(91,110,225,0.25)" }}>
-            <span style={{ color:"#C9D2F5", fontSize:16 }}>You've been invited to the Partner Program. Sign in (or create a sign-in) with the email address your invite was sent to.</span>
-            <button onClick={() => navigate(signInHref)} className="px-4 py-2 rounded-xl text-sm font-semibold" style={{ background:"#5B6EE1", color:"#fff" }}>Sign in</button>
+            <span style={{ color:"#C9D2F5", fontSize:16 }}>
+              You've been invited to the Partner Program{invite.organization_name ? ` for ${invite.organization_name}` : ""}. You don't need to create an account: your partner dashboard login is emailed to <strong>{invite.login_hint}</strong>{waived ? " when you activate." : " as soon as the setup fee is paid."}
+            </span>
+            <button onClick={() => navigate("/partner/login")} className="px-4 py-2 rounded-xl text-sm font-semibold" style={{ background:"rgba(91,110,225,0.18)", color:"#C9D2F5" }}>Already have your login?</button>
           </div>
         )}
         {inviteErr && (
@@ -305,7 +321,7 @@ function WizardOnboarding({ onComplete, onActivated }: { onComplete: () => void;
               {[
                 { key:"name",    label:"ORGANIZATION NAME",    ph:"e.g. Carter & Associates Law" },
                 { key:"contact", label:"PRIMARY CONTACT NAME", ph:"Your full name" },
-                { key:"email",   label:"BUSINESS EMAIL",       ph:"you@yourcompany.com", type:"email" },
+                ...(inviteCode ? [] : [{ key:"email", label: memberFlow ? "BUSINESS EMAIL" : "BUSINESS EMAIL (YOUR LOGIN IS SENT HERE)", ph:"you@yourcompany.com", type:"email" }]),
                 { key:"phone",   label:"PHONE NUMBER",         ph:"+1 (555) 000-0000" },
                 { key:"website", label:"WEBSITE (optional)",   ph:"https://yourcompany.com" },
               ].map(f => (
@@ -342,7 +358,7 @@ function WizardOnboarding({ onComplete, onActivated }: { onComplete: () => void;
           <div>
             <div className="mb-8">
               <h1 style={{ ...DISPLAY, fontSize:35.5, color:"#E8EDF5", marginBottom:6 }}>Activate your partner account</h1>
-              <p style={{ color:"#8A9AB8", fontSize:17.5 }}>Your setup fee was waived by Final Pass Down. Activate to open your partner dashboard, where your referral link is.</p>
+              <p style={{ color:"#8A9AB8", fontSize:17.5 }}>Your setup fee was waived by Final Pass Down. Activate and we'll email your partner dashboard login (a link and a temporary password){invite?.login_hint ? <> to <strong>{invite.login_hint}</strong></> : null}.</p>
             </div>
             <div className="rounded-2xl p-6" style={{ ...GLASS, border:"2px solid rgba(111,174,139,0.25)" }}>
               <div className="flex items-center justify-between mb-4 gap-3">
@@ -357,7 +373,7 @@ function WizardOnboarding({ onComplete, onActivated }: { onComplete: () => void;
               </div>
               <div className="space-y-2 pt-4 border-t" style={{ borderColor:"rgba(91,110,225,0.1)" }}>
                 {["Partner dashboard with your referral link", "Commission on every referred account, for as long as it stays",
-                  "Volume-based commission tiers (20% → 25% → 30%), raised automatically", "A welcome email with your dashboard link"].map(f => (
+                  "Volume-based commission tiers (20% → 25% → 30%), raised automatically", "A welcome email with your dashboard login"].map(f => (
                   <div key={f} className="flex items-center gap-2"><CheckCircle size={12} color="#FFFFFF"/><span style={{ color:"#8A9AB8", fontSize:15 }}>{f}</span></div>
                 ))}
               </div>
@@ -380,7 +396,7 @@ function WizardOnboarding({ onComplete, onActivated }: { onComplete: () => void;
           <div>
             <div className="mb-8">
               <h1 style={{ ...DISPLAY, fontSize:35.5, color:"#E8EDF5", marginBottom:6 }}>One-Time Setup Fee</h1>
-              <p style={{ color:"#8A9AB8", fontSize:17.5 }}>Pay once. No recurring charges. Your commission account is activated immediately after payment.</p>
+              <p style={{ color:"#8A9AB8", fontSize:17.5 }}>Pay once. No recurring charges. Your partner account is activated as soon as the payment goes through{memberFlow ? "." : ", and your dashboard login is emailed to you."}</p>
             </div>
             <div className="space-y-4">
               {/* Summary */}
@@ -415,9 +431,9 @@ function WizardOnboarding({ onComplete, onActivated }: { onComplete: () => void;
                 <p style={{ color:"#C7D0E3", fontSize:16, lineHeight:1.7 }}>
                   You'll pay on Stripe's secure page; Final Pass Down never sees your card number. Stripe emails your receipt.
                 </p>
-                {!session && (
-                  <p style={{ color:"#F6AD55", fontSize:15, lineHeight:1.6 }}>
-                    Sign in or create a Final Pass Down sign-in first, so your partner dashboard has somewhere to live.
+                {!memberFlow && (
+                  <p style={{ color:"#A8DDBE", fontSize:15, lineHeight:1.6 }}>
+                    No account needed. Once Stripe confirms the payment we email your partner dashboard login to {invite?.login_hint ? <strong>{invite.login_hint}</strong> : org.email.trim() ? <strong>{org.email.trim()}</strong> : "your business email"}: a link and a temporary password.
                   </p>
                 )}
               </div>
@@ -430,9 +446,9 @@ function WizardOnboarding({ onComplete, onActivated }: { onComplete: () => void;
               </button>
               <button onClick={submitPayment} disabled={paying || setupFee == null} className="flex items-center gap-2 px-6 py-4 rounded-2xl font-bold text-base"
                 style={{ background:"linear-gradient(135deg,#5B6EE1,#5B6EE1)", color:"#F0F4FA", boxShadow:"0 0 28px rgba(91,110,225,0.4)", opacity:paying || setupFee == null ? 0.7 : 1 }}>
-                {paying ? "Opening checkout…" : session ? <><CheckCircle size={16}/> Pay {feeLabel} by Card</> : <>Sign in to continue</>}
+                {paying ? "Opening checkout…" : <><CheckCircle size={16}/> Pay {feeLabel} by Card</>}
               </button>
-              {cryptoOn && (
+              {cryptoOn && memberFlow && (
               <button onClick={() => setShowCrypto(true)} disabled={setupFee == null} className="flex items-center gap-2 px-6 py-4 rounded-2xl font-bold text-base"
                 style={{ background:"linear-gradient(135deg,#F7931A,#E8780C)", color:"#fff", boxShadow:"0 0 20px rgba(247,147,26,0.3)", opacity:setupFee == null ? 0.7 : 1 }}>
                 <span style={{ fontSize:22.5 }}>₿</span> Pay with Crypto
@@ -456,12 +472,46 @@ function WizardOnboarding({ onComplete, onActivated }: { onComplete: () => void;
 }
 
 
+/* ── "Check your email" ───────────────────────────────────────────── */
+/* Shown after a waived invite is activated, and after Stripe sends a business
+   back from paying on the public flow. The login itself only goes by email. */
+function LoginEmailed({ hint, existing, note, paid }: { hint?: string; existing?: boolean; note?: string; paid?: boolean }) {
+  const navigate = useNavigate();
+  return (
+    <div className="min-h-screen flex items-center justify-center px-6" style={{ background:"#070A12" }}>
+      <div className="w-full max-w-lg text-center">
+        <div className="flex items-center justify-center mb-6">
+          <div className="rounded-full p-6" style={{ background:"rgba(72,187,120,0.1)", border:"2px solid rgba(72,187,120,0.3)" }}>
+            <Mail size={48} color="#FFFFFF"/>
+          </div>
+        </div>
+        <h2 style={{ ...DISPLAY, fontSize:38, color:"#E8EDF5", marginBottom:8 }}>{paid ? "Payment received" : "Your partner account is active"}</h2>
+        <p style={{ color:"#8A9AB8", fontSize:18.5, lineHeight:1.8, marginBottom:10 }}>
+          {note ?? (existing
+            ? <>We've emailed your partner dashboard link to {hint ? <strong style={{ color:"#C9D2F5" }}>{hint}</strong> : "your business email"}. That address already has a Final Pass Down sign-in, so use the password you already have.</>
+            : <>{paid ? "As soon as Stripe confirms it (usually within a minute) we" : "We"}'ll email your partner dashboard login to {hint ? <strong style={{ color:"#C9D2F5" }}>{hint}</strong> : "your business email"}: a link and a temporary password. You'll choose your own password the first time you sign in.</>)}
+        </p>
+        <p style={{ color:"#6B7FA8", fontSize:15.5, lineHeight:1.7, marginBottom:28 }}>
+          Nothing after a few minutes? Check your spam folder, or email <strong>{FPD_EMAIL.partnerships}</strong>.
+        </p>
+        <button onClick={() => navigate("/partner/login")} className="w-full py-4 rounded-2xl font-bold text-base"
+          style={{ background:"linear-gradient(135deg,#5B6EE1,#5B6EE1)", color:"#F0F4FA", boxShadow:"0 0 32px rgba(91,110,225,0.35)" }}>
+          Go to partner sign-in →
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /* ── Root export ─────────────────────────────────────────────────── */
 export function PartnerOnboarding() {
   const { session, loading } = useAuth();
   const navigate = useNavigate();
   const [data, setData] = useState<PartnerData | null | undefined>(undefined);
-  const returning = new URLSearchParams(window.location.search).get("payment");
+  const params = new URLSearchParams(window.location.search);
+  const returning = params.get("payment");
+  // Paid on the public flow: nobody is signed in, the login is on its way by email.
+  const paidSignedOut = returning === "success" && !session;
 
   const [loadErr, setLoadErr] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
@@ -488,14 +538,20 @@ export function PartnerOnboarding() {
     return () => { alive = false; };
   }, [session, loading, returning, reloadKey]);
 
+  if (!loading && paidSignedOut) return <LoginEmailed paid/>;
   if (data === undefined) {
     return <div className="min-h-screen flex items-center justify-center" style={{ background:"#070A12", color:"#8A9AB8" }}>
       {returning === "success" ? "Confirming your payment…" : "Loading…"}
     </div>;
   }
+  // First sign-in with the temporary password from the welcome email.
+  if (data?.partner && mustChangePassword(session?.user)) {
+    return <PartnerFirstPassword organization={data.partner.organization_name} onDone={() => setReloadKey((k) => k + 1)}
+      onSignOut={async () => { await supabase.auth.signOut(); navigate("/partner/login"); }}/>;
+  }
   if (data?.partner) {
     return <PartnerDashboard data={data} onReload={() => setReloadKey((k) => k + 1)}
-      onSignOut={async () => { await supabase.auth.signOut(); navigate("/"); }}/>;
+      onSignOut={async () => { await supabase.auth.signOut(); navigate("/partner/login"); }}/>;
   }
   return (
     <div className="min-h-screen" style={{ fontFamily:"var(--font-body)" }}>

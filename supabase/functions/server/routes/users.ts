@@ -3,6 +3,7 @@ import { adminClient } from "../lib/supabaseAdmin.ts";
 import { launchGateMetadata } from "../lib/launchGate.ts";
 import { deleteUserCompletely } from "../lib/deleteUser.ts";
 import type { AdminUser } from "../middleware/adminAuth.ts";
+import { CompPeriodError, compPeriodFields, compUntil } from "../lib/billing/compPeriod.ts";
 
 const users = new Hono();
 
@@ -62,6 +63,10 @@ users.get("/", async (c) => {
 users.post("/", async (c) => {
   const body = await c.req.json().catch(() => ({}));
   const { name, email, phone, plan, subscriptionWaived, waiveReason, whiteGlove, notes, sendWelcome } = body;
+  // How long the waiver lasts (client 12-16): { waiveDuration, waiveUntil }.
+  let waiveUntil: string | null = null;
+  try { waiveUntil = subscriptionWaived ? compUntil({ duration: body.waiveDuration, until: body.waiveUntil }) : null; }
+  catch (err) { if (err instanceof CompPeriodError) return c.json({ error: err.message }, 400); throw err; }
   // Only a paid plan can be comped; without a waiver the account has no plan
   // until it buys one by card (migration 059).
   const compPlan = subscriptionWaived && PAID_PLANS.includes(plan) ? (plan as string) : null;
@@ -133,6 +138,7 @@ users.post("/", async (c) => {
     const { error: compError } = await db.rpc("provision_subscription", { p: {
       id: `comp_${created.user.id}`, user_id: created.user.id, product_line: "plan", plan_id: compPlan, status: "active",
       comp_reason: waiveReason || "Waived at onboarding", comp_granted_by: onboardedBy || null,
+      ...compPeriodFields(waiveUntil),
     } });
     if (compError) return c.json({ error: compError.message }, 500);
   }

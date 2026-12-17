@@ -25,7 +25,10 @@ const FILTERS = [
   { id: "cleared", label: "Verify again" },
 ] as const;
 
-const PURPOSE: Record<string, string> = { settings: "Voluntary (Settings)", emergency_recovery: "Emergency Recovery" };
+const PURPOSE: Record<string, string> = {
+  settings: "Voluntary (Settings)", emergency_recovery: "Emergency Recovery",
+  contact_invite: "Contact invitation", onboarding: "New member",
+};
 const WORKFLOW: Record<string, string> = { kyc: "ID + face", biometric: "Face match", reuse: "ID on file" };
 const REASON: Record<string, string> = {
   document_not_accepted: "Document type not accepted (refused automatically)",
@@ -234,7 +237,7 @@ export function IdentityChecksIntro() {
   return (
     <div className="flex items-start gap-3" style={{ fontSize: 15, color: "var(--muted-foreground)", lineHeight: 1.6 }}>
       <ShieldCheck size={18} style={{ marginTop: 3, flexShrink: 0 }}/>
-      <span>Members' own ID + face checks through Didit: voluntary checks from Settings and the check before an Emergency Recovery window opens. Images stay at Didit; only the result is kept here. <Clock size={12} style={{ display: "inline", verticalAlign: -1 }}/> Checks in review need a decision.</span>
+      <span>ID + face checks through Didit: new members after choosing a plan, Legacy and Guardian Contacts after accepting an invitation, voluntary checks from Settings, and the check before an Emergency Recovery window opens. Images stay at Didit; only the result is kept here. <Clock size={12} style={{ display: "inline", verticalAlign: -1 }}/> Checks in review need a decision.</span>
     </div>
   );
 }

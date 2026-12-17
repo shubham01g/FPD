@@ -15,8 +15,8 @@ const STEPS: TourStep[] = [
   { target: "getting-started", title: "Your Getting started guide", body: "Follow these steps in order. Each one ticks off by itself when it's done, and you can hide the guide whenever you like." },
   { target: "nav-fpd-ai", title: "Ask Carlos", body: "Your assistant. Ask how anything works, or where to store something." },
   { target: "nav-contacts-legacy", title: "Legacy Contacts", body: "The people who get access to your vault when the time comes. Add at least one." },
-  { target: "nav-file-cabinet", title: "File Cabinet", body: "Upload important documents like IDs, deeds and insurance papers. Everything is stored encrypted." },
-  { target: "nav-wills-trusts", title: "Wills and Living Trusts", body: "Add your will or trust, or note where the original is kept, so your family can find it." },
+  { target: "nav-file-cabinet", title: "Digital File Cabinet", body: "Upload important documents like IDs, deeds and insurance papers through your Life Records directly to the Digital File Cabinet. Everything is stored and encrypted." },
+  { target: "nav-wills-trusts", title: "Wills and Living Trusts", body: "Add your files in Life Records, with where the original is kept, so your family can find it automatically in the Digital File Cabinet." },
   { target: "nav-password-manager", title: "Password Manager", body: "Save the logins your family will need to close or keep your online accounts." },
   { target: "help", title: "Help is always here", body: "Tap ? to replay this tour anytime.", next: "Finish" },
 ];

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation, useParams } from "react-router";
-import { Toaster } from "sonner";
+import { Toaster, toast } from "sonner";
 import { supabase } from "./services/supabase";
 import { trackPageView, trackHeartbeat, HEARTBEAT_INTERVAL_MS } from "./services/engagement";
 import { DemoProvider, useDemo } from "./context/DemoContext";
@@ -18,6 +18,7 @@ import { ContactAcceptPage } from "./components/ContactAcceptPage";
 import { AccessPortal } from "./components/AccessPortal";
 import { listSharedOwners } from "./services/contactAccess";
 import { PortalNotice } from "./components/PortalNotice";
+import { OnboardingIdentityGate, useOnboardingIdentity } from "./components/identity/OnboardingIdentityGate";
 import { usePlatform, hiddenPages } from "./services/platform";
 import { adminApi } from "./services/adminApi";
 import { useAdminFetch } from "./hooks/useAdminFetch";
@@ -74,6 +75,7 @@ import { SubscriptionManager } from "./components/SubscriptionManager";
 import { LegacyContinuationFee } from "./components/LegacyContinuationFee";
 import { DisasterRecovery } from "./components/DisasterRecovery";
 import { PartnerOnboarding } from "./components/PartnerOnboarding";
+import { isPartnerOnly } from "./services/partnerApi";
 import { WhiteLabelOnboarding } from "./components/WhiteLabelOnboarding";
 import { PartnerOnboardingAdmin } from "./components/admin/PartnerOnboardingAdmin";
 import { AIAgent } from "./components/AIAgent";
@@ -86,6 +88,7 @@ import { MasterAdmin } from "./components/admin/MasterAdmin";
 import { AdminSettings } from "./components/admin/AdminSettings";
 import { PaymentProcessors } from "./components/admin/PaymentProcessors";
 import { IDVerification } from "./components/admin/IDVerification";
+import { IdentityCenter } from "./components/admin/IdentityCenter";
 import { PayoutManagement } from "./components/admin/PayoutManagement";
 import { SubscriptionConfig } from "./components/admin/SubscriptionConfig";
 import { AffiliateAdmin } from "./components/admin/AffiliateAdmin";
@@ -368,6 +371,11 @@ function UserRoute() {
   // to "no plan" every 15 minutes; this closes the vault on the dot.
   const starter = useStarterPass(authUser?.id, user.plan);
 
+  // "We put security first": after paying, a new member verifies their ID
+  // once (client 12-16; Admin → Identity Checks switches it).
+  const hasPlan = user.plan !== "none" && user.planStatus !== "cancelled";
+  const idGate = useOnboardingIdentity(authUser?.id, hasPlan);
+
   useEffect(() => {
     if (!authUser) return;
     const interval = setInterval(() => {
@@ -378,6 +386,9 @@ function UserRoute() {
 
   if (loading) return null;
   if (!session) return <Navigate to="/login" replace/>;
+  // A Partner Portal login (lib/partners.ts) has no member dashboard: it
+  // always opens the partner dashboard, whichever page it signed in from.
+  if (isPartnerOnly(session.user)) return <Navigate to="/partner" replace/>;
   // A restored session (persistSession) can be valid and still owe a second
   // factor — the sign-in screen's own challenge never ran for it.
   if (twoFactorPending) return <TwoFactorGate onCancelled={() => navigate("/login")}/>;
@@ -443,38 +454,47 @@ function UserRoute() {
     );
   }
   if (walled) {
-    // Locked dashboard (client, 12-07): the member lands on the real
-    // dashboard and menu so they can see what a plan gives them, but nothing
-    // works yet. Every menu item, header shortcut and click inside the page
-    // opens the plan picker; closing it goes back to looking around. The
-    // database still refuses uploads without a plan — this is the UI side.
+    // Locked dashboard (client, 12-07 and 12-16): the member lands on the real
+    // dashboard and menu, but no button works until they choose a plan. A
+    // click says so ("You must choose a plan to get access") with a "Choose a
+    // plan" button; the plans open only from that button or the banner, not
+    // by themselves. The database still refuses uploads without a plan —
+    // this is the UI side.
     const reason: PlanWallReason = starterEnded && (user.plan === "none" || user.plan === "starter") ? "starter_ended" : user.plan === "none" ? "choose" : "cancelled";
-    // A link straight to a feature (?page=file-cabinet) also opens the picker.
-    const pickerOpen = plansOpen || userPage !== "dashboard";
-    const openPicker = () => setPlansOpen(true);
-    const closePicker = () => {
-      setPlansOpen(false);
-      if (userPage !== "dashboard") navigate({ pathname: "/dashboard" }, { replace: true });
+    const pickerOpen = plansOpen;
+    const openPicker = () => { toast.dismiss("need-plan"); setPlansOpen(true); };
+    const closePicker = () => setPlansOpen(false);
+    const needPlan = () => {
+      toast("You must choose a plan to get access", {
+        id: "need-plan",
+        description: reason === "choose"
+          ? "No feature works until you choose a plan. Your plan unlocks everything on your dashboard."
+          : "Everything you stored is safe. Choose a plan to unlock your vault again.",
+        action: { label: "Choose a plan", onClick: openPicker },
+        duration: 6000,
+      });
     };
+    // A link straight to a feature (?page=file-cabinet) lands on the dashboard.
+    if (userPage !== "dashboard") return <Navigate to="/dashboard" replace/>;
     // Capture phase, so no button, link, field or drop zone in the page acts.
-    const block = (e: React.SyntheticEvent) => { e.preventDefault(); e.stopPropagation(); openPicker(); };
+    const block = (e: React.SyntheticEvent) => { e.preventDefault(); e.stopPropagation(); needPlan(); };
     return (
       <div className="size-full" style={{ fontFamily:"var(--font-body)" }}>
         <Layout
           currentPage="dashboard"
-          onNavigate={p => { if (p !== "dashboard") openPicker(); }}
+          onNavigate={p => { if (p !== "dashboard") needPlan(); }}
           onBack={goBack}
           onGoAdmin={isAdmin ? () => navigate("/admin/login") : undefined}
           onSignOut={leave}
           onOpenShared={hasShared ? () => navigate("/access") : undefined}
-          onLocked={openPicker}
+          onLocked={needPlan}
         >
           <LockedPortalBanner reason={reason} onChoose={openPicker}/>
           <div aria-disabled="true"
             onClickCapture={block} onSubmitCapture={block} onDropCapture={block}
             onMouseDownCapture={e => e.preventDefault()} onDragOverCapture={e => e.preventDefault()}
             onKeyDownCapture={e => { if (e.key === "Enter" || e.key === " ") block(e); }}>
-            <UserDashboard onNavigate={openPicker}/>
+            <UserDashboard onNavigate={needPlan}/>
           </div>
         </Layout>
         {pickerOpen && (
@@ -484,6 +504,12 @@ function UserRoute() {
         <DemoBar/>
       </div>
     );
+  }
+
+  // Paid, and an ID check is required before the vault opens.
+  if (!idGate.state) return null;
+  if (idGate.state.required && !idGate.state.satisfied) {
+    return <OnboardingIdentityGate state={idGate.state} onDone={() => void idGate.reload()} onSignOut={leave}/>;
   }
 
   const renderUserPage = () => {
@@ -522,8 +548,6 @@ function UserRoute() {
       case "disaster-recovery":      return <DisasterRecovery/>;
       case "contacts-legacy":    return <ContactsHub initialSection="legacy"/>;
       case "contacts-guardian":  return <ContactsHub initialSection="guardian"/>;
-      case "contacts-emergency": return <ContactsHub initialSection="emergency"/>;
-      case "contacts-pet":       return <ContactsHub initialSection="pet_emergency"/>;
       // legacy-verification merged into contacts-legacy
       case "organize":            return <OrganizeHub onNavigate={nav}/>;
       case "calendar":            return <LifeCalendar onNavigate={nav}/>;
@@ -584,6 +608,7 @@ const ADMIN_PAGE_MODULES: Partial<Record<AdminPageId, string[]>> = {
   "admin-roles": ["admin_team"], "admin-settings": ["admin_team"],
   "admin-affiliate": ["affiliates"], "admin-partnership": ["partners"],
   "white-glove-admin": ["white_glove"], "id-verification": ["verification"],
+  "identity-checks": ["verification", "legacy_management"],
   "payout-management": ["payouts"], "subscription-config": ["subscription"],
   "enterprise-api": ["enterprise_api"], "email-templates": ["email_templates"],
   "white-label": ["white_label"], "partner-onboarding-admin": ["white_label"],
@@ -638,6 +663,7 @@ function AdminRoute() {
       case "admin-affiliate":     return <AffiliateAdmin/>;
       case "admin-partnership":   return <PartnershipAdmin/>;
       case "id-verification":     return <IDVerification/>;
+      case "identity-checks":     return <IdentityCenter/>;
       case "payout-management":   return <PayoutManagement/>;
       case "subscription-config": return <SubscriptionConfig/>;
       case "enterprise-api":      return <EnterpriseAPI/>;
@@ -678,6 +704,24 @@ function PartnerRoute() {
     <div className="size-full overflow-y-auto">
       <PartnerOnboarding />
       <DemoBar/>
+    </div>
+  );
+}
+
+/* ── Partner Portal sign-in (client fix list 2026-12-16, item 4) ──
+   The login a business gets by email (a temporary password the first time).
+   No sign-up link: partner logins are made by the server, never by hand. */
+function PartnerLoginRoute() {
+  const navigate = useNavigate();
+  const { session, loading, twoFactorPending } = useAuth();
+  const platform = usePlatform();
+  if (platform.ready && !platform.flags.partnerPortal) return <Navigate to="/" replace/>;
+  if (loading) return null;
+  if (session && twoFactorPending) return <TwoFactorGate onCancelled={() => navigate("/partner/login")}/>;
+  if (session) return <Navigate to="/partner" replace/>;
+  return (
+    <div className="size-full overflow-y-auto">
+      <UserLogin variant="partner" onLogin={() => navigate("/partner")} onBackToSite={() => navigate("/")}/>
     </div>
   );
 }
@@ -884,6 +928,7 @@ function AppShell() {
       <Route path="/admin/accept" element={<AdminInviteRoute/>}/>
       <Route path="/admin" element={<AdminRoute/>}/>
       <Route path="/partner" element={<PartnerRoute/>}/>
+      <Route path="/partner/login" element={<PartnerLoginRoute/>}/>
       <Route path="/partner/onboard" element={<WhiteLabelOnboardRoute/>}/>
       <Route path="/concierge/login" element={<ConciergeLoginRoute/>}/>
       <Route path="/concierge" element={<ConciergeRoute/>}/>
