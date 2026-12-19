@@ -72,7 +72,10 @@ export async function ensureConnectAccount(userId: string, kind: PayoutKind): Pr
     business_type: kind === "partner" ? "company" : "individual",
     capabilities: { transfers: { requested: true } },
     metadata: { userId, kind, app: "finalpassdown" },
-  }, { idempotencyKey: `connect-account-${userId}-${isLivemode() ? "live" : "test"}` });
+    // Stops a double click making two accounts. Stripe can replay an answer,
+    // errors included, for 24 hours on the same key, so the key changes every
+    // ten minutes: a try after Connect is switched on gets a fresh answer.
+  }, { idempotencyKey: `connect-account-${userId}-${isLivemode() ? "live" : "test"}-${Math.floor(Date.now() / CONNECT_BLOCK_MS)}` });
   const row = {
     user_id: userId, stripe_account_id: account.id, kind, livemode: isLivemode(),
     details_submitted: false, payouts_enabled: false, requirements_due: [], updated_at: new Date().toISOString(),
@@ -148,11 +151,11 @@ export function publicStatus(row: PayoutAccountRow | null) {
 // the last failure of a connect attempt is kept in admin_settings with
 // Stripe's own words, for Admin → Payouts and System Health. When Stripe
 // said Connect isn't switched on, the card says payouts are being set up for
-// an hour instead of offering a button that can't work. The first account
-// Stripe creates clears it.
+// ten minutes instead of offering a button that can't work. "Check again" on
+// Admin → Payouts, or the first account Stripe creates, clears it at once.
 
 const CONNECT_ERROR_KEY = "stripe_connect_last_error";
-const CONNECT_BLOCK_MS = 60 * 60 * 1000;
+const CONNECT_BLOCK_MS = 10 * 60 * 1000;
 
 export interface ConnectFailure { message: string; at: string; notEnabled: boolean }
 

@@ -705,8 +705,8 @@ export const EMAIL_CATALOG: Record<string, CatalogEntry> = {
     sample: { owner_name: "James Doe", contact_name: "Sarah Johnson", role: "Legacy Contact", id_days: "7", link: LINK("/dashboard?page=contacts-legacy") },
   },
   contact_id_reminder: {
-    render: T_contact_id_reminder, vars: ["contact_name", "owner_name", "role", "link", "deadline", "lead"],
-    sample: { contact_name: "Sarah Johnson", owner_name: "James Doe", role: "Legacy Contact", link: LINK("/contact-accept/example?answer=yes"), deadline: "You have 2 days left. After that the invitation is cancelled.", lead: "James Doe named you as their Legacy Contact. To accept, sign in, verify your identity with a photo ID and a selfie (about two minutes), then confirm. This link replaces the one in the first email." },
+    render: T_contact_id_reminder, vars: ["contact_name", "link", "deadline", "lead"], note: "{{lead}} says what is left to do, and changes if they accepted before the ID check came first.",
+    sample: { contact_name: "Sarah Johnson", link: LINK("/contact-accept/example?answer=yes"), deadline: "You have 2 days left. After that the invitation is cancelled.", lead: "James Doe named you as their Legacy Contact. To accept, sign in, verify your identity with a photo ID and a selfie (about two minutes), then confirm. This link replaces the one in the first email." },
   },
   legacy_claim: {
     render: T_claim_link, vars: ["claimant_name", "deceased_name", "claim_ref", "link", "expires", "note", "lead", "button_label", "more_docs"],
@@ -1075,6 +1075,61 @@ export function contactFormEmail(o: { department: string; subject: string; messa
   }, T_contact_form, { replyTo: o.fromEmail });
 }
 
+// Legacy claims (routes/legacy.ts, routes/contactAccess.ts)
+const T_claim_approved = (v: Vars): Rendered => ({
+  subject: `Your legacy claim was approved — ${APP_NAME}`,
+  title: "Your legacy claim was approved",
+  mailbox: MAILBOX.claims,
+  body: `
+      ${P(`Dear ${v.name},`)}
+      ${P(`We reviewed your claim for ${v.owner_name}'s ${APP_NAME} vault and approved it.`)}
+      ${P("Access opens once the Legacy Continuation Fee is settled and activated. We'll email you again with your sign-in details then.")}
+      ${NOTE("Questions? Reply to this email to reach our claims team.")}`,
+});
+const T_claim_declined = (v: Vars): Rendered => ({
+  subject: `Your legacy claim was not approved — ${APP_NAME}`,
+  title: "Your legacy claim was not approved",
+  mailbox: MAILBOX.claims,
+  body: `
+      ${P(`Dear ${v.name},`)}
+      ${P(`We reviewed your claim for ${v.owner_name}'s ${APP_NAME} vault and could not approve it.`)}
+      ${v.reason ? BOX(`<strong>Reason:</strong> ${v.reason}`) : ""}
+      ${P("If you think this is a mistake, reply to this email and our claims team will look at it again.")}`,
+});
+/** The team's decision on a legacy claim, to the claimant. */
+export function claimDecisionEmail(o: { approved: boolean; name: string; ownerName: string; reason?: string | null }): Msg {
+  return o.approved
+    ? build("claim_approved", { name: o.name || "there", owner_name: o.ownerName }, T_claim_approved, { replyTo: MAILBOX.claims })
+    : build("claim_declined", { name: o.name || "there", owner_name: o.ownerName, reason: o.reason ?? "" }, T_claim_declined, { replyTo: MAILBOX.claims });
+}
+const T_claim_started_team = (v: Vars, r: Vars): Rendered => ({
+  subject: `New legacy claim ${r.claim_ref} — ${APP_NAME}`,
+  title: `New legacy claim ${v.claim_ref}`,
+  mailbox: MAILBOX.claims,
+  body: `
+      ${P(`${v.contact_name} (${v.contact_email}), a verified Legacy Contact of ${v.owner_name}, reported their passing and started a claim from Shared with me.`)}
+      ${P("The account is not frozen yet. Review the documents when they arrive; approving the claim marks the account deceased.")}
+      ${buttonHtml(v.link, "Open Legacy Claims")}`,
+});
+const T_claim_started_owner = (v: Vars): Rendered => ({
+  subject: `A legacy claim was started on your account — ${APP_NAME}`,
+  title: "A legacy claim was started on your account",
+  mailbox: MAILBOX.claims,
+  body: `
+      ${P(`Dear ${v.name},`)}
+      ${P(`${v.contact_name}, one of your Legacy Contacts, has told ${APP_NAME} of your passing and started a claim for access to your vault.`)}
+      ${P("Nothing is shared until our team has reviewed official documents.")}
+      ${P(`If you are reading this, please reply to this email or write to ${MAILBOX.claims} straight away so we can stop the claim.`)}`,
+});
+/** A Legacy Contact started a claim: one email to the claims team, one to the account holder. */
+export function claimStartedTeamEmail(o: { claimRef: string; contactName: string; contactEmail: string; ownerName: string; link: string }): Msg {
+  return build("claim_started_team", { claim_ref: o.claimRef, contact_name: o.contactName, contact_email: o.contactEmail, owner_name: o.ownerName, link: o.link },
+    T_claim_started_team, { replyTo: o.contactEmail || MAILBOX.claims });
+}
+export function claimStartedOwnerEmail(o: { name: string; contactName: string }): Msg {
+  return build("claim_started_owner", { name: o.name || "there", contact_name: o.contactName }, T_claim_started_owner, { replyTo: MAILBOX.claims });
+}
+
 const SAMPLE_NAME = "James Doe";
 Object.assign(EMAIL_CATALOG, {
   concierge_staff_invite: { render: T_staff_invite, vars: ["name", "temp_password", "link"], sample: { name: "Alex Rivera", temp_password: "KP7X-MQ2V-T9WZ", link: LINK("/concierge/login") } },
@@ -1090,6 +1145,10 @@ Object.assign(EMAIL_CATALOG, {
   dr_window_verified: { render: T_dr_verified, vars: ["name", "until", "link"], sample: { name: SAMPLE_NAME, until: "Fri, 08 Jan 2027 12:00:00 UTC", link: LINK("/dashboard?page=disaster-recovery") } },
   identity_approved: { render: T_identity_approved, vars: ["name", "for_what", "next", "link"], sample: { name: SAMPLE_NAME, for_what: "on your account", next: "You don't need to do anything else.", link: LINK("/dashboard?page=account-settings") } },
   identity_declined: { render: T_identity_declined, vars: ["name", "for_what", "reason", "link"], sample: { name: SAMPLE_NAME, for_what: "on your account", reason: "You can try again with a valid passport, driving licence or national ID card, or reply to this email if you think this is a mistake.", link: LINK("/dashboard?page=account-settings") } },
+  claim_approved: { render: T_claim_approved, vars: ["name", "owner_name"], sample: { name: "Sarah Johnson", owner_name: SAMPLE_NAME } },
+  claim_declined: { render: T_claim_declined, vars: ["name", "owner_name", "reason"], note: "{{reason}} is what the reviewer wrote.", sample: { name: "Sarah Johnson", owner_name: SAMPLE_NAME, reason: "The death certificate could not be read. Please send a clearer copy." } },
+  claim_started_team: { render: T_claim_started_team, vars: ["claim_ref", "contact_name", "contact_email", "owner_name", "link"], sample: { claim_ref: "CLM-1042", contact_name: "Sarah Johnson", contact_email: "sarah@example.com", owner_name: SAMPLE_NAME, link: LINK("/admin") } },
+  claim_started_owner: { render: T_claim_started_owner, vars: ["name", "contact_name"], sample: { name: SAMPLE_NAME, contact_name: "Sarah Johnson" } },
   partner_invite: { render: T_partner_invite, vars: ["organization", "note", "link"], note: "{{note}} is the optional personal note the admin adds to the invitation.", sample: { organization: "Greenfield Law Offices", note: "", link: LINK("/partner?ref=GREEN1") } },
   partner_invite_waived: { render: T_partner_invite_waived, vars: ["organization", "note", "link"], note: "{{note}} is the optional personal note the admin adds to the invitation.", sample: { organization: "Greenfield Law Offices", note: "", link: LINK("/partner?ref=GREEN1") } },
   wl_invite: { render: T_wl_invite, vars: ["package", "link"], sample: { package: "Professional", link: LINK("/partner/onboard?tier=pro") } },

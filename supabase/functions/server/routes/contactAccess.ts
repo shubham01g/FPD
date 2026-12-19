@@ -35,7 +35,7 @@ import {
   IDENTITY_DAYS, contactIdRequired, diditReady, markContactsVerified, notifyOwnerAnswer, recordInviteEvent,
 } from "../lib/contactInvites.ts";
 import { claimLinkExpiry, newClaimToken, nextClaimRef, openClaimFor } from "../lib/legacyClaims.ts";
-import { EMAIL_CONFIGURED, MAILBOX, noticeEmail, sendEmail } from "../lib/email.ts";
+import { EMAIL_CONFIGURED, MAILBOX, claimStartedOwnerEmail, claimStartedTeamEmail, sendEmail } from "../lib/email.ts";
 import { defaultOrigin } from "../lib/origins.ts";
 import { identityVerifiedAt } from "../lib/identity.ts";
 import { formatRow, ownerColumn, sectionsFor, type PortalRow } from "../lib/accessSections.ts";
@@ -412,28 +412,13 @@ access.post("/:ownerId/claim", async (c) => {
     const sends: Promise<unknown>[] = [
       sendEmail({
         to: MAILBOX.claims,
-        ...noticeEmail({
-          name: "", heading: `New legacy claim ${claim.claim_ref}`, category: "claim_started",
-          paragraphs: [
-            `${ct.full_name} (${claimantEmail}), a verified Legacy Contact of ${ownerName}, reported their passing and started a claim from Shared with me.`,
-            "The account is not frozen yet. Review the documents when they arrive; approving the claim marks the account deceased.",
-          ],
-          button: { href: `${defaultOrigin()}/admin`, label: "Open Legacy Claims" },
-        }),
+        ...claimStartedTeamEmail({ claimRef: claim.claim_ref, contactName: ct.full_name, contactEmail: claimantEmail, ownerName, link: `${defaultOrigin()}/admin` }),
       }),
     ];
     if (ct.owner?.email) {
       sends.push(sendEmail({
         to: ct.owner.email,
-        ...noticeEmail({
-          name: ct.owner.full_name ?? "", heading: "A legacy claim was started on your account", category: "claim_started",
-          replyTo: MAILBOX.claims,
-          paragraphs: [
-            `${ct.full_name}, one of your Legacy Contacts, has told Final Pass Down of your passing and started a claim for access to your vault.`,
-            "Nothing is shared until our team has reviewed official documents.",
-            `If you are reading this, please reply to this email or write to ${MAILBOX.claims} straight away so we can stop the claim.`,
-          ],
-        }),
+        ...claimStartedOwnerEmail({ name: ct.owner.full_name ?? "", contactName: ct.full_name }),
       }));
     }
     for (const r of await Promise.allSettled(sends)) if (r.status === "rejected") console.error("claim started email failed:", r.reason);

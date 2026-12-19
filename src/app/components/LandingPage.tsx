@@ -212,13 +212,15 @@ function TopNav({ onStart, onSignIn, page, onNavigate }: { onStart: () => void; 
           onClick={() => setOpen(o => !o)}>{open ? <X size={22} /> : <Menu size={22} />}</button>
       </div>
       {open && (
-        <div className="xl:hidden px-6 pb-4 flex flex-col gap-1" style={{ background: "rgba(7,10,18,0.98)", borderBottom: "1px solid rgba(91,110,225,0.14)" }}>
+        /* Scrolls on short phones; Download App comes first so it and its
+           instructions are on screen (they opened below the edge before). */
+        <div className="xl:hidden px-6 pb-4 flex flex-col gap-1" style={{ background: "rgba(7,10,18,0.98)", borderBottom: "1px solid rgba(91,110,225,0.14)", maxHeight: "calc(100dvh - 72px)", overflowY: "auto", overscrollBehavior: "contain" }}>
+          <div className="lg:hidden px-3 pt-3 pb-2"><DownloadAppButton menu /></div>
           {NAV_LINKS.map(([l, id]) => (
             <button key={l} onClick={() => go(id)} className="fpd-shine text-left px-3 py-2.5 rounded-lg transition-colors active:bg-[rgba(91,110,225,0.28)]" style={{ color: page === id ? "#FFFFFF" : SOFT, background: page === id ? "rgba(91,110,225,0.2)" : "transparent", fontSize: 17.5, borderLeft: page === id ? "3px solid " + ACCENT : "3px solid transparent" }}>{l}</button>
           ))}
           <button onClick={() => go("help")} className="text-left flex items-center gap-2 px-3 py-2.5 rounded-lg transition-colors active:bg-[rgba(91,110,225,0.28)]" style={{ color: page === "help" ? "#FFFFFF" : SOFT, background: page === "help" ? "rgba(91,110,225,0.2)" : "transparent", fontSize: 17.5 }}><Mail size={16} /> Contact Us</button>
           <button onClick={() => { setOpen(false); onSignIn(); }} className="sm:hidden text-left px-3 py-2.5 rounded-lg transition-colors active:bg-[rgba(91,110,225,0.28)]" style={{ color: SOFT, fontSize: 17.5 }}>Sign In</button>
-          <div className="lg:hidden px-3 pt-2"><DownloadAppButton menu /></div>
         </div>
       )}
     </nav>
@@ -306,14 +308,14 @@ function DownloadAppButton({ large, compact, menu }: { large?: boolean; compact?
       )}
       {help && (
         <div
-          className="absolute text-left rounded-xl"
+          className={`${menu ? "" : "absolute"} text-left rounded-xl`}
           style={{
-            top: "calc(100% + 10px)",
-            // In the header the button sits near the right edge, so the
-            // help opens leftwards; in the phone menu it opens from the left.
-            ...(compact ? { right: 0 } : menu ? { left: 0 } : { left: "50%", transform: "translateX(-50%)" }),
-            width: "min(300px, calc(100vw - 32px))",
-            zIndex: 60,
+            // In the header the button sits near the right edge, so the help
+            // opens leftwards. In the phone menu it opens in the menu itself,
+            // pushing the links down, so it can't end up off the screen.
+            ...(menu ? { marginTop: 10, width: "100%", maxWidth: 360 }
+              : { top: "calc(100% + 10px)", width: "min(300px, calc(100vw - 32px))", zIndex: 60,
+                  ...(compact ? { right: 0 } : { left: "50%", transform: "translateX(-50%)" }) }),
             background: "#0D1421",
             border: "1px solid rgba(91,110,225,0.18)",
             boxShadow: "0 24px 60px rgba(0,0,0,0.55)",

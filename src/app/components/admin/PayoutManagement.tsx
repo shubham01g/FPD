@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { UserAvatar } from "./UserAvatar";
 import { adminApi } from "../../services/adminApi";
 import { useAdminFetch, ADMIN_LIVE_POLL_MS } from "../../hooks/useAdminFetch";
+import { useAdminMe } from "../../hooks/useAdminMe";
 import { downloadCSV } from "../../utils/exportCsv";
 
 /* GET /admin/payouts/connect-status (lib/payoutAccounts.ts connectStatus). */
@@ -19,6 +20,21 @@ interface ConnectStatus {
    "Connect bank account for ACH doesn't work"). Stripe's own words when not. */
 function ConnectStatusPanel() {
   const { data, error, refetch, loading } = useAdminFetch(() => adminApi.get<ConnectStatus>("/payouts/connect-status"), []);
+  const { can } = useAdminMe();
+  const [checking, setChecking] = useState(false);
+  // Clears the last failure too, so the "Connect bank account" buttons come back.
+  const checkAgain = async () => {
+    setChecking(true);
+    try {
+      if (can("payouts", "edit") && data?.lastFailure) {
+        await adminApi.post("/payouts/connect-recheck");
+        toast.success("Cleared. Affiliates and partners can try connecting a bank again now.");
+      }
+      refetch();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't check again");
+    } finally { setChecking(false); }
+  };
   const s = data;
   const tone = !s ? "#8A9AB8" : s.state === "on" ? "#48BB78" : s.state === "off" ? "#FC8181" : "#F6AD55";
   const title = !s ? (error ? "Couldn't read the Stripe Connect status" : "Checking Stripe Connect…")
@@ -39,13 +55,13 @@ function ConnectStatusPanel() {
             </div>}
             {s && s.state === "off" && (
               <div style={{ color: "var(--muted-foreground)", fontSize: 14.5, marginTop: 8, lineHeight: 1.6 }}>
-                The Stripe account owner switches it on: Stripe dashboard → <strong>Settings → Connect</strong> → Get started → choose <strong>Platform</strong> and <strong>Express</strong> accounts, then finish the platform profile. Until then affiliates and partners see "Bank payouts are being set up".
+                The Stripe account owner switches it on: Stripe dashboard → <strong>Settings → Connect</strong> → Get started → choose <strong>Platform</strong> and <strong>Express</strong> accounts, then finish the platform profile. Until then affiliates and partners see "Bank payouts are being set up". Once it's on, press <strong>Check again</strong> so they can connect straight away.
               </div>
             )}
           </div>
         </div>
-        <button onClick={() => refetch()} disabled={loading} className="px-3 py-2 rounded-xl" style={{ background: "var(--secondary)", color: "var(--foreground)", fontSize: 14.5 }}>
-          {loading ? <Loader2 size={13} className="animate-spin" /> : "Check again"}
+        <button onClick={() => void checkAgain()} disabled={loading || checking} className="px-3 py-2 rounded-xl" style={{ background: "var(--secondary)", color: "var(--foreground)", fontSize: 14.5 }}>
+          {loading || checking ? <Loader2 size={13} className="animate-spin" /> : "Check again"}
         </button>
       </div>
     </div>

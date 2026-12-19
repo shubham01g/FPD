@@ -12,11 +12,7 @@ import { EMAIL_CATALOG, standardEmail } from "./email.ts";
 const here = new URL(".", import.meta.url);
 const read = (rel: string) => Deno.readTextFileSync(new URL(rel, here));
 
-// Keys sent by lib/identity.ts until it is switched to the dedicated
-// builders (identityDecisionEmail, recoveryOpenEmail): their rows are added
-// then, and the old "identity-verification" row stays until that happens.
-const NOT_YET_SENT = new Set(["identity_approved", "identity_declined", "dr_window_verified"]);
-// Generic-notice keys kept only for older callers (see above).
+// Generic-notice keys nothing sends any more; an edited row of theirs is kept.
 const LEGACY_NOTICE = new Set(["identity-verification", "concierge_session", "disaster-recovery", "concierge-staff"]);
 // Variables that only steer the wording (or pick the footer mailbox) and are never shown as text.
 const LOGIC_ONLY: Record<string, string[]> = { legacy_claim: ["deceased_name", "more_docs"], retention_lapse_warning: ["days_left"], "*": ["mailbox"] };
@@ -56,7 +52,7 @@ Deno.test("every email the builders send is in the catalog and has a row", () =>
   const missing: string[] = [];
   for (const k of builtKeys()) {
     if (!(k in EMAIL_CATALOG)) missing.push(`${k}: no catalog entry`);
-    else if (!rows.has(k) && !NOT_YET_SENT.has(k)) missing.push(`${k}: no email_templates row`);
+    else if (!rows.has(k)) missing.push(`${k}: no email_templates row`);
   }
   if (missing.length) throw new Error(`Email Templates would miss:\n  ${missing.join("\n  ")}`);
 });
@@ -75,11 +71,23 @@ Deno.test("every catalog entry has real wording and uses its variables", () => {
   if (problems.length) throw new Error(problems.join("\n"));
 });
 
+Deno.test("no route sends the generic notice (it would show as an empty template)", () => {
+  const found: string[] = [];
+  for (const dir of ["../routes/", "./", "./billing/"]) {
+    for (const f of Deno.readDirSync(new URL(dir, here))) {
+      if (!f.name.endsWith(".ts") || f.name.endsWith(".test.ts") || f.name === "email.ts") continue;
+      // verification.ts: the manual ID review, which has no screen any more (item 20).
+      if (/\b(noticeEmail|reviewDecisionEmail)\(/.test(read(dir + f.name)) && f.name !== "verification.ts") found.push(f.name);
+    }
+  }
+  if (found.length) throw new Error(`Give these emails their own builder in email.ts: ${found.join(", ")}`);
+});
+
 Deno.test("no catalogued email is listed twice under the same name", () => {
   const sql = [...Deno.readDirSync(new URL("../../../migrations/", here))].length; // migrations exist
   if (!sql) throw new Error("no migrations found");
   const rows = seededRows();
-  for (const gone of ["concierge_session", "concierge-staff", "disaster-recovery", "id_decision"]) {
+  for (const gone of ["concierge_session", "concierge-staff", "disaster-recovery", "id_decision", "identity-verification", "claim_decision"]) {
     if (rows.has(gone)) throw new Error(`${gone} should have been removed`);
   }
 });
