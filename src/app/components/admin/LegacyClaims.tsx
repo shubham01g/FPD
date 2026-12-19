@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { adminApi } from "../../services/adminApi";
+import { CLAIM_DOC_TYPES, CLAIM_FILE_ACCEPT, CLAIM_MAX_FILE_BYTES } from "./claimDocTypes";
 import { useAdminFetch, ADMIN_LIVE_POLL_MS } from "../../hooks/useAdminFetch";
 import { copyToClipboard, copyWithToast } from "../../utils/clipboard";
 import { claimLink } from "./MarkDeceasedModal";
@@ -301,6 +302,30 @@ function ClaimModal({ claim, onClose, onApprove, onReject, onRequestDocs, onChan
     }
   }
 
+  /* Papers the family sent by email or post, added to an open claim (client
+     12-19, item 16). One file per type: a new one replaces the old. */
+  const canAttach = claim.status !== "approved" && claim.status !== "rejected";
+  const [attachType, setAttachType] = useState("death_certificate");
+  const [attaching, setAttaching] = useState(false);
+  async function attachDoc(file: File | undefined) {
+    if (!file) return;
+    if (file.size > CLAIM_MAX_FILE_BYTES) { toast.error(`${file.name} is larger than 15 MB`); return; }
+    setAttaching(true);
+    try {
+      const form = new FormData();
+      form.append(attachType, file, file.name);
+      const r = await adminApi.upload<{ awaitingSecurity?: boolean }>(`/legacy/claims/${claim.dbId}/documents`, form);
+      toast.success(r.awaitingSecurity
+        ? "Document attached. The claim waits for the contact to answer the owner's security word or question."
+        : "Document attached to the claim");
+      onChanged();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not attach the document");
+    } finally {
+      setAttaching(false);
+    }
+  }
+
   async function saveNotes() {
     try {
       await adminApi.patch(`/legacy/claims/${claim.dbId}/notes`, { notes });
@@ -453,6 +478,27 @@ function ClaimModal({ claim, onClose, onApprove, onReject, onRequestDocs, onChan
                   ))}
                 </div>
               </div>
+
+              {canAttach && (
+                <div style={{ padding: "14px 16px", borderRadius: 12, background: "rgba(91,110,225,0.04)", border: "1px solid rgba(91,110,225,0.14)" }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: "#E8EDF5", marginBottom: 4 }}>Attach a document the family sent</div>
+                  <div style={{ fontSize: 12, color: "#8A9AB8", lineHeight: 1.6, marginBottom: 10 }}>
+                    For papers that arrived by email or post. Each type holds one file; a new one replaces the old.
+                  </div>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <select value={attachType} onChange={e => setAttachType(e.target.value)} aria-label="Document type"
+                      style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(91,110,225,0.15)", borderRadius: 10, padding: "9px 12px", fontSize: 13, color: "#E8EDF5", outline: "none" }}>
+                      {CLAIM_DOC_TYPES.map(t => <option key={t.value} value={t.value} style={{ background: "#101728" }}>{t.label}</option>)}
+                    </select>
+                    <label style={{ display: "flex", alignItems: "center", gap: 6, padding: "9px 14px", borderRadius: 10, cursor: attaching ? "wait" : "pointer", opacity: attaching ? 0.6 : 1,
+                      background: "rgba(91,110,225,0.12)", border: "1px solid rgba(91,110,225,0.25)", fontSize: 13, fontWeight: 600, color: "#AEB9F5" }}>
+                      {attaching ? "Uploading…" : "Choose file"}
+                      <input type="file" disabled={attaching} accept={CLAIM_FILE_ACCEPT} style={{ display: "none" }}
+                        onChange={e => { void attachDoc(e.target.files?.[0]); e.target.value = ""; }} />
+                    </label>
+                  </div>
+                </div>
+              )}
 
               <div style={{ display: "flex", gap: 10 }}>
                 <button onClick={() => void openDocs()} disabled={submittedCount === 0}

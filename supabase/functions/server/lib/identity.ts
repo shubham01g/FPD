@@ -330,7 +330,10 @@ export function notifyIdentityDecision(row: IdentityRow, decision: "approved" | 
     : row.purpose === "contact_invite" ? "for your contact invitation"
     : row.purpose === "periodic" ? "for your monthly security check" : "on your account";
   const detail = decision === "approved"
-    ? (row.purpose === "emergency_recovery" ? "Your Emergency Recovery window opens from now; Disaster Protection shows how long it lasts." : "You don't need to do anything else.")
+    ? (row.purpose === "emergency_recovery" ? "Your Emergency Recovery window opens from now; Disaster Protection shows how long it lasts."
+      // Since 12-19 a contact accepts after the check, so there's one more step.
+      : row.purpose === "contact_invite" ? "One step left: if you haven't accepted the invitation yet, open the link in your latest invitation email again and press \"Yes, I accept\"."
+      : "You don't need to do anything else.")
     : (row.review_reason === "document_not_accepted" ? REVIEW_REASON_TEXT.document_not_accepted : "You can try again with a valid passport, driving licence or national ID card, or reply to this email if you think this is a mistake.");
   const link = row.purpose === "contact_invite" ? `${defaultOrigin()}/access`
     : `${defaultOrigin()}/dashboard?page=${row.purpose === "emergency_recovery" ? "disaster-recovery" : "account-settings"}`;

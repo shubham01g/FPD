@@ -725,7 +725,7 @@ function ClaimForm({ t, token }: { t: ClaimToken; token: string }) {
                 disabled={!fullName || !email || !phone || !idNumber || (t.needDateOfDeath && !dateOfDeath)}
                 style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
                   padding: "14px 24px", borderRadius: 14, fontSize: 14, fontWeight: 700,
-                  background: (fullName && email && phone && idNumber) ? "linear-gradient(135deg,#5B6EE1,#7E6BD8)" : "rgba(91,110,225,0.15)",
+                  background: (fullName && email && phone && idNumber && (!t.needDateOfDeath || dateOfDeath)) ? "linear-gradient(135deg,#5B6EE1,#7E6BD8)" : "rgba(91,110,225,0.15)",
                   color: (fullName && email && phone && idNumber) ? "#fff" : "#8A9AB8",
                   border: "none", cursor: (fullName && email && phone && idNumber) ? "pointer" : "default",
                   boxShadow: (fullName && email && phone && idNumber) ? "0 6px 20px rgba(91,110,225,0.3)" : "none" }}>

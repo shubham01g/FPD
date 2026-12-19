@@ -16,7 +16,7 @@ import { Hono } from "npm:hono";
 import { adminClient } from "../lib/supabaseAdmin.ts";
 import type { AdminUser } from "../middleware/adminAuth.ts";
 import {
-  CLAIM_MAX_FILE_BYTES, claimLinkExpiry, isClaimDocType, markOwnerDeceased, newClaimToken, storeClaimDocument,
+  CLAIM_MAX_FILE_BYTES, claimLinkExpiry, isClaimDocType, markOwnerDeceased, newClaimToken, nextClaimRef, securityPending, storeClaimDocument,
 } from "../lib/legacyClaims.ts";
 import { EMAIL_CONFIGURED, MAILBOX, claimDecisionEmail, claimLinkEmail, linkOrigin, sendEmail } from "../lib/email.ts";
 
@@ -146,15 +146,13 @@ legacy.post("/deceased", async (c) => {
   const markErr = await markOwnerDeceased(db, userId, dateOfDeath);
   if (markErr) return c.json({ error: markErr }, 500);
 
-  const { count } = await db.from("legacy_claims").select("id", { count: "exact", head: true });
-  const year = new Date().getFullYear();
   const created = [];
 
-  for (const [i, contact] of contacts.entries()) {
+  for (const contact of contacts) {
     const { data: claim, error } = await db
       .from("legacy_claims")
       .insert({
-        claim_ref: `CLM-${year}-${String((count ?? 0) + i + 1).padStart(4, "0")}`,
+        claim_ref: await nextClaimRef(db),
         owner_user_id: userId,
         contact_id: contact.id,
         token: newToken(),
@@ -242,12 +240,14 @@ legacy.post("/claims/:id/approve", async (c) => {
 // document type (death_certificate, obituary, …), plus an optional note.
 // For documents the family sent Final Pass Down directly (by email, post or
 // over the phone): the admin attaches them to the claim (client 12-19, item
-// 16). An open claim then moves to review, like a claimant's own submission.
+// 16). An open claim then moves to review, like a claimant's own submission,
+// unless the owner set a secret word or question the contact hasn't answered:
+// that can only be answered while the claim link is open, so it stays open.
 legacy.post("/claims/:id/documents", async (c) => {
   const admin = c.get("admin" as never) as AdminUser;
   const id = c.req.param("id");
   const db = adminClient();
-  const { data: claim, error } = await db.from("legacy_claims").select("id, status").eq("id", id).maybeSingle();
+  const { data: claim, error } = await db.from("legacy_claims").select("id, status, contact_id, secret_verified_at").eq("id", id).maybeSingle();
   if (error) return c.json({ error: error.message }, 500);
   if (!claim) return c.json({ error: "Claim not found" }, 404);
   if (claim.status === "approved" || claim.status === "rejected") {
@@ -261,6 +261,7 @@ legacy.post("/claims/:id/documents", async (c) => {
     if (!(value instanceof File) || value.size === 0) continue;
     if (!isClaimDocType(key)) return c.json({ error: `Unknown document type: ${key}` }, 400);
     if (value.size > CLAIM_MAX_FILE_BYTES) return c.json({ error: `${value.name} is larger than 15 MB` }, 400);
+    if (files.some((f) => f.type === key)) return c.json({ error: `Only one file per document type (${key.replace(/_/g, " ")})` }, 400);
     files.push({ type: key, file: value });
   }
   if (!files.length) return c.json({ error: "Choose at least one document to attach." }, 400);
@@ -272,12 +273,16 @@ legacy.post("/claims/:id/documents", async (c) => {
   const note = String(form.get("note") ?? "").trim().slice(0, 500);
   const names = files.map((f) => f.type.replace(/_/g, " ")).join(", ");
   await addEvent(db, id, `Admin attached ${files.length} document${files.length === 1 ? "" : "s"} sent by the family (${names})${note ? ` — ${note}` : ""}`, admin.email);
-  if (claim.status === "link_sent" || claim.status === "awaiting_docs") {
+  const open = claim.status === "link_sent" || claim.status === "awaiting_docs";
+  const awaitingSecurity = open && await securityPending(db, claim);
+  if (awaitingSecurity) {
+    await addEvent(db, id, "Claim stays open: the contact still has to answer the owner's security word/question through the claim link", "System", "system");
+  } else if (open) {
     await db.from("legacy_claims").update({ status: "pending_review", submitted_at: new Date().toISOString() }).eq("id", id);
     await addEvent(db, id, "Claim assigned to admin review queue", "System", "system");
   }
   const { data } = await loadClaim(db, id);
-  return c.json({ claim: data }, 201);
+  return c.json({ claim: data, awaitingSecurity }, 201);
 });
 
 // POST /admin/legacy/claims/:id/reject { reason }

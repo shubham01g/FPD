@@ -62,7 +62,7 @@ const fmtDay = (iso?: string | null) =>
 /** One line saying where the invitation stands (client 12-16). */
 function answerText(c: Contact): string | null {
   if (c.verificationStatus === "declined") return `Declined the invitation${c.declinedAt ? ` on ${fmtDay(c.declinedAt)}` : ""}. You can send it again or name someone else.`;
-  if (c.verificationStatus === "expired") return `Invitation cancelled${c.expiredAt ? ` on ${fmtDay(c.expiredAt)}` : ""}: they accepted but didn't verify their ID within 7 days. You can send it again.`;
+  if (c.verificationStatus === "expired") return `Invitation cancelled${c.expiredAt ? ` on ${fmtDay(c.expiredAt)}` : ""}: they didn't verify their ID and accept within 7 days. You can send it again.`;
   if (c.verificationStatus === "verified") return "Accepted and identity verified.";
   if (c.acceptedAt && c.identityDueAt) return `Accepted on ${fmtDay(c.acceptedAt)}. They have until ${fmtDay(c.identityDueAt)} to verify their ID.`;
   if (c.acceptedAt) return `Accepted on ${fmtDay(c.acceptedAt)}.`;
@@ -764,11 +764,11 @@ function ContactSection({
                             {vs2==="not_sent" && "Invite not yet sent"}
                             {vs2==="pending" && (c.identityDueAt
                               ? `Invite sent. They verify their ID with Didit, then accept, by ${fmtDay(c.identityDueAt)}`
-                              : "Invite sent. They verify their ID with Didit, then accept")}
+                              : "Invite sent. Waiting for their answer")}
                             {vs2==="accepted" && `Accepted — ID check due by ${fmtDay(c.identityDueAt)}`}
                             {vs2==="declined" && "They declined the invitation"}
                             {vs2==="expired" && "Cancelled — ID not verified within 7 days"}
-                            {vs2==="verified" && "Accepted and ID verified with Didit ✓"}
+                            {vs2==="verified" && "Identity verified ✓"}
                             {vs2==="rejected" && "ID not approved. Send the invite again so they can verify with Didit."}
                           </span>
                         </div>
