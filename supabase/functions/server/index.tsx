@@ -57,6 +57,8 @@ import plaidRoute from "./routes/plaid.ts";
 import identityRoute from "./routes/identity.ts";
 import adminIdentity from "./routes/adminIdentity.ts";
 import adminSystemHealth from "./routes/adminSystemHealth.ts";
+import adminAdvertising from "./routes/adminAdvertising.ts";
+import sponsors from "./routes/sponsors.ts";
 
 const app = new Hono();
 // Supabase hands the function the full path INCLUDING the function's own name,
@@ -214,6 +216,11 @@ const healthGate = (c: Context, next: Next) =>
 admin.use("/system-health", healthGate);
 admin.use("/system-health/*", healthGate);
 
+// Advertising (client 12-19, item 33). "sponsors" because ad blockers stop
+// addresses with "advertising" in them (routes/sponsors.ts).
+admin.use("/sponsors", requireModulePermission("advertising"));
+admin.use("/sponsors/*", requireModulePermission("advertising"));
+
 admin.route("/analytics", analytics);
 admin.route("/users", users);
 admin.route("/verification", verification);
@@ -243,6 +250,7 @@ admin.route("/wl-entitlements", wlEntitlements);
 admin.route("/disaster-recovery", drState);
 admin.route("/identity", adminIdentity);
 admin.route("/system-health", adminSystemHealth);
+admin.route("/sponsors", adminAdvertising);
 
 api.route("/admin", admin);
 
@@ -285,6 +293,7 @@ api.route("/account", account);
 // Public, unauthenticated data for the customer-facing app.
 // Partner Program onboarding without a sign-in (routes/partnerPublic.ts).
 api.route("/public/partner", partnerPublic);
+api.route("/public/sponsors", sponsors);
 api.route("/public", publicRoutes);
 
 // Scheduled jobs (pg_cron), authenticated by CRON_SECRET.

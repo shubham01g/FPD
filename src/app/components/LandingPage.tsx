@@ -17,6 +17,7 @@ import {
   MessageSquare, Send, Info, LifeBuoy, Wrench, Briefcase, ShieldCheck,
 } from "lucide-react";
 import { FpdLogo } from "./FpdLogo";
+import { SiteAdBanner } from "./ads/AdBanner";
 import { usePwaInstall } from "../hooks/usePwaInstall";
 import { FPD_EMAIL, FPD_EMAIL_DIRECTORY } from "../utils/fpdEmails";
 
@@ -974,6 +975,7 @@ function Affiliates({ onStart }: { onStart: () => void }) {
     <PageBanner poster="/media/affiliates-bg.jpg" tone="warm" overlay={0.6}
       kicker="Affiliate Program" title={<>Share It.<br />Everyone Wins.</>}
       sub="Earn a recurring commission every time someone you refer builds their vault with Final Pass Down." />
+    <SiteAdBanner placement="site-affiliates" />
     <section id="affiliates" className="relative py-16 sm:py-28 px-6" style={{ background: "linear-gradient(180deg,#070A12,#0A1020,#070A12)" }}>
       <div className="max-w-6xl mx-auto grid lg:grid-cols-2 gap-14 items-center">
         <div>
@@ -1039,6 +1041,7 @@ function Partnerships({ onStart }: { onStart: () => void }) {
     <PageBanner poster="/media/partners-bg.jpg" tone="blue" overlay={0.6}
       kicker="Strategic partnerships" title={<>Recurring <span style={{ color: "#6FAE8B" }}>Lifetime</span> Commissions</>}
       sub="Built for professionals who serve clients going through major life transitions. Refer once, earn forever." />
+    <SiteAdBanner placement="site-partners" />
     <section id="partners" className="relative py-16 sm:py-28 px-6">
       <div className="max-w-6xl mx-auto">
         <div className="grid md:grid-cols-3 gap-5 mb-12 fpd-stagger">
@@ -1586,18 +1589,19 @@ export function LandingPage({ onGetStarted, onSignIn, onAdminLogin, onPartnerPor
   };
   useEffect(() => { scrollToTop(); }, [page]);
   let pageContent: React.ReactNode;
+  let home = false;
   switch (page) {
     case "about": pageContent = <About onStart={onGetStarted} />; break;
-    case "how-it-works": pageContent = <><HowItWorks /><ContactsStory onNavigate={navigate} /></>; break;
-    case "features": pageContent = <><Features /><MemoriesStory onStart={onGetStarted} /></>; break;
-    case "security": pageContent = <><Security /><FamilyStory onStart={onGetStarted} /></>; break;
-    case "pricing": pageContent = <><Pricing onStart={onGetStarted} /><FamilyPetsStory onStart={onGetStarted} /></>; break;
+    case "how-it-works": pageContent = <><HowItWorks /><SiteAdBanner placement="site-how-it-works" /><ContactsStory onNavigate={navigate} /></>; break;
+    case "features": pageContent = <><Features /><SiteAdBanner placement="site-features" /><MemoriesStory onStart={onGetStarted} /></>; break;
+    case "security": pageContent = <><Security /><SiteAdBanner placement="site-security" /><FamilyStory onStart={onGetStarted} /></>; break;
+    case "pricing": pageContent = <><Pricing onStart={onGetStarted} /><SiteAdBanner placement="site-pricing" /><FamilyPetsStory onStart={onGetStarted} /></>; break;
     case "affiliates": pageContent = <Affiliates onStart={onGetStarted} />; break;
     case "partners": pageContent = <Partnerships onStart={onGetStarted} />; break;
     case "white-label": pageContent = <WhiteLabel onApply={onApplyWhiteLabel} />; break;
     case "white-glove": pageContent = <WhiteGlove onStart={onGetStarted} />; break;
     case "help": pageContent = <Help />; break;
-    default: pageContent = <Hero onStart={onGetStarted} onNavigate={navigate} />; break;
+    default: home = true; pageContent = <Hero onStart={onGetStarted} onNavigate={navigate} />; break;
   }
   return (
     <div className="fpd-landing" style={{ fontFamily: "var(--font-body)", background: BG, color: TEXT, overflowX: "hidden" }}>
@@ -1607,6 +1611,8 @@ export function LandingPage({ onGetStarted, onSignIn, onAdminLogin, onPartnerPor
         <div key={page} className="fpd-stagger">
           {pageContent}
         </div>
+        {/* Home is only the opening banner, so it has its own placement. */}
+        <SiteAdBanner key={page} placement={home ? "site-home" : "site-footer"} />
       </main>
       <Footer onStart={onGetStarted} onNavigate={navigate} onAdminLogin={onAdminLogin} onPartnerPortal={onPartnerPortal} onConciergeLogin={onConciergeLogin} />
     </div>
