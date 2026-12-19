@@ -24,10 +24,20 @@ export function claimLinkExpiry(from = new Date()): string {
   return d.toISOString();
 }
 
-/** Next CLM-<year>-NNNN reference (plus `offset` when several are made at once). */
-export async function nextClaimRef(db: DB, offset = 0): Promise<string> {
-  const { count } = await db.from("legacy_claims").select("id", { count: "exact", head: true });
-  return `CLM-${new Date().getFullYear()}-${String((count ?? 0) + offset + 1).padStart(4, "0")}`;
+/** Next CLM-<year>-NNNN reference: one above the highest in use. Counting rows
+ *  would repeat a reference (they are unique) once any claim was deleted. */
+export async function nextClaimRef(db: DB): Promise<string> {
+  const prefix = `CLM-${new Date().getFullYear()}-`;
+  const { data } = await db.from("legacy_claims").select("claim_ref").like("claim_ref", `${prefix}%`);
+  const highest = (data ?? []).reduce((m, r) => Math.max(m, Number(String(r.claim_ref).slice(prefix.length)) || 0), 0);
+  return prefix + String(highest + 1).padStart(4, "0");
+}
+
+/** Did the owner ask for a secret word or question this claimant hasn't answered yet? */
+export async function securityPending(db: DB, claim: { contact_id: string | null; secret_verified_at: string | null }): Promise<boolean> {
+  if (!claim.contact_id || claim.secret_verified_at) return false;
+  const { data } = await db.from("contact_secrets").select("methods, word_hash, answer_hash").eq("contact_id", claim.contact_id).maybeSingle();
+  return Boolean((data?.word_hash && data.methods?.includes("security_word")) || (data?.answer_hash && data.methods?.includes("security_qa")));
 }
 
 /** The kept file extension: short and alphanumeric, else "bin". */

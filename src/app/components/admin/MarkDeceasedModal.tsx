@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { adminApi } from "../../services/adminApi";
+import { CLAIM_DOC_TYPES, CLAIM_FILE_ACCEPT, CLAIM_MAX_FILE_BYTES } from "./claimDocTypes";
 import { useAdminFetch } from "../../hooks/useAdminFetch";
 import { copyToClipboard, copyWithToast } from "../../utils/clipboard";
 import { FPD_EMAIL } from "../../utils/fpdEmails";
@@ -27,16 +28,7 @@ interface LegacyContact {
 /* Documents the family already sent Final Pass Down by email or post (client
    12-19, item 16): attached to each new claim, which then goes straight to
    review. Same types the claim portal takes (lib/legacyClaims.ts). */
-const DOC_TYPES: { value: string; label: string }[] = [
-  { value: "death_certificate", label: "Death certificate" },
-  { value: "claimant_id",       label: "Contact's photo ID" },
-  { value: "will",              label: "Will" },
-  { value: "power_of_attorney", label: "Power of attorney" },
-  { value: "obituary",          label: "Obituary" },
-  { value: "hospital_records",  label: "Hospital records" },
-  { value: "other",             label: "Other" },
-];
-const MAX_FILE_BYTES = 15 * 1024 * 1024;
+const DOC_TYPES = CLAIM_DOC_TYPES;
 
 /* What POST /admin/legacy/deceased returns for each claim it opened. */
 interface IssuedClaim { id: string; claim_ref: string; token: string; claimant_name: string; claimant_email: string; emailed?: boolean; }
@@ -82,23 +74,28 @@ export function MarkDeceasedModal({ user, onClose, onConfirm }: Props) {
     });
   }
 
-  function addFiles(list: FileList | null) {
-    const files = Array.from(list ?? []);
-    const tooBig = files.filter(f => f.size > MAX_FILE_BYTES);
-    if (tooBig.length) toast.error(`${tooBig.map(f => f.name).join(", ")} is larger than 15 MB`);
-    setAttachments(prev => [...prev, ...files.filter(f => f.size <= MAX_FILE_BYTES).map(file => ({ type: docType, file }))]);
+  /* A claim keeps one file per type, so a second one replaces the first here,
+     where the admin sees it, instead of silently on the server. */
+  function addFile(file: File | undefined) {
+    if (!file) return;
+    if (file.size > CLAIM_MAX_FILE_BYTES) { toast.error(`${file.name} is larger than 15 MB`); return; }
+    const old = attachments.find(a => a.type === docType);
+    if (old) toast(`Replaced ${old.file.name}: each document type holds one file`);
+    setAttachments(prev => [...prev.filter(a => a.type !== docType), { type: docType, file }]);
   }
 
   /** Attach the family's documents to every claim just opened. */
-  async function uploadAttachments(claims: IssuedClaim[]): Promise<number> {
-    let failed = 0;
+  async function uploadAttachments(claims: IssuedClaim[]): Promise<{ failed: number; awaitingSecurity: number }> {
+    let failed = 0, awaitingSecurity = 0;
     for (const claim of claims) {
       const form = new FormData();
       for (const a of attachments) form.append(a.type, a.file, a.file.name);
-      try { await adminApi.upload(`/legacy/claims/${claim.id}/documents`, form); }
-      catch { failed++; }
+      try {
+        const r = await adminApi.upload<{ awaitingSecurity?: boolean }>(`/legacy/claims/${claim.id}/documents`, form);
+        if (r.awaitingSecurity) awaitingSecurity++;
+      } catch { failed++; }
     }
-    return failed;
+    return { failed, awaitingSecurity };
   }
 
   async function handleSend() {
@@ -112,10 +109,13 @@ export function MarkDeceasedModal({ user, onClose, onConfirm }: Props) {
       });
       setIssued(res.claims);
       if (attachments.length && res.claims.length) {
-        const failed = await uploadAttachments(res.claims);
+        const { failed, awaitingSecurity } = await uploadAttachments(res.claims);
+        const attached = `${attachments.length} document${attachments.length !== 1 ? "s were" : " was"} attached`;
         setAttachNote(failed
-          ? `The documents could not be attached to ${failed} of ${res.claims.length} claim${res.claims.length !== 1 ? "s" : ""}. Add them from Master Admin → Legacy Claims.`
-          : `${attachments.length} document${attachments.length !== 1 ? "s were" : " was"} attached, so ${res.claims.length !== 1 ? "the claims are" : "the claim is"} already in the review queue.`);
+          ? `The documents could not be attached to ${failed} of ${res.claims.length} claim${res.claims.length !== 1 ? "s" : ""}. Open each claim in Master Admin → Legacy Claims → Documents to add them.`
+          : awaitingSecurity
+          ? `${attached}. ${awaitingSecurity} of ${res.claims.length} claim${res.claims.length !== 1 ? "s" : ""} ${awaitingSecurity !== 1 ? "wait" : "waits"} for the contact to answer the owner's security word or question through their link.`
+          : `${attached}, so ${res.claims.length !== 1 ? "the claims are" : "the claim is"} already in the review queue.`);
       }
       setStep("done");
       onConfirm(user.id);
@@ -294,8 +294,8 @@ export function MarkDeceasedModal({ user, onClose, onConfirm }: Props) {
                   <label style={{ display: "flex", alignItems: "center", gap: 6, padding: "9px 14px", borderRadius: 10, cursor: "pointer",
                     background: "rgba(91,110,225,0.12)", border: "1px solid rgba(91,110,225,0.25)", fontSize: 13, fontWeight: 600, color: "#AEB9F5" }}>
                     <Paperclip size={13} /> Choose file
-                    <input type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.heic,.webp,.doc,.docx" style={{ display: "none" }}
-                      onChange={e => { addFiles(e.target.files); e.target.value = ""; }} />
+                    <input type="file" accept={CLAIM_FILE_ACCEPT} style={{ display: "none" }}
+                      onChange={e => { addFile(e.target.files?.[0]); e.target.value = ""; }} />
                   </label>
                 </div>
                 {attachments.length > 0 && (

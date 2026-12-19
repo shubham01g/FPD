@@ -83,16 +83,32 @@ export function ContactAcceptPage({ token }: { token: string }) {
     getPublicInvite(token).then(setPub).catch(e => setLoadErr((e as Error).message));
   }, [answer, token]);
 
-  const reloadCheck = () => checkContactInvite(token).then(setCheck).catch(e => setLoadErr((e as Error).message));
+  // Once the invite is on screen, a failed refresh keeps it (a copy, so the
+  // effects below still ask again) instead of replacing the page with an error.
+  const reloadCheck = () => checkContactInvite(token).then(setCheck).catch(e => {
+    if (check) setCheck(prev => prev && { ...prev }); else setLoadErr((e as Error).message);
+  });
   useEffect(() => {
     if (!authUser || answer === "no") return;
     void reloadCheck();
   }, [authUser, token, answer]);
   const mustVerify = !!check && "ok" in check && check.ok && !!check.idRequired && !check.idOnFile && !check.alreadyAccepted;
+  // Reloaded with every check of the invite, so "in progress" never goes stale.
   useEffect(() => {
     if (!mustVerify) { setIdStatus(null); return; }
-    getIdentityStatus({ purpose: "contact_invite" }).then(setIdStatus).catch(() => setIdStatus(null));
-  }, [mustVerify]);
+    let alive = true;
+    getIdentityStatus({ purpose: "contact_invite" }).then(s => { if (alive) setIdStatus(s); }).catch(() => {
+      if (alive) setIdStatus(prev => prev && { ...prev }); // keep what's shown, and ask again below
+    });
+    return () => { alive = false; };
+  }, [mustVerify, check]);
+  // Ask again while a check started in the last half hour has no result yet.
+  useEffect(() => {
+    const latest = idStatus?.latest;
+    if (latest?.status !== "pending" || Date.now() - Date.parse(latest.createdAt) > 30 * 60_000) return;
+    const t = setTimeout(() => void reloadCheck(), 6000);
+    return () => clearTimeout(t);
+  }, [idStatus]);
 
   const accept = async () => {
     setErr("");

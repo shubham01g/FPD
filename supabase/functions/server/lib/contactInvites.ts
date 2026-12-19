@@ -113,6 +113,29 @@ export async function markContactsVerified(contactUserId: string): Promise<numbe
   return data?.length ?? 0;
 }
 
+/** Days a contact gets to accept after our team approved their ID check. */
+const AFTER_REVIEW_DAYS = 3;
+
+/**
+ * The window must not run out because of our own review queue: while the
+ * contact's ID check waits for our team, and for a few days after we approve
+ * it, the invitation stays open. Returns the new deadline, or null. Someone who
+ * hasn't accepted isn't linked yet, so they are found by the invited address.
+ */
+async function reviewExtension(db: DB, c: InviteContact & { contact_user_id?: string | null }, now: number): Promise<string | null> {
+  let userId = c.contact_user_id ?? null;
+  if (!userId && c.email) {
+    const { data: u } = await db.from("users").select("id").eq("email", c.email.trim().toLowerCase()).maybeSingle();
+    userId = u?.id ?? null;
+  }
+  if (!userId) return null;
+  const { data: check } = await db.from("identity_verifications").select("status, decided_at")
+    .eq("user_id", userId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (check?.status === "in_review") return new Date(now + 86_400_000).toISOString();
+  const until = Date.parse(check?.decided_at ?? "") + AFTER_REVIEW_DAYS * 86_400_000;
+  return check?.status === "approved" && until > now ? new Date(until).toISOString() : null;
+}
+
 /**
  * Hourly (internal /messages/deliver): reminds contacts whose window is
  * nearly over, and cancels the invitations whose window has passed. The
@@ -162,7 +185,12 @@ export async function runContactInviteSweep(): Promise<{ reminded: number; expir
     .eq("verification_status", "pending").not("identity_due_at", "is", null)
     .lte("identity_due_at", new Date(now).toISOString())
     .limit(200);
-  for (const c of (due ?? []) as InviteContact[]) {
+  for (const c of (due ?? []) as (InviteContact & { contact_user_id: string | null })[]) {
+    const extended = await reviewExtension(db, c, now);
+    if (extended) {
+      await db.from("contacts").update({ identity_due_at: extended }).eq("id", c.id).eq("verification_status", "pending");
+      continue;
+    }
     const { data: done } = await db.from("contacts")
       .update({ verification_status: "expired", expired_at: new Date().toISOString(), contact_user_id: null, accepted_at: null, identity_due_at: null })
       .eq("id", c.id).eq("verification_status", "pending").select("id");
