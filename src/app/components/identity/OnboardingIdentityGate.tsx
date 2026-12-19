@@ -45,6 +45,9 @@ export function identityGateBlocks(s: OnboardingIdentity): boolean {
 /** null while loading; { required:false } when nothing is needed or the call failed. */
 export function useOnboardingIdentity(userId: string | undefined, hasPlan: boolean) {
   const [state, setState] = useState<OnboardingIdentity | null>(null);
+  // A failed refresh keeps the gate as it was: it must not open the vault.
+  // A copy, so the effect below still runs and asks again.
+  const failed = () => setState(prev => prev?.required ? { ...prev } : NOTHING);
   const load = useCallback(async () => {
     if (!userId || !hasPlan || !SERVER_BASE) { setState(NOTHING); return; }
     try {
@@ -52,12 +55,20 @@ export function useOnboardingIdentity(userId: string | undefined, hasPlan: boole
       if (!session) { setState(NOTHING); return; }
       const res = await fetch(`${SERVER_BASE}/account/identity/onboarding`, { headers: { Authorization: `Bearer ${session.access_token}` } });
       const body = await res.json().catch(() => null) as OnboardingIdentity | null;
-      setState(res.ok && body && typeof body.required === "boolean" ? body : NOTHING);
+      if (res.ok && body && typeof body.required === "boolean") setState(body); else failed();
     } catch {
-      setState(NOTHING);
+      failed();
     }
   }, [userId, hasPlan]);
   useEffect(() => { void load(); }, [load]);
+  // "A check is in progress … it updates in a few seconds": ask again while a
+  // check started in the last half hour has no result yet.
+  useEffect(() => {
+    const latest = !state?.required ? null : state.satisfied ? state.periodic?.latest : state.latest;
+    if (latest?.status !== "pending" || Date.now() - Date.parse(latest.createdAt) > 30 * 60_000) return;
+    const t = setTimeout(() => void load(), 6000);
+    return () => clearTimeout(t);
+  }, [state, load]);
   return { state, reload: load };
 }
 
