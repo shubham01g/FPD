@@ -215,7 +215,7 @@ function TopNav({ onStart, onSignIn, page, onNavigate }: { onStart: () => void; 
       {open && (
         /* Scrolls on short phones; Download App comes first so it and its
            instructions are on screen (they opened below the edge before). */
-        <div className="xl:hidden px-6 pb-4 flex flex-col gap-1" style={{ background: "rgba(7,10,18,0.98)", borderBottom: "1px solid rgba(91,110,225,0.14)", maxHeight: "calc(100dvh - 72px)", overflowY: "auto", overscrollBehavior: "contain" }}>
+        <div className="xl:hidden px-6 pb-4 flex flex-col gap-1" style={{ background: "rgba(7,10,18,0.98)", borderBottom: "1px solid rgba(91,110,225,0.14)", maxHeight: "calc(100dvh - 84px)", overflowY: "auto", overscrollBehavior: "contain" }}>
           <div className="lg:hidden px-3 pt-3 pb-2"><DownloadAppButton menu /></div>
           {NAV_LINKS.map(([l, id]) => (
             <button key={l} onClick={() => go(id)} className="fpd-shine text-left px-3 py-2.5 rounded-lg transition-colors active:bg-[rgba(91,110,225,0.28)]" style={{ color: page === id ? "#FFFFFF" : SOFT, background: page === id ? "rgba(91,110,225,0.2)" : "transparent", fontSize: 17.5, borderLeft: page === id ? "3px solid " + ACCENT : "3px solid transparent" }}>{l}</button>
