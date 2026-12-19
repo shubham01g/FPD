@@ -15,7 +15,9 @@
 //      invoicing) are ignored.
 import { Hono } from "npm:hono";
 import { adminClient } from "../lib/supabaseAdmin.ts";
-import { isLivemode, isResourceMissing, stripe, stripeMode, stripeWebhookSecret, verifyStripeSignature } from "../lib/stripe.ts";
+import {
+  isLivemode, isResourceMissing, stripe, stripeConnectWebhookSecret, stripeMode, stripeWebhookSecret, verifyStripeSignature,
+} from "../lib/stripe.ts";
 import { chargeInvoiceId, idOf, invoiceChargeId, invoiceLinePeriod, invoicePaymentIntentId, invoiceSubscriptionId, unixToIso } from "../lib/stripeShapes.ts";
 import { DuplicateSubscriptionError, provisionSubscription, retrieveSubscription } from "../lib/billing/provision.ts";
 import { recordPayment, type PaymentType } from "../lib/billing/ledger.ts";
@@ -40,7 +42,9 @@ webhook.post("/webhook", async (c) => {
   if (!secret || !stripeMode()) return c.json({ error: "Stripe webhook is not configured" }, 503);
 
   const raw = await c.req.text();
-  if (!(await verifyStripeSignature(raw, c.req.header("stripe-signature"), secret))) {
+  const sig = c.req.header("stripe-signature");
+  const connectSecret = stripeConnectWebhookSecret();
+  if (!(await verifyStripeSignature(raw, sig, secret)) && !(connectSecret && await verifyStripeSignature(raw, sig, connectSecret))) {
     return c.json({ error: "Invalid signature" }, 400);
   }
   const event = JSON.parse(raw) as StripeEvent;

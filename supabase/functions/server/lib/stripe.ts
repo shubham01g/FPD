@@ -29,6 +29,14 @@ export function stripeWebhookSecret(): string | null {
   return secret ? secret : null;
 }
 
+/** Optional: the signing secret of a second Stripe endpoint that listens to
+ *  events on Connected accounts (affiliate/partner payout accounts). Stripe
+ *  gives that endpoint its own secret; it posts to the same URL. */
+export function stripeConnectWebhookSecret(): string | null {
+  const secret = Deno.env.get("STRIPE_CONNECT_WEBHOOK_SECRET")?.trim();
+  return secret ? secret : null;
+}
+
 /** test or live from the key's prefix (sk_test_ / rk_test_ vs *_live_), null
  *  when no usable key is set. Never reveals the key itself. */
 export function stripeMode(): StripeMode | null {
