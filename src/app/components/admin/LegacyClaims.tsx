@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { adminApi } from "../../services/adminApi";
+import { CLAIM_DOC_TYPES, CLAIM_FILE_ACCEPT, CLAIM_MAX_FILE_BYTES } from "./claimDocTypes";
 import { useAdminFetch, ADMIN_LIVE_POLL_MS } from "../../hooks/useAdminFetch";
 import { copyToClipboard, copyWithToast } from "../../utils/clipboard";
 import { claimLink } from "./MarkDeceasedModal";
@@ -49,6 +50,10 @@ interface DeathClaim {
   deceasedSince: string;
   deceasedLocation: string;
   deceasedDOD: string; /* date of death */
+  /* "contact": a legacy contact reported the passing from Shared with me
+     (client 12-19, item 15); the account isn't marked deceased until approval. */
+  openedBy: "admin" | "contact";
+  ownerMarkedDeceased: boolean;
 
   /* Claimant */
   claimantName: string;
@@ -88,10 +93,11 @@ interface ClaimRow {
   admin_notes: string | null;
   rejection_reason: string | null;
   submitted_at: string | null;
+  opened_by?: "admin" | "contact";
   secret_attempts?: number;
   secret_verified_at?: string | null;
   secret_locked_at?: string | null;
-  owner: { id: string; full_name: string; email: string; plan: string; country: string | null; created_at: string } | null;
+  owner: { id: string; full_name: string; email: string; plan: string; country: string | null; created_at: string; deceased_at?: string | null } | null;
   contact: { id: string; verification_status: string; secret?: { methods: string[] } | { methods: string[] }[] | null } | null;
   documents: { id: string; doc_type: DocType; file_name: string; uploaded_at: string }[];
   events: { id: string; event: string; actor: string; type: TimelineEvent["type"]; created_at: string }[];
@@ -144,6 +150,8 @@ function toClaim(row: ClaimRow): DeathClaim {
     deceasedLocation: row.owner?.country ?? "—",
     // A DATE column: parse as local noon so the day doesn't shift by timezone.
     deceasedDOD: row.date_of_death ? fmtDate(`${row.date_of_death}T12:00:00`) : "—",
+    openedBy: row.opened_by === "contact" ? "contact" : "admin",
+    ownerMarkedDeceased: Boolean(row.owner?.deceased_at),
     claimantName: row.claimant_name,
     claimantEmail: row.claimant_email,
     claimantPhone: row.claimant_phone ?? "—",
@@ -291,6 +299,30 @@ function ClaimModal({ claim, onClose, onApprove, onReject, onRequestDocs, onChan
       wanted.forEach(d => window.open(d.url!, "_blank", "noopener"));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not open the documents");
+    }
+  }
+
+  /* Papers the family sent by email or post, added to an open claim (client
+     12-19, item 16). One file per type: a new one replaces the old. */
+  const canAttach = claim.status !== "approved" && claim.status !== "rejected";
+  const [attachType, setAttachType] = useState("death_certificate");
+  const [attaching, setAttaching] = useState(false);
+  async function attachDoc(file: File | undefined) {
+    if (!file) return;
+    if (file.size > CLAIM_MAX_FILE_BYTES) { toast.error(`${file.name} is larger than 15 MB`); return; }
+    setAttaching(true);
+    try {
+      const form = new FormData();
+      form.append(attachType, file, file.name);
+      const r = await adminApi.upload<{ awaitingSecurity?: boolean }>(`/legacy/claims/${claim.dbId}/documents`, form);
+      toast.success(r.awaitingSecurity
+        ? "Document attached. The claim waits for the contact to answer the owner's security word or question."
+        : "Document attached to the claim");
+      onChanged();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not attach the document");
+    } finally {
+      setAttaching(false);
     }
   }
 
@@ -447,6 +479,27 @@ function ClaimModal({ claim, onClose, onApprove, onReject, onRequestDocs, onChan
                 </div>
               </div>
 
+              {canAttach && (
+                <div style={{ padding: "14px 16px", borderRadius: 12, background: "rgba(91,110,225,0.04)", border: "1px solid rgba(91,110,225,0.14)" }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: "#E8EDF5", marginBottom: 4 }}>Attach a document the family sent</div>
+                  <div style={{ fontSize: 12, color: "#8A9AB8", lineHeight: 1.6, marginBottom: 10 }}>
+                    For papers that arrived by email or post. Each type holds one file; a new one replaces the old.
+                  </div>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <select value={attachType} onChange={e => setAttachType(e.target.value)} aria-label="Document type"
+                      style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(91,110,225,0.15)", borderRadius: 10, padding: "9px 12px", fontSize: 13, color: "#E8EDF5", outline: "none" }}>
+                      {CLAIM_DOC_TYPES.map(t => <option key={t.value} value={t.value} style={{ background: "#101728" }}>{t.label}</option>)}
+                    </select>
+                    <label style={{ display: "flex", alignItems: "center", gap: 6, padding: "9px 14px", borderRadius: 10, cursor: attaching ? "wait" : "pointer", opacity: attaching ? 0.6 : 1,
+                      background: "rgba(91,110,225,0.12)", border: "1px solid rgba(91,110,225,0.25)", fontSize: 13, fontWeight: 600, color: "#AEB9F5" }}>
+                      {attaching ? "Uploading…" : "Choose file"}
+                      <input type="file" disabled={attaching} accept={CLAIM_FILE_ACCEPT} style={{ display: "none" }}
+                        onChange={e => { void attachDoc(e.target.files?.[0]); e.target.value = ""; }} />
+                    </label>
+                  </div>
+                </div>
+              )}
+
               <div style={{ display: "flex", gap: 10 }}>
                 <button onClick={() => void openDocs()} disabled={submittedCount === 0}
                   style={{ display: "flex", alignItems: "center", gap: 8, padding: "9px 18px",
@@ -461,6 +514,13 @@ function ClaimModal({ claim, onClose, onApprove, onReject, onRequestDocs, onChan
           {/* ══ DETAILS ══ */}
           {tab === "details" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
+              {claim.openedBy === "contact" && !claim.ownerMarkedDeceased && (
+                <div style={{ padding: "12px 14px", borderRadius: 12, background: "rgba(217,165,94,0.08)", border: "1px solid rgba(217,165,94,0.3)",
+                  fontSize: 13, color: "#F0D2A2", lineHeight: 1.6 }}>
+                  Started by the legacy contact from Shared with me. The account is <strong>not</strong> marked deceased and is not frozen;
+                  the account holder was emailed. Approving this claim marks the account deceased.
+                </div>
+              )}
               <div>
                 <div style={{ fontSize: 10, color: "#8A9AB8", ...MONO, marginBottom: 12 }}>DECEASED ACCOUNT HOLDER</div>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>

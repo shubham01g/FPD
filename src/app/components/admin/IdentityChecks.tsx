@@ -27,7 +27,7 @@ const FILTERS = [
 
 const PURPOSE: Record<string, string> = {
   settings: "Voluntary (Settings)", emergency_recovery: "Emergency Recovery",
-  contact_invite: "Contact invitation", onboarding: "New member",
+  contact_invite: "Contact invitation", onboarding: "New member", periodic: "Monthly face check",
 };
 const WORKFLOW: Record<string, string> = { kyc: "ID + face", biometric: "Face match", reuse: "ID on file" };
 const REASON: Record<string, string> = {

@@ -21,7 +21,7 @@ import {
 import { signOut } from "../services/auth";
 import { buildContactExport } from "../services/contactExport";
 import {
-  documentUrl, getOwnerSections, getSection, listOwnerDocuments, listSharedOwners, startContactFeeCheckout,
+  documentUrl, getOwnerSections, getSection, listOwnerDocuments, listSharedOwners, startContactFeeCheckout, startLegacyClaim,
   type GrantStatus, type OwnerSections, type PortalDocument, type SectionData, type SharedOwner,
 } from "../services/contactAccess";
 import { usePlatform } from "../services/platform";
@@ -120,6 +120,21 @@ export function AccessPortal() {
   const payment = new URLSearchParams(window.location.search).get("payment");
   const { continuationFee } = usePlatform();
   const [paying, setPaying] = useState<string | null>(null);
+  // A Legacy Contact reports a passing and starts the claim (client 12-19,
+  // item 15). Asked twice: the first press only opens the confirmation.
+  const [claimFor, setClaimFor] = useState<string | null>(null);
+  const [claiming, setClaiming] = useState(false);
+  const startClaim = async (o: SharedOwner) => {
+    setErr(""); setClaiming(true);
+    try {
+      const r = await startLegacyClaim(o.ownerId);
+      navigate(`/legacy-claim/${encodeURIComponent(r.token)}`);
+    } catch (e) {
+      setErr((e as Error).message);
+      setClaiming(false);
+    }
+  };
+
   const payFee = async (o: SharedOwner) => {
     setErr(""); setPaying(o.ownerId);
     try {
@@ -330,6 +345,33 @@ export function AccessPortal() {
                 <button className="btn" disabled={paying !== null} onClick={() => void payFee(o)}>
                   {paying === o.ownerId ? "Opening checkout…" : `Pay the Legacy Continuation Fee ($${continuationFee.amount})`}
                 </button>
+              )}
+              {o.kind === "legacy" && o.status === "awaiting_claim" && (
+                o.claimToken ? (
+                  <button className="btn" onClick={() => navigate(`/legacy-claim/${encodeURIComponent(o.claimToken!)}`)}>
+                    <FileText size={15} /> Continue the claim: upload the documents
+                  </button>
+                ) : o.claimInReview ? (
+                  <p style={{ margin: 0, fontSize: 14, color: MUTED }}>A claim on this account is with Final Pass Down's review team.</p>
+                ) : o.canStartClaim && claimFor !== o.ownerId ? (
+                  <button className="btn" onClick={() => setClaimFor(o.ownerId)}>
+                    <FileText size={15} /> Report a passing and start a claim
+                  </button>
+                ) : o.canStartClaim ? (
+                  <div className="card" style={{ borderColor: "rgba(217,165,94,0.45)", background: "rgba(217,165,94,0.08)", padding: 16 }}>
+                    <div style={{ fontSize: 15.5, fontWeight: 650, marginBottom: 6 }}>Start a claim for {o.ownerName}?</div>
+                    <p style={{ margin: "0 0 12px", fontSize: 14.5 }}>
+                      Only do this if {o.ownerName} has passed away. Next you upload official documents, such as a death certificate,
+                      and Final Pass Down's team reviews them before anything is shared. {o.ownerName} is emailed too, so a mistaken report can be stopped.
+                    </p>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      <button className="btn" disabled={claiming} onClick={() => void startClaim(o)}>
+                        {claiming ? <><LoaderCircle size={15} className="animate-spin" /> Starting…</> : "Yes, start the claim"}
+                      </button>
+                      <button className="btn" disabled={claiming} onClick={() => setClaimFor(null)}>Cancel</button>
+                    </div>
+                  </div>
+                ) : null
               )}
               </div>
             );

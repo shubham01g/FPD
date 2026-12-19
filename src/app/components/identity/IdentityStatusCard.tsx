@@ -1,7 +1,7 @@
-/* Account & Profile → Security: the member's identity check status, with a
-   voluntary "Verify my identity" button. Verifying here puts an ID on file,
-   so a later Emergency Recovery needs only a quick selfie. Renders inside
-   AccountSettings' .fpd-acct styles (card, sec-title, btn-primary). */
+/* Account & Profile → Security: only the date of the last passed check (client
+   12-19, item 3). "Verify" shows only when a check is needed: no ID on file
+   yet, or the monthly face check is due (its date is never shown). Renders
+   inside AccountSettings' .fpd-acct styles (card, sec-title, btn-primary). */
 import React, { useCallback, useEffect, useState } from "react";
 import { CheckCircle, Clock, ShieldCheck } from "lucide-react";
 import { getIdentityStatus, type IdentityStatus } from "../../services/identityApi";
@@ -20,7 +20,12 @@ export function IdentityStatusCard() {
   useEffect(() => { load(); }, [load]);
 
   const verifiedAt = status?.identityVerifiedAt;
-  const inReview = !verifiedAt && status?.latest?.status === "in_review";
+  const lastAt = status?.lastVerifiedAt ?? verifiedAt;
+  const inReview = status?.latest?.status === "in_review";
+  // No ID on file: the full ID check. ID on file and the monthly check due: a selfie.
+  const purpose = verifiedAt ? "periodic" : "settings";
+  const showVerify = !inReview && (!verifiedAt || !!status?.periodicDue);
+  const fmt = (d: string) => new Date(d).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
 
   return (
     <div className="card pad" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
@@ -31,28 +36,29 @@ export function IdentityStatusCard() {
         <p style={{ color: MUTED, margin: 0, fontSize: 15 }}>Identity verification isn't available right now.</p>
       ) : !status ? (
         <p style={{ color: MUTED, margin: 0, fontSize: 15 }}>Loading…</p>
-      ) : verifiedAt ? (
-        <p style={{ margin: 0, fontSize: 15.5, display: "flex", gap: 9, alignItems: "flex-start", color: POS }}>
-          <CheckCircle size={18} style={{ flexShrink: 0, marginTop: 3 }}/>
-          <span>Identity verified on {new Date(verifiedAt).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" })}. If you ever need Emergency Recovery, a quick selfie is all it takes.</span>
-        </p>
-      ) : inReview ? (
-        <p style={{ margin: 0, fontSize: 15.5, display: "flex", gap: 9, alignItems: "flex-start", color: WARN }}>
-          <Clock size={18} style={{ flexShrink: 0, marginTop: 3 }}/>
-          <span>Your identity check is being reviewed by our team. We'll email you when it's decided.</span>
-        </p>
       ) : (
         <>
-          <p style={{ color: MUTED, margin: 0, fontSize: 15.5, lineHeight: 1.7 }}>
-            Verify your identity once with a photo ID and a short selfie, through our provider Didit. Emergency Recovery always asks for a check before it opens; with your ID already on file, that check is just a quick selfie.
-          </p>
-          <div><button className="btn-primary" onClick={() => setOpen(true)}>Verify my identity</button></div>
+          {lastAt ? (
+            <p style={{ margin: 0, fontSize: 15.5, display: "flex", gap: 9, alignItems: "center", color: POS }}>
+              <CheckCircle size={18} style={{ flexShrink: 0 }}/>
+              <span>Last verified on {fmt(lastAt)}</span>
+            </p>
+          ) : !inReview && (
+            <p style={{ color: MUTED, margin: 0, fontSize: 15.5 }}>Not verified yet.</p>
+          )}
+          {inReview && (
+            <p style={{ margin: 0, fontSize: 15.5, display: "flex", gap: 9, alignItems: "flex-start", color: WARN }}>
+              <Clock size={18} style={{ flexShrink: 0, marginTop: 3 }}/>
+              <span>Your latest check is being reviewed by our team. We'll email you when it's decided.</span>
+            </p>
+          )}
+          {showVerify && <div><button className="btn-primary" onClick={() => setOpen(true)}>Verify</button></div>}
         </>
       )}
       <IdentityVerifyDialog
         open={open}
         onClose={() => { setOpen(false); load(); }}
-        purpose="settings"
+        purpose={purpose}
         returnPath="/dashboard?page=account-settings"
         onSatisfied={load}
       />

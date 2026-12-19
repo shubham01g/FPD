@@ -149,6 +149,9 @@ export interface DBContact {
   /* Storage path in the private record-photos bucket (migration 016).
      Not to be confused with id_document_url, which is the scanned ID. */
   photo_url?: string | null;
+  /* Order within the owner's contacts of one type: 1 = primary (migration
+     20261219120001). New rows get the next number from a trigger. */
+  priority?: number | null;
 }
 
 export interface DBIdVerification {
@@ -293,7 +296,10 @@ export const db = {
 
   // Contacts
   async listContacts(ownerId: string) {
-    return supabase.from("contacts").select("*").eq("owner_user_id", ownerId).returns<DBContact[]>();
+    // Primary first (client 12-19, item 9), then by when they were added.
+    return supabase.from("contacts").select("*").eq("owner_user_id", ownerId)
+      .order("priority", { ascending: true, nullsFirst: false }).order("created_at", { ascending: true })
+      .returns<DBContact[]>();
   },
   async addContact(contact: Omit<DBContact,"id"|"created_at"|"verification_status">) {
     return supabase.from("contacts").insert(contact).select().single<DBContact>();

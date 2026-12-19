@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo } from "react";
 import {
-  Home, Archive, Users, LogOut, Bell, BookOpen, Key, CreditCard,
+  Home, Users, LogOut, Bell, BookOpen, Key, CreditCard,
   UserCheck, HardDrive, Heart, Stethoscope, FileText,
   Wallet, Car, Camera, Folder, TrendingUp, Copy,
   FolderOpen, Star, Shield, Settings, AlertCircle, MessageCircle,
@@ -54,8 +54,7 @@ const navGroups: NavGroup[] = [
     label: "Digital File Cabinet",
     items: [
       { id: "file-cabinet", label: "File Cabinet", icon: <FolderOpen size={16}/>, highlight: true },
-      { id: "legacy-vault", label: "Legacy Vault Export", icon: <Archive size={16}/> },
-      { id: "organize", label: "Reminders and Occasions", icon: <Bell size={16}/> },
+      { id: "organize", label: "Reminders", icon: <Bell size={16}/> },
       { id: "calendar", label: "Calendar", icon: <Calendar size={16}/> },
     ],
   },
@@ -299,7 +298,10 @@ export function Layout({ currentPage, onNavigate, onBack, onGoAdmin, onSignOut, 
     };
   }, [isMobile, mobileOpen]);
 
-  const SIDEBAR_W = collapsed ? 74 : 264;
+  // 286px keeps every name on one line, "Messages to Loved Ones" included, even
+  // when it's selected (bolder) or has a padlock, with Windows' scrollbar
+  // taking about 11px (client 12-19, item 6).
+  const SIDEBAR_W = collapsed ? 74 : 286;
 
   /* ── Single nav item renderer (shared by expanded + collapsed) ── */
   const renderItem = (item: NavItem) => {
@@ -310,7 +312,7 @@ export function Layout({ currentPage, onNavigate, onBack, onGoAdmin, onSignOut, 
         title={collapsed ? item.label : undefined}
         className="group w-full flex items-center rounded-xl transition-all"
         style={{
-          gap: collapsed ? 0 : 11,
+          gap: collapsed ? 0 : 10,
           justifyContent: collapsed ? "center" : "flex-start",
           padding: collapsed ? "10px 0" : "8.5px 11px",
           background: active ? `linear-gradient(135deg, rgba(91,110,225,0.95), rgba(91,110,225,0.72))` : "transparent",
@@ -323,7 +325,7 @@ export function Layout({ currentPage, onNavigate, onBack, onGoAdmin, onSignOut, 
         onMouseLeave={e => { if (!active) e.currentTarget.style.background = "transparent"; }}>
         <span style={{ flexShrink: 0, color: "#FFFFFF", display: "flex" }}>{item.icon}</span>
         {/* A long name wraps onto a second line rather than being cut off with
-            "…" ("Reminders and Occasions", "Messages to Loved Ones" at 264px). */}
+            "…"; at 286px none of today's names needs to. */}
         {!collapsed && <span style={{ fontSize: 16, fontWeight: active ? 650 : 500, flex: 1, minWidth: 0, textAlign: "left", lineHeight: 1.3, overflowWrap: "break-word" }}>{item.label}</span>}
         {!collapsed && onLocked && item.id !== "dashboard" && <Lock size={13} aria-label="Needs a plan" style={{ color: MUTED, flexShrink: 0 }}/>}
         {!collapsed && !onLocked && item.badge && (
@@ -409,7 +411,7 @@ export function Layout({ currentPage, onNavigate, onBack, onGoAdmin, onSignOut, 
         )}
 
         {/* Nav */}
-        <nav className="flex-1 overflow-y-auto fpd-scroll" style={{ padding: collapsed ? "8px 12px" : "6px 12px 12px" }}>
+        <nav className="flex-1 overflow-y-auto fpd-scroll" style={{ padding: collapsed ? "8px 12px" : "6px 10px 12px" }}>
           {filteredGroups.map(group => (
             <div key={group.label} style={{ marginBottom: collapsed ? 6 : 14 }}>
               {!collapsed && (

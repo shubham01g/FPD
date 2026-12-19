@@ -13,6 +13,7 @@ import { openDeliveredMessage } from "../lib/messageDelivery.ts";
 import { safeEqual, sha256Hex } from "../lib/contactLink.ts";
 import { EMAIL_CONFIGURED, MAILBOX, claimAlertEmail, noticeEmail, sendEmail } from "../lib/email.ts";
 import { notifyOwnerAnswer, recordInviteEvent } from "../lib/contactInvites.ts";
+import { CLAIM_DOC_TYPES, CLAIM_MAX_FILE_BYTES, storeClaimDocument } from "../lib/legacyClaims.ts";
 
 const pub = new Hono();
 
@@ -375,8 +376,6 @@ pub.route("/didit", diditWebhook);
 // is no login: the unguessable token in the URL is the credential, it expires,
 // and it only ever exposes the one claim it belongs to.
 
-const CLAIM_DOC_TYPES = ["death_certificate", "claimant_id", "will", "power_of_attorney", "obituary", "hospital_records", "other"] as const;
-const CLAIM_MAX_FILE_BYTES = 15 * 1024 * 1024;
 // The portal accepts a submission while the link is fresh, or again after an
 // admin asks for more documents.
 const CLAIM_OPEN_STATUSES = ["link_sent", "awaiting_docs"];
@@ -386,7 +385,7 @@ async function claimByToken(token: string) {
     .from("legacy_claims")
     .select(
       "id, claim_ref, status, token_expires_at, claimant_name, claimant_email, claimant_phone, claimant_relationship, " +
-      "claimant_id_type, requested_access, death_cert_override, link_message, " +
+      "claimant_id_type, requested_access, death_cert_override, link_message, date_of_death, " +
       "contact_id, secret_attempts, secret_verified_at, secret_locked_at, " +
       "owner:owner_user_id(full_name, plan), documents:legacy_claim_documents(doc_type, file_name)",
     )
@@ -510,6 +509,14 @@ pub.post("/legacy-claim/:token", async (c) => {
   if (!fullName || !email || !phone || !idType) {
     return c.json({ error: "Full name, email, phone and ID type are required" }, 400);
   }
+  // A claim a Legacy Contact started themselves has no date of death yet
+  // (client 12-19, item 15): the claimant gives it here.
+  const dateOfDeath = String(form.get("dateOfDeath") ?? "").trim();
+  const needDate = !claim.date_of_death;
+  if (needDate) {
+    const d = /^\d{4}-\d{2}-\d{2}$/.test(dateOfDeath) ? Date.parse(`${dateOfDeath}T00:00:00Z`) : NaN;
+    if (Number.isNaN(d) || d > Date.now() + 86_400_000) return c.json({ error: "Enter the date of passing" }, 400);
+  }
 
   const files: { type: typeof CLAIM_DOC_TYPES[number]; file: File }[] = [];
   for (const type of CLAIM_DOC_TYPES) {
@@ -530,22 +537,9 @@ pub.post("/legacy-claim/:token", async (c) => {
   }
 
   const db = adminClient();
-  const bucket = db.storage.from("legacy-claims");
   for (const { type, file } of files) {
-    // Only a short alphanumeric extension from the claimant's filename is kept.
-    const rawExt = file.name.includes(".") ? (file.name.split(".").pop() ?? "").toLowerCase() : "";
-    const ext = /^[a-z0-9]{1,5}$/.test(rawExt) ? rawExt : "bin";
-    const path = `${claim.id}/${type}-${Date.now()}.${ext}`;
-    const { error: upErr } = await bucket.upload(path, file, { contentType: file.type || undefined });
-    if (upErr) return c.json({ error: `Could not store ${file.name}: ${upErr.message}` }, 500);
-
-    const { error: docErr } = await db
-      .from("legacy_claim_documents")
-      .upsert(
-        { claim_id: claim.id, doc_type: type, file_path: path, file_name: file.name, uploaded_at: new Date().toISOString() },
-        { onConflict: "claim_id,doc_type" },
-      );
-    if (docErr) return c.json({ error: docErr.message }, 500);
+    const err = await storeClaimDocument(db, claim.id, type, file);
+    if (err) return c.json({ error: err }, 500);
   }
 
   const resubmission = claim.status === "awaiting_docs";
@@ -556,6 +550,7 @@ pub.post("/legacy-claim/:token", async (c) => {
       claimant_name: fullName, claimant_email: email, claimant_phone: phone, claimant_id_type: idType, claimant_id_last4: idLast4 || null,
       death_cert_override: override && !has("death_certificate"),
       submitted_at: new Date().toISOString(),
+      ...(needDate ? { date_of_death: dateOfDeath } : {}),
     })
     .eq("id", claim.id);
   if (updErr) return c.json({ error: updErr.message }, 500);

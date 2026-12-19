@@ -412,14 +412,14 @@ const T_contact_invite = (v: Vars, r: Vars): Rendered => ({
         <td style="padding-right:10px;"><a href="${v.accept_link}" style="display:inline-block;padding:12px 26px;background:${BRAND};color:#ffffff;text-decoration:none;border-radius:8px;font-weight:700;">Yes, I accept</a></td>
         <td><a href="${v.decline_link}" style="display:inline-block;padding:11px 24px;background:#ffffff;color:#1f2328;text-decoration:none;border-radius:8px;font-weight:600;border:1px solid #c9ced6;">No, I decline</a></td>
       </tr></table>
-      <p style="margin:0 0 16px;padding:14px 16px;background:#f4f5f7;border-radius:8px;line-height:1.6;"><strong>If you accept:</strong> we put security first, so you'll be asked right away to verify your identity with a quick scan of your photo ID (passport, driving licence or national ID card) and a selfie, through our verification partner Didit. You have <strong>${v.id_days} days</strong> after accepting to finish it, or the invitation is cancelled.</p>
+      <p style="margin:0 0 16px;padding:14px 16px;background:#f4f5f7;border-radius:8px;line-height:1.6;"><strong>If you accept:</strong> we put security first. After pressing Yes you sign in (or create a free sign-in) and verify your identity with a quick scan of your photo ID (passport, driving licence or national ID card) and a selfie, through our verification partner Didit. Then you confirm that you accept. Please verify right away: you have <strong>${v.id_days} days</strong> from this email to finish, or the invitation is cancelled.</p>
       ${P(`Either way, ${v.owner_name} is told your answer, and it is kept on record.`)}
       ${SMALL(`These buttons work for ${v.days} days. If you don't know ${v.owner_name}, choose "No, I decline" or ignore this email.`)}
       <p style="margin:0;color:#6e7781;font-size:13px;word-break:break-all;">Accept link: ${v.accept_link}</p>`,
 });
 /** Tells someone they were named a Legacy or Guardian Contact and asks them
- *  to accept or decline (client 12-16). Accepting leads to a Didit ID check
- *  that must be finished within `idDays`. */
+ *  to accept or decline (client 12-16). Since 12-19 the contact signs in and
+ *  passes a Didit ID check before accepting, all within `idDays` of this email. */
 export function contactInviteEmail(o: {
   contactName: string; ownerName: string; type: "legacy" | "guardian"; acceptLink: string; declineLink: string; days: number; idDays: number;
 }): Msg {
@@ -445,8 +445,12 @@ const T_contact_response = (v: Vars, r: Vars): Rendered => ({
 /** To the member: their contact accepted or declined the invitation. */
 export function contactResponseEmail(o: {
   ownerName: string; contactName: string; contactEmail: string; type: "legacy" | "guardian"; accepted: boolean; when: string; idDays: number; link: string; idRequired?: boolean;
+  /** Accepted after passing the Didit check (the order since 12-19). */
+  verified?: boolean;
 }): Msg {
-  const next = o.accepted && o.idRequired === false
+  const next = o.accepted && o.verified
+    ? `They verified their identity with Didit before accepting, so they are now your verified ${roleName(o.type)}.`
+    : o.accepted && o.idRequired === false
     ? "Their answer is saved on the contact, and they are now linked to your account."
     : o.accepted
     ? `They now have ${o.idDays} days to verify their identity with a photo ID and selfie. We'll tell you when they've finished, or if the invitation is cancelled because they didn't.`
@@ -477,7 +481,7 @@ const T_contact_expired = (v: Vars, r: Vars): Rendered => ({
   title: "Invitation cancelled",
   body: `
       ${P(`Hi ${v.owner_name},`)}
-      ${P(`${v.contact_name} accepted your invitation to be your ${v.role} but didn't verify their identity within ${v.id_days} days, so the invitation was cancelled.`)}
+      ${P(`${v.contact_name} didn't verify their identity and accept your invitation to be your ${v.role} within ${v.id_days} days, so the invitation was cancelled.`)}
       ${P("You can send the invitation again from your contacts, or name someone else.")}
       ${buttonHtml(v.link, "Open my contacts")}`,
 });
@@ -494,17 +498,21 @@ const T_contact_id_reminder = (v: Vars): Rendered => ({
   mailbox: MAILBOX.verify,
   body: `
       ${P(`Hi ${v.contact_name},`)}
-      ${P(`You accepted ${v.owner_name}'s invitation to be their ${v.role}. To finish, verify your identity with a photo ID and a selfie. It takes about two minutes.`)}
+      ${P(v.lead)}
       <p style="margin:0 0 20px;line-height:1.6;font-weight:600;">${v.deadline}</p>
       ${buttonHtml(v.link, "Verify my identity")}`,
 });
 /** To the contact: a reminder before the 7-day ID window closes. */
-export function contactIdReminderEmail(o: { contactName: string; ownerName: string; type: "legacy" | "guardian"; link: string; daysLeft: number }): Msg {
+export function contactIdReminderEmail(o: { contactName: string; ownerName: string; type: "legacy" | "guardian"; link: string; daysLeft: number; accepted?: boolean }): Msg {
   const deadline = o.daysLeft <= 1
     ? "This is the last day. If it isn't done by tomorrow, the invitation is cancelled."
     : `You have ${o.daysLeft} days left. After that the invitation is cancelled.`;
+  // Accepted under the old order (before 12-19): only the ID check is left.
+  const lead = o.accepted
+    ? `You accepted ${o.ownerName}'s invitation to be their ${roleName(o.type)}. To finish, verify your identity with a photo ID and a selfie. It takes about two minutes.`
+    : `${o.ownerName} named you as their ${roleName(o.type)}. To accept, sign in, verify your identity with a photo ID and a selfie (about two minutes), then confirm. This link replaces the one in the first email.`;
   return build("contact_id_reminder", {
-    contact_name: o.contactName, owner_name: o.ownerName, role: roleName(o.type), link: o.link, deadline,
+    contact_name: o.contactName, owner_name: o.ownerName, role: roleName(o.type), link: o.link, deadline, lead,
   }, T_contact_id_reminder);
 }
 
@@ -683,7 +691,7 @@ export const EMAIL_CATALOG: Record<string, CatalogEntry> = {
   },
   contact_invite_response: {
     render: T_contact_response, vars: ["owner_name", "contact_name", "contact_email", "role", "answer", "when", "next", "link"],
-    sample: { owner_name: "James Doe", contact_name: "Sarah Johnson", contact_email: "sarah@example.com", role: "Legacy Contact", answer: "accepted", when: "Dec 16, 2026", next: "They now have 7 days to verify their identity with a photo ID and selfie. We'll tell you when they've finished, or if the invitation is cancelled because they didn't.", link: LINK("/dashboard?page=contacts-legacy") },
+    sample: { owner_name: "James Doe", contact_name: "Sarah Johnson", contact_email: "sarah@example.com", role: "Legacy Contact", answer: "accepted", when: "Dec 16, 2026", next: "They verified their identity with Didit before accepting, so they are now your verified Legacy Contact.", link: LINK("/dashboard?page=contacts-legacy") },
   },
   contact_invite_verified: {
     render: T_contact_verified, vars: ["owner_name", "contact_name", "role", "link"],
@@ -694,8 +702,8 @@ export const EMAIL_CATALOG: Record<string, CatalogEntry> = {
     sample: { owner_name: "James Doe", contact_name: "Sarah Johnson", role: "Legacy Contact", id_days: "7", link: LINK("/dashboard?page=contacts-legacy") },
   },
   contact_id_reminder: {
-    render: T_contact_id_reminder, vars: ["contact_name", "owner_name", "role", "link", "deadline"],
-    sample: { contact_name: "Sarah Johnson", owner_name: "James Doe", role: "Legacy Contact", link: LINK("/access"), deadline: "You have 2 days left. After that the invitation is cancelled." },
+    render: T_contact_id_reminder, vars: ["contact_name", "owner_name", "role", "link", "deadline", "lead"],
+    sample: { contact_name: "Sarah Johnson", owner_name: "James Doe", role: "Legacy Contact", link: LINK("/contact-accept/example?answer=yes"), deadline: "You have 2 days left. After that the invitation is cancelled.", lead: "James Doe named you as their Legacy Contact. To accept, sign in, verify your identity with a photo ID and a selfie (about two minutes), then confirm. This link replaces the one in the first email." },
   },
   legacy_claim: {
     render: T_claim_link, vars: ["claimant_name", "deceased_name", "claim_ref", "link", "expires", "note", "lead", "button_label", "more_docs"],

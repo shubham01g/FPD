@@ -1,10 +1,11 @@
 import React, { useState } from "react";
 import {
   X, Heart, Shield, CheckCircle, AlertTriangle,
-  Send, Mail, Phone, Clock, ChevronDown, ChevronUp, Copy,
+  Send, Mail, Phone, Clock, ChevronDown, ChevronUp, Copy, ExternalLink, Paperclip, Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { adminApi } from "../../services/adminApi";
+import { CLAIM_DOC_TYPES, CLAIM_FILE_ACCEPT, CLAIM_MAX_FILE_BYTES } from "./claimDocTypes";
 import { useAdminFetch } from "../../hooks/useAdminFetch";
 import { copyToClipboard, copyWithToast } from "../../utils/clipboard";
 import { FPD_EMAIL } from "../../utils/fpdEmails";
@@ -20,7 +21,14 @@ interface LegacyContact {
   phone: string | null;
   relationship: string;
   verification_status: "not_sent" | "pending" | "verified" | "rejected";
+  /** The member's order: 1 = primary (client 12-19, item 9). The list arrives sorted. */
+  priority?: number | null;
 }
+
+/* Documents the family already sent Final Pass Down by email or post (client
+   12-19, item 16): attached to each new claim, which then goes straight to
+   review. Same types the claim portal takes (lib/legacyClaims.ts). */
+const DOC_TYPES = CLAIM_DOC_TYPES;
 
 /* What POST /admin/legacy/deceased returns for each claim it opened. */
 interface IssuedClaim { id: string; claim_ref: string; token: string; claimant_name: string; claimant_email: string; emailed?: boolean; }
@@ -53,6 +61,9 @@ export function MarkDeceasedModal({ user, onClose, onConfirm }: Props) {
   const selected = new Set(contacts.map((_, i) => i).filter(i => !deselected.has(i)));
   const [issued,       setIssued]      = useState<IssuedClaim[]>([]);
   const [showContacts, setShowContacts] = useState(true);
+  const [attachments,  setAttachments] = useState<{ type: string; file: File }[]>([]);
+  const [docType,      setDocType]     = useState("death_certificate");
+  const [attachNote,   setAttachNote]  = useState<string | null>(null);
   const [noteToFamily, setNoteToFamily] = useState("We are sorry for your loss. To access the Legacy Vault, please click the secure link below and submit the required documents. Our team will review your claim within 2–3 business days.");
 
   function toggleContact(i: number) {
@@ -61,6 +72,30 @@ export function MarkDeceasedModal({ user, onClose, onConfirm }: Props) {
       next.has(i) ? next.delete(i) : next.add(i);
       return next;
     });
+  }
+
+  /* A claim keeps one file per type, so a second one replaces the first here,
+     where the admin sees it, instead of silently on the server. */
+  function addFile(file: File | undefined) {
+    if (!file) return;
+    if (file.size > CLAIM_MAX_FILE_BYTES) { toast.error(`${file.name} is larger than 15 MB`); return; }
+    const old = attachments.find(a => a.type === docType);
+    if (old) toast(`Replaced ${old.file.name}: each document type holds one file`);
+    setAttachments(prev => [...prev.filter(a => a.type !== docType), { type: docType, file }]);
+  }
+
+  /** Attach the family's documents to every claim just opened. */
+  async function uploadAttachments(claims: IssuedClaim[]): Promise<{ failed: number; awaitingSecurity: number }> {
+    let failed = 0, awaitingSecurity = 0;
+    for (const claim of claims) {
+      const form = new FormData();
+      for (const a of attachments) form.append(a.type, a.file, a.file.name);
+      try {
+        const r = await adminApi.upload<{ awaitingSecurity?: boolean }>(`/legacy/claims/${claim.id}/documents`, form);
+        if (r.awaitingSecurity) awaitingSecurity++;
+      } catch { failed++; }
+    }
+    return { failed, awaitingSecurity };
   }
 
   async function handleSend() {
@@ -73,6 +108,15 @@ export function MarkDeceasedModal({ user, onClose, onConfirm }: Props) {
         message: noteToFamily,
       });
       setIssued(res.claims);
+      if (attachments.length && res.claims.length) {
+        const { failed, awaitingSecurity } = await uploadAttachments(res.claims);
+        const attached = `${attachments.length} document${attachments.length !== 1 ? "s were" : " was"} attached`;
+        setAttachNote(failed
+          ? `The documents could not be attached to ${failed} of ${res.claims.length} claim${res.claims.length !== 1 ? "s" : ""}. Open each claim in Master Admin → Legacy Claims → Documents to add them.`
+          : awaitingSecurity
+          ? `${attached}. ${awaitingSecurity} of ${res.claims.length} claim${res.claims.length !== 1 ? "s" : ""} ${awaitingSecurity !== 1 ? "wait" : "waits"} for the contact to answer the owner's security word or question through their link.`
+          : `${attached}, so ${res.claims.length !== 1 ? "the claims are" : "the claim is"} already in the review queue.`);
+      }
       setStep("done");
       onConfirm(user.id);
       const emailed = res.claims.filter(c => c.emailed).length;
@@ -197,6 +241,10 @@ export function MarkDeceasedModal({ user, onClose, onConfirm }: Props) {
                         <div style={{ flex: 1 }}>
                           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                             <span style={{ fontSize: 13, fontWeight: 600, color: "#E8EDF5" }}>{c.name}</span>
+                            <span style={{ fontSize: 10, ...MONO, fontWeight: 700, padding: "2px 7px", borderRadius: 99,
+                              background: i === 0 ? "rgba(217,165,94,0.14)" : "rgba(255,255,255,0.06)", color: i === 0 ? "#D9A55E" : "#A3ADC9" }}>
+                              {i === 0 ? "PRIMARY" : `#${i + 1}`}
+                            </span>
                             <span style={{ fontSize: 10, ...MONO, fontWeight: 700, padding: "2px 7px",
                               borderRadius: 99, background: "rgba(91,110,225,0.08)", color: "#A3ADC9" }}>
                               {c.relationship}
@@ -223,6 +271,47 @@ export function MarkDeceasedModal({ user, onClose, onConfirm }: Props) {
                         Select at least one contact to send the link to
                       </div>
                     )}
+                  </div>
+                )}
+              </div>
+
+              {/* Documents the family already sent */}
+              <div style={{ borderRadius: 14, border: "1px solid rgba(91,110,225,0.14)", padding: "14px 16px", background: "rgba(255,255,255,0.03)" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+                  <Paperclip size={13} color="#AEB9F5" />
+                  <span style={{ fontSize: 13, fontWeight: 700, color: "#E8EDF5" }}>Attach documents the family sent (optional)</span>
+                </div>
+                <div style={{ fontSize: 12, color: "#8A9AB8", lineHeight: 1.6, marginBottom: 10 }}>
+                  If the family already sent a death certificate or other papers, attach them here. The claim then goes straight to review.
+                  Without files, each contact uploads their own through the claim link.
+                </div>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <select value={docType} onChange={e => setDocType(e.target.value)}
+                    style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(91,110,225,0.15)", borderRadius: 10,
+                      padding: "9px 12px", fontSize: 13, color: "#E8EDF5", outline: "none" }}>
+                    {DOC_TYPES.map(t => <option key={t.value} value={t.value} style={{ background: "#101728" }}>{t.label}</option>)}
+                  </select>
+                  <label style={{ display: "flex", alignItems: "center", gap: 6, padding: "9px 14px", borderRadius: 10, cursor: "pointer",
+                    background: "rgba(91,110,225,0.12)", border: "1px solid rgba(91,110,225,0.25)", fontSize: 13, fontWeight: 600, color: "#AEB9F5" }}>
+                    <Paperclip size={13} /> Choose file
+                    <input type="file" accept={CLAIM_FILE_ACCEPT} style={{ display: "none" }}
+                      onChange={e => { addFile(e.target.files?.[0]); e.target.value = ""; }} />
+                  </label>
+                </div>
+                {attachments.length > 0 && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 10 }}>
+                    {attachments.map((a, i) => (
+                      <div key={i} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "#B8C8E0" }}>
+                        <span style={{ fontSize: 10, ...MONO, fontWeight: 700, color: "#AEB9F5" }}>
+                          {(DOC_TYPES.find(t => t.value === a.type)?.label ?? a.type).toUpperCase()}
+                        </span>
+                        <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.file.name}</span>
+                        <button onClick={() => setAttachments(prev => prev.filter((_, j) => j !== i))} aria-label={`Remove ${a.file.name}`}
+                          style={{ background: "none", border: "none", cursor: "pointer", color: "#8A9AB8", padding: 2, display: "flex" }}>
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
@@ -256,10 +345,14 @@ export function MarkDeceasedModal({ user, onClose, onConfirm }: Props) {
                   <div style={{ borderTop: "1px solid rgba(91,110,225,0.1)", paddingTop: 12, fontSize: 13,
                     color: "#B8C8E0", lineHeight: 1.7 }}>
                     <p style={{ marginBottom: 12 }}>{noteToFamily}</p>
-                    <div style={{ display: "inline-block", padding: "10px 20px", borderRadius: 10,
-                      background: "#5B6EE1", color: "#fff", fontSize: 13, fontWeight: 700 }}>
+                    {/* Opens a read-only preview of the claim page the contact will see. */}
+                    <a href={`/legacy-claim/preview?name=${encodeURIComponent(user.name)}`} target="_blank" rel="noopener noreferrer"
+                      title="Preview the page this button opens"
+                      style={{ display: "inline-block", padding: "10px 20px", borderRadius: 10, textDecoration: "none",
+                        background: "#5B6EE1", color: "#fff", fontSize: 13, fontWeight: 700 }}>
                       Submit Your Documents →
-                    </div>
+                    </a>
+                    <div style={{ marginTop: 6, fontSize: 11, color: "#6B7A99" }}>Click the button to preview the claim page. Nothing is sent until you confirm below.</div>
                     <p style={{ marginTop: 10, fontSize: 11, color: "#8A9AB8" }}>
                       This link is unique to you and expires in 30 days. Do not share it.
                     </p>
@@ -311,8 +404,14 @@ export function MarkDeceasedModal({ user, onClose, onConfirm }: Props) {
                       background: c.emailed ? "rgba(95,190,145,0.12)" : "rgba(217,165,94,0.12)", color: c.emailed ? "#5FBE91" : "#D9A55E" }}>
                       {c.emailed ? "EMAILED" : "NOT EMAILED"}
                     </span>
-                    <button onClick={() => copyMessage(c)}
+                    <a href={claimLink(c.token)} target="_blank" rel="noopener noreferrer"
                       style={{ display: "flex", alignItems: "center", gap: 5, marginLeft: "auto", padding: "5px 10px", borderRadius: 8,
+                        background: "rgba(255,255,255,0.05)", border: "1px solid rgba(91,110,225,0.2)", textDecoration: "none",
+                        fontSize: 10, ...MONO, fontWeight: 700, color: "#AEB9F5" }}>
+                      <ExternalLink size={11} /> OPEN LINK
+                    </a>
+                    <button onClick={() => copyMessage(c)}
+                      style={{ display: "flex", alignItems: "center", gap: 5, padding: "5px 10px", borderRadius: 8,
                         background: "rgba(91,110,225,0.12)", border: "1px solid rgba(91,110,225,0.25)", cursor: "pointer",
                         fontSize: 10, ...MONO, fontWeight: 700, color: "#AEB9F5" }}>
                       <Copy size={11} /> COPY MESSAGE + LINK
@@ -320,6 +419,11 @@ export function MarkDeceasedModal({ user, onClose, onConfirm }: Props) {
                   </div>
                 ))}
               </div>
+              {attachNote && (
+                <div style={{ fontSize: 12.5, color: attachNote.startsWith("The documents could not") ? "#D9A55E" : "#5FBE91", lineHeight: 1.6, margin: "10px 0" }}>
+                  {attachNote}
+                </div>
+              )}
               <div style={{ fontSize: 12, color: "#8A9AB8", lineHeight: 1.6 }}>
                 Claims will appear in <strong>Master Admin → Legacy Claims</strong> once contacts submit their documents. The links stay available there under Send Claim Link.
               </div>

@@ -21,6 +21,12 @@ interface UserLoginProps {
   onBackToSite: () => void;
   /** Shown above the form when the screen opens, e.g. for an expired email link. */
   notice?: string;
+  /** Partner sign-in: "Apply to become a partner" (the /partner application). */
+  onApplyPartner?: () => void;
+  /** Partner sign-in opened while this browser is signed in to an account that
+   *  isn't a partner: say so, and offer to sign that account out. */
+  signedInAs?: string;
+  onSignOutOther?: () => void | Promise<void>;
 }
 
 const MONO: React.CSSProperties = { fontFamily: "var(--font-mono)" };
@@ -33,7 +39,7 @@ interface Challenge {
   destination?: string | null;
 }
 
-export function UserLogin({ onLogin, onGoSignup, onBackToSite, notice, variant = "member" }: UserLoginProps) {
+export function UserLogin({ onLogin, onGoSignup, onBackToSite, notice, variant = "member", onApplyPartner, signedInAs, onSignOutOther }: UserLoginProps) {
   const partner = variant === "partner";
   const { refreshTwoFactor } = useAuth();
   const [email, setEmail] = useState("");
@@ -226,7 +232,19 @@ export function UserLogin({ onLogin, onGoSignup, onBackToSite, notice, variant =
         <div className="w-full max-w-md">
           <div className="mb-10 lg:hidden">
             <FpdLogo width={200} style={{ marginBottom:8 }}/>
+            {partner && <div style={{ color:"#6FAE8B", fontSize:12.5, letterSpacing:"0.15em", fontWeight:700, ...MONO }}>PARTNER PORTAL</div>}
           </div>
+
+          {partner && signedInAs && (
+            <div className="px-4 py-3 rounded-xl mb-6" style={{ background:"rgba(217,165,94,0.10)", border:"1px solid rgba(217,165,94,0.35)", color:"#F0D2A2", fontSize:15.5, lineHeight:1.6 }}>
+              This browser is signed in as <strong>{signedInAs}</strong>, which isn't a partner sign-in.
+              {onSignOutOther && (
+                <button type="button" onClick={() => void onSignOutOther()} style={{ display:"block", marginTop:6, color:"#F0D2A2", textDecoration:"underline", background:"none", border:"none", padding:0, cursor:"pointer", fontSize:15.5 }}>
+                  Sign out, then sign in with your partner login
+                </button>
+              )}
+            </div>
+          )}
 
           <div className="mb-8">
             <h2 style={{ fontFamily:"var(--font-display)", fontSize:35.5, color:"#E8EDF5", marginBottom:8 }}>{partner ? "Partner Sign In" : "Sign In"}</h2>
@@ -281,6 +299,11 @@ export function UserLogin({ onLogin, onGoSignup, onBackToSite, notice, variant =
             <p className="mt-5 text-center" style={{ color:"#6B7FA8", fontSize:14.5 }}>
               No login yet? It's emailed once your partner account is activated. Questions: {FPD_EMAIL.partnerships}
             </p>
+          )}
+          {partner && onApplyPartner && (
+            <button onClick={onApplyPartner} className="w-full mt-4 text-center text-sm" style={{ color:"#6FAE8B" }}>
+              Not a partner yet? <span style={{ textDecoration:"underline" }}>Apply to become a partner</span>
+            </button>
           )}
 
           <button onClick={onBackToSite} className="mt-8 w-full text-center text-sm" style={{ color:"#4A5A7A" }}>

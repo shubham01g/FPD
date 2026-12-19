@@ -18,7 +18,8 @@ import { ContactAcceptPage } from "./components/ContactAcceptPage";
 import { AccessPortal } from "./components/AccessPortal";
 import { listSharedOwners } from "./services/contactAccess";
 import { PortalNotice } from "./components/PortalNotice";
-import { OnboardingIdentityGate, useOnboardingIdentity } from "./components/identity/OnboardingIdentityGate";
+import { ErrorBoundary } from "./components/ErrorBoundary";
+import { identityGateBlocks, OnboardingIdentityGate, PeriodicCheckBanner, useOnboardingIdentity } from "./components/identity/OnboardingIdentityGate";
 import { usePlatform, hiddenPages } from "./services/platform";
 import { adminApi } from "./services/adminApi";
 import { useAdminFetch } from "./hooks/useAdminFetch";
@@ -42,7 +43,6 @@ import { LEGAL_DOCS } from "./legal";
 import { Layout, type PageId } from "./components/Layout";
 import { LandingPage } from "./components/LandingPage";
 import { UserDashboard } from "./components/UserDashboard";
-import { LegacyVault } from "./components/LegacyVault";
 import { StorageUsage } from "./components/StorageUsage";
 import { FinalWishes } from "./components/FinalWishes";
 import { WillsAndTrusts } from "./components/WillsAndTrusts";
@@ -75,7 +75,7 @@ import { SubscriptionManager } from "./components/SubscriptionManager";
 import { LegacyContinuationFee } from "./components/LegacyContinuationFee";
 import { DisasterRecovery } from "./components/DisasterRecovery";
 import { PartnerOnboarding } from "./components/PartnerOnboarding";
-import { isPartnerOnly } from "./services/partnerApi";
+import { isPartnerOnly, partnerApi } from "./services/partnerApi";
 import { WhiteLabelOnboarding } from "./components/WhiteLabelOnboarding";
 import { PartnerOnboardingAdmin } from "./components/admin/PartnerOnboardingAdmin";
 import { AIAgent } from "./components/AIAgent";
@@ -237,7 +237,7 @@ function LandingRoute() {
       <LandingPage
         onGetStarted={() => navigate("/signup")}
         onSignIn={() => navigate("/login")}
-        onPartnerPortal={() => navigate("/partner")}
+        onPartnerPortal={() => navigate("/partner/login")}
         onApplyWhiteLabel={tier => navigate(`/partner/onboard?tier=${tier}`)}
       />
       {platform.flags.aiAssistant && <AIAgent/>}
@@ -506,9 +506,10 @@ function UserRoute() {
     );
   }
 
-  // Paid, and an ID check is required before the vault opens.
+  // Paid, and an ID check is required before the vault opens, or the monthly
+  // face check is more than 3 days overdue (client 12-19, item 2).
   if (!idGate.state) return null;
-  if (idGate.state.required && !idGate.state.satisfied) {
+  if (identityGateBlocks(idGate.state)) {
     return <OnboardingIdentityGate state={idGate.state} onDone={() => void idGate.reload()} onSignOut={leave}/>;
   }
 
@@ -519,7 +520,9 @@ function UserRoute() {
       case "dashboard":           return <UserDashboard onNavigate={nav}/>;
       case "file-cabinet":        return <DigitalFileCabinet/>;
       case "family-friends":      return <FamilyFriends/>;
-      case "legacy-vault":        return <LegacyVault/>;
+      // The "Legacy Vault Export" sidebar item was a duplicate of the export
+      // button at the bottom of the sidebar (client 12-19, item 7).
+      case "legacy-vault":        return <LegacyContinuationFee/>;
       case "final-wishes":        return <FinalWishes/>;
       case "wills-trusts":        return <WillsAndTrusts onNavigate={nav}/>;
       case "job-history":         return <JobHistory/>;
@@ -571,10 +574,11 @@ function UserRoute() {
         onOpenShared={hasShared ? () => navigate("/access") : undefined}
       >
         {user.planStatus === "past_due" && <PastDueBanner/>}
+        <PeriodicCheckBanner state={idGate.state} onDone={() => void idGate.reload()}/>
         {user.plan === "starter" && starter.pass && !starterEnded && (
           <StarterPassBanner daysLeft={starterDaysLeft(starter.pass)} endsAt={starter.pass.endsAt} onChoose={() => setUserPage("storage-usage")}/>
         )}
-        {renderUserPage()}
+        <ErrorBoundary key={userPage} label={userPage}>{renderUserPage()}</ErrorBoundary>
       </Layout>
       {/* Not over Vital Clone: its own assistant button sits in the same corner of the frame. */}
       {userPage !== "fpd-ai" && userPage !== "vital-clone" && platform.flags.aiAssistant && <AIAgent/>}
@@ -715,13 +719,31 @@ function PartnerLoginRoute() {
   const navigate = useNavigate();
   const { session, loading, twoFactorPending } = useAuth();
   const platform = usePlatform();
+  // Already signed in: only a partner goes on to the dashboard. Someone signed
+  // in as a member or admin in this browser (client 12-19, item 18: the welcome
+  // email's button then showed them the member side) stays on the partner
+  // sign-in, with a note and a sign-out button.
+  const [isPartner, setIsPartner] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!session) { setIsPartner(null); return; }
+    if (isPartnerOnly(session.user)) { setIsPartner(true); return; }
+    let alive = true;
+    setIsPartner(null);
+    // If the check fails, /partner shows its own error rather than the sign-up.
+    partnerApi.load().then(d => { if (alive) setIsPartner(!!d.partner); }, () => { if (alive) setIsPartner(true); });
+    return () => { alive = false; };
+  }, [session]);
   if (platform.ready && !platform.flags.partnerPortal) return <Navigate to="/" replace/>;
   if (loading) return null;
   if (session && twoFactorPending) return <TwoFactorGate onCancelled={() => navigate("/partner/login")}/>;
-  if (session) return <Navigate to="/partner" replace/>;
+  if (session && isPartner === null) return null;
+  if (session && isPartner) return <Navigate to="/partner" replace/>;
   return (
     <div className="size-full overflow-y-auto">
-      <UserLogin variant="partner" onLogin={() => navigate("/partner")} onBackToSite={() => navigate("/")}/>
+      <UserLogin variant="partner" onLogin={() => navigate("/partner")} onBackToSite={() => navigate("/")}
+        onApplyPartner={() => navigate("/partner")}
+        signedInAs={session ? (session.user.email ?? "another account") : undefined}
+        onSignOutOther={async () => { await signOut(); }}/>
     </div>
   );
 }

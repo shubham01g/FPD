@@ -7,12 +7,16 @@
  * page offers sign in or sign-up and comes back here afterwards.
  *
  * Since 12-16 the email has "Yes, I accept" (?answer=yes) and "No, I decline"
- * (?answer=no). Declining needs no sign-in. Accepting is followed straight
- * away by the Didit ID check when it's required: the contact has 7 days.
+ * (?answer=no). Declining needs no sign-in.
+ *
+ * Since 12-19 (item 12) the order is: Accept → sign in or create a sign-in →
+ * verify the ID with Didit → only then accept. The ID stays on this sign-in,
+ * so buying a plan later doesn't ask for it again. All within 7 days of the
+ * email, or the invitation is cancelled.
  */
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
-import { Shield, Users, TriangleAlert, LoaderCircle, CheckCircle, LogIn, UserPlus, XCircle, ShieldCheck } from "lucide-react";
+import { Shield, Users, TriangleAlert, LoaderCircle, CheckCircle, LogIn, UserPlus, XCircle, ShieldCheck, Clock, Lock } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { signOut } from "../services/auth";
 import {
@@ -20,6 +24,7 @@ import {
   type AcceptResult, type InviteCheck, type InviteProblem, type PublicInvite,
 } from "../services/contactAccess";
 import { IdentityVerifyDialog } from "./identity/IdentityVerifyDialog";
+import { getIdentityStatus, reviewReasonText, type IdentityStatus } from "../services/identityApi";
 
 const TEXT = "#EFF2F9";
 const MUTED = "#A3ADC9";
@@ -49,6 +54,8 @@ const PROBLEM_TEXT: Record<InviteProblem, { title: string; body: string }> = {
   own_account:  { title: "This is your own account", body: "You're signed in to the account that sent this invite. Sign out, then sign in as the person who was invited (or create their sign-in)." },
   linked_other: { title: "Already accepted on another sign-in", body: "This invitation was accepted by a different Final Pass Down sign-in. If that wasn't you, contact Final Pass Down support." },
   declined:     { title: "You declined this invitation", body: "Your answer was saved and the person who named you was told. If you change your mind, ask them to send the invitation again." },
+  cancelled:    { title: "This invitation was cancelled", body: "The identity check and acceptance weren't finished within 7 days of the invitation, so it was cancelled. Ask the person who named you to send it again." },
+  id_required:  { title: "Please verify your identity first", body: "You can accept once your identity check has passed." },
 };
 
 const fmtDay = (iso?: string | null) =>
@@ -63,7 +70,8 @@ export function ContactAcceptPage({ token }: { token: string }) {
   const [err, setErr] = useState("");
   const [done, setDone] = useState<Extract<AcceptResult, { ok: true }> | null>(null);
   const [verifyOpen, setVerifyOpen] = useState(false);
-  const [verifiedNow, setVerifiedNow] = useState(false);
+  // Step 1's state: the latest ID check on this sign-in (pending, in review…).
+  const [idStatus, setIdStatus] = useState<IdentityStatus | null>(null);
   const here = encodeURIComponent(`/contact-accept/${token}`);
   const [answer, setAnswer] = useState(() => new URLSearchParams(window.location.search).get("answer"));
   // "No, I decline": no sign-in needed.
@@ -75,22 +83,42 @@ export function ContactAcceptPage({ token }: { token: string }) {
     getPublicInvite(token).then(setPub).catch(e => setLoadErr((e as Error).message));
   }, [answer, token]);
 
+  // Once the invite is on screen, a failed refresh keeps it (a copy, so the
+  // effects below still ask again) instead of replacing the page with an error.
+  const reloadCheck = () => checkContactInvite(token).then(setCheck).catch(e => {
+    if (check) setCheck(prev => prev && { ...prev }); else setLoadErr((e as Error).message);
+  });
   useEffect(() => {
     if (!authUser || answer === "no") return;
-    checkContactInvite(token).then(setCheck).catch(e => setLoadErr((e as Error).message));
+    void reloadCheck();
   }, [authUser, token, answer]);
+  const mustVerify = !!check && "ok" in check && check.ok && !!check.idRequired && !check.idOnFile && !check.alreadyAccepted;
+  // Reloaded with every check of the invite, so "in progress" never goes stale.
+  useEffect(() => {
+    if (!mustVerify) { setIdStatus(null); return; }
+    let alive = true;
+    getIdentityStatus({ purpose: "contact_invite" }).then(s => { if (alive) setIdStatus(s); }).catch(() => {
+      if (alive) setIdStatus(prev => prev && { ...prev }); // keep what's shown, and ask again below
+    });
+    return () => { alive = false; };
+  }, [mustVerify, check]);
+  // Ask again while a check started in the last half hour has no result yet.
+  useEffect(() => {
+    const latest = idStatus?.latest;
+    if (latest?.status !== "pending" || Date.now() - Date.parse(latest.createdAt) > 30 * 60_000) return;
+    const t = setTimeout(() => void reloadCheck(), 6000);
+    return () => clearTimeout(t);
+  }, [idStatus]);
 
   const accept = async () => {
     setErr("");
     setBusy(true);
     try {
       const r = await acceptContactInvite(token);
-      if (!r.ok) setCheck({ ok: false, problem: r.problem });
-      else {
-        setDone(r);
-        // Straight into the ID check (client 12-16: "immediately").
-        if (r.idRequired) setVerifyOpen(true);
-      }
+      // The ID check isn't approved yet: back to step 1.
+      if (!r.ok && r.problem === "id_required") { setErr(PROBLEM_TEXT.id_required.body); await reloadCheck(); }
+      else if (!r.ok) setCheck({ ok: false, problem: r.problem });
+      else setDone(r);
     } catch (e) {
       setErr((e as Error).message);
     }
@@ -158,7 +186,7 @@ export function ContactAcceptPage({ token }: { token: string }) {
         {icon(ACCENT, <LogIn size={22} />)}
         <h2>Accept your invitation</h2>
         <p>You were named as a trusted contact on Final Pass Down. Sign in, or create a sign-in, to connect this invitation to you. You won't be asked to pay.</p>
-        <p>We put security first: after accepting you'll verify your identity with a photo ID and a selfie, within 7 days.</p>
+        <p>We put security first: after signing in you verify your identity with a photo ID and a selfie, then accept. Please do it right away: you have 7 days from the invitation.</p>
         <button className="go" onClick={() => navigate(`/login?next=${here}`)}><LogIn size={16} /> Sign in</button>
         <button className="go alt" onClick={() => navigate(`/signup?next=${here}`)}><UserPlus size={16} /> Create a sign-in</button>
         <p style={{ fontSize: 13.5, margin: "8px 0 0" }}>If sign-up asks you to confirm your email, open this invite link again afterwards.</p>
@@ -186,24 +214,6 @@ export function ContactAcceptPage({ token }: { token: string }) {
           : <button className="go" onClick={() => navigate("/access")}>Go to Shared with me</button>}
       </>
     );
-  } else if (done?.idRequired && !verifiedNow) {
-    body = (
-      <>
-        {icon(ACCENT, <ShieldCheck size={22} />)}
-        <h2>Invitation accepted. Now verify your identity</h2>
-        <p>
-          We put security first on our platform. {check.ownerName} has been told you accepted. To finish, verify your identity with a
-          photo ID (passport, driving licence or national ID card) and a selfie.
-        </p>
-        <p style={{ color: "#E6C07B" }}>
-          You have {done.idDays ?? 7} days{done.identityDueAt ? `, until ${fmtDay(done.identityDueAt)}` : ""}. If it isn't done by then, the invitation is cancelled.
-        </p>
-        <button className="go" onClick={() => setVerifyOpen(true)}><ShieldCheck size={16} /> Verify my identity now</button>
-        <button className="go alt" onClick={() => navigate("/access")}>I'll do it later</button>
-        <IdentityVerifyDialog open={verifyOpen} onClose={() => setVerifyOpen(false)} purpose="contact_invite" returnPath="/access"
-          onSatisfied={() => setVerifiedNow(true)} />
-      </>
-    );
   } else if (done || check.alreadyAccepted) {
     body = (
       <>
@@ -212,7 +222,9 @@ export function ContactAcceptPage({ token }: { token: string }) {
         <p>
           {check.kind === "legacy"
             ? `You're ${check.ownerName}'s Legacy Contact. Nothing is shared with you today. If the time comes and the claim is approved, their Legacy Vault opens under "Shared with me" on this sign-in.`
-            : `You're ${check.ownerName}'s Guardian Contact. Once your identity is verified, the folders they chose appear under "Shared with me", view-only.`}
+            : done?.verified || check.verified
+              ? `You're ${check.ownerName}'s Guardian Contact. The folders they chose are under "Shared with me", view-only.`
+              : `You're ${check.ownerName}'s Guardian Contact. Once your identity is verified, the folders they chose appear under "Shared with me", view-only.`}
         </p>
         <button className="go" onClick={() => navigate("/access")}>Go to Shared with me</button>
       </>
@@ -230,15 +242,43 @@ export function ContactAcceptPage({ token }: { token: string }) {
             : "You'll get view-only access to the folders they chose, after our team verifies you."}
         </p>
         {err && <div className="err">{err}</div>}
-        {check.idRequired && (
-          <p style={{ color: "#E6C07B" }}>
-            We put security first: after you accept, you'll verify your identity right away with a photo ID and a selfie.
-            You have {check.idDays ?? 7} days, or the invitation is cancelled.
-          </p>
+        {mustVerify ? (() => {
+          const latest = idStatus?.latest;
+          const due = check.identityDueAt ? ` by ${fmtDay(check.identityDueAt)}` : ` within ${check.idDays ?? 7} days of the invitation`;
+          return (
+            <>
+              <div style={{ fontWeight: 700, color: TEXT, margin: "0 0 6px" }}>Step 1 of 2: verify your identity</div>
+              <p style={{ margin: "0 0 14px" }}>
+                We put security first. Verify with a photo ID (passport, driving licence or national ID card) and a selfie, then accept.
+                Please do it now: it must be done{due}, or the invitation is cancelled.
+              </p>
+              {latest?.status === "in_review" ? (
+                <p style={{ color: "#E6C07B" }}><Clock size={14} style={{ verticalAlign: -2, marginRight: 6 }} />Your identity check is being reviewed by our team. We'll email you when it's decided; then open this invitation again to accept.</p>
+              ) : latest?.status === "pending" ? (
+                <p style={{ color: "#E6C07B" }}><Clock size={14} style={{ verticalAlign: -2, marginRight: 6 }} />A check is in progress. If you finished it, it updates in a few seconds.
+                  <button className="link" style={{ display: "inline", margin: "0 0 0 6px" }} onClick={() => void reloadCheck()}>Check again</button></p>
+              ) : latest?.status === "declined" ? (
+                <p className="err">{reviewReasonText(latest.reviewReason) ?? "Your last check didn't pass."} You can try again.</p>
+              ) : null}
+              {latest?.status !== "in_review" && (
+                <button className="go" onClick={() => setVerifyOpen(true)} disabled={busy}><ShieldCheck size={16} /> Verify my identity</button>
+              )}
+              <div style={{ fontWeight: 700, color: MUTED, margin: "14px 0 8px" }}>Step 2 of 2: accept</div>
+              <button className="go" disabled><Lock size={15} /> Yes, I accept (verify first)</button>
+              <IdentityVerifyDialog open={verifyOpen} onClose={() => { setVerifyOpen(false); void reloadCheck(); }} purpose="contact_invite"
+                returnPath={`/contact-accept/${token}`} onSatisfied={() => void reloadCheck()} />
+            </>
+          );
+        })() : (
+          <>
+            {check.idRequired && (
+              <p style={{ color: POS }}><CheckCircle size={14} style={{ verticalAlign: -2, marginRight: 6 }} />Your identity is verified. You can accept now.</p>
+            )}
+            <button className="go" onClick={accept} disabled={busy}>
+              {busy ? <><LoaderCircle size={16} className="animate-spin" /> Accepting…</> : <>Yes, I accept</>}
+            </button>
+          </>
         )}
-        <button className="go" onClick={accept} disabled={busy}>
-          {busy ? <><LoaderCircle size={16} className="animate-spin" /> Accepting…</> : <>Yes, I accept</>}
-        </button>
         <button className="go alt" onClick={() => setAnswer("no")} disabled={busy}>No, I decline</button>
         <button className="link" onClick={async () => { await signOut(); navigate(`/login?next=${here}`); }}>Not you? Use a different sign-in</button>
       </>
