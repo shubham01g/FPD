@@ -15,6 +15,7 @@ import { changePassword } from "../services/auth";
 import { isPartnerOnly } from "../services/partnerApi";
 import { TwoFactorSettingsCard } from "./twofa/TwoFactorSettingsCard";
 import { PayoutAccountCard } from "./PayoutAccountCard";
+import { AdBanner } from "./ads/AdBanner";
 import { toast } from "sonner";
 import { FpdLogo } from "./FpdLogo";
 import { copyWithToast } from "../utils/clipboard";
@@ -174,6 +175,7 @@ export function PartnerDashboard({ data, onSignOut, onReload }: { data: PartnerD
               Your partner account is {p.status}. New signups aren't credited until it's active again. Contact {FPD_EMAIL.partnerships}.
             </div>
           )}
+          <AdBanner placement="partner-top"/>
           {tab === "overview" && <Overview data={data} rate={rate} onCopy={copyLink} onReport={downloadReport} onTab={setTab}/>}
           {tab === "referrals" && <Referrals data={data} link={link} onCopy={copyLink}/>}
           {tab === "payouts" && <Payouts data={data} onReport={downloadReport}/>}

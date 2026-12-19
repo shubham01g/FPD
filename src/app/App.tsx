@@ -19,6 +19,7 @@ import { AccessPortal } from "./components/AccessPortal";
 import { listSharedOwners } from "./services/contactAccess";
 import { PortalNotice } from "./components/PortalNotice";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { AdBanner, MEMBER_AD_PLACEMENTS } from "./components/ads/AdBanner";
 import { identityGateBlocks, OnboardingIdentityGate, PeriodicCheckBanner, useOnboardingIdentity } from "./components/identity/OnboardingIdentityGate";
 import { usePlatform, hiddenPages } from "./services/platform";
 import { adminApi } from "./services/adminApi";
@@ -88,6 +89,7 @@ import { MasterAdmin } from "./components/admin/MasterAdmin";
 import { AdminSettings } from "./components/admin/AdminSettings";
 import { PaymentProcessors } from "./components/admin/PaymentProcessors";
 import { IdentityCenter } from "./components/admin/IdentityCenter";
+import { Advertising } from "./components/admin/Advertising";
 import { PayoutManagement } from "./components/admin/PayoutManagement";
 import { SubscriptionConfig } from "./components/admin/SubscriptionConfig";
 import { AffiliateAdmin } from "./components/admin/AffiliateAdmin";
@@ -577,6 +579,9 @@ function UserRoute() {
         {user.plan === "starter" && starter.pass && !starterEnded && (
           <StarterPassBanner daysLeft={starterDaysLeft(starter.pass)} endsAt={starter.pass.endsAt} onChoose={() => setUserPage("storage-usage")}/>
         )}
+        {MEMBER_AD_PLACEMENTS[userPage] && !hidden.has(userPage) && (
+          <AdBanner key={`ad-${userPage}`} placement={MEMBER_AD_PLACEMENTS[userPage]!} className="px-4 md:px-8 pt-5"/>
+        )}
         <ErrorBoundary key={userPage} label={userPage}>{renderUserPage()}</ErrorBoundary>
       </Layout>
       {/* Ask Carlos opens from the sidebar ("fpd-ai"), not a floating circle (client 12-19, item 28). */}
@@ -616,6 +621,7 @@ const ADMIN_PAGE_MODULES: Partial<Record<AdminPageId, string[]>> = {
   "white-label": ["white_label"], "partner-onboarding-admin": ["white_label"],
   "continuation-fee-admin": ["continuation", "subscription"],
   "crypto-merchant": ["crypto"], "payment-processors": ["crypto"],
+  "advertising": ["advertising"],
 };
 function canOpenAdminPage(me: AdminMe | null, page: AdminPageId): boolean {
   // Until /me answers (or if it failed) only the home screen is offered, so a
@@ -679,6 +685,7 @@ function AdminRoute() {
       case "admin-roles":               return <AdminRoles/>;
       case "admin-settings":            return <AdminSettings onNavigate={setAdminPage}/>;
       case "payment-processors":        return <PaymentProcessors/>;
+      case "advertising":               return <Advertising/>;
       default:                          return <MasterAdmin onNavigate={setAdminPage}/>;
     }
   };

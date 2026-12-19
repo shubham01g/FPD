@@ -5,7 +5,7 @@ import {
   Crown, Users, BarChart3, DollarSign, HardDrive, UserCheck,
   TrendingUp, Bell, Star, Settings, Mail, FileText, Key,
   AlertTriangle, Save, ToggleLeft, ToggleRight, RefreshCw, Copy,
-  Handshake, Code, Loader2, AlertCircle, Trash2
+  Handshake, Code, Loader2, AlertCircle, Trash2, Megaphone
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "../../context/AuthContext";
@@ -52,6 +52,7 @@ const MODULE_DEFS: Omit<ModulePermission, "canView"|"canEdit"|"canDelete">[] = [
   { module:"enterprise_api",label:"Enterprise API",           icon:<Code size={13}/> },
   { module:"legacy_management",label:"Legacy Management",     icon:<Shield size={13}/> },
   { module:"admin_team",    label:"Admin Team & Roles",       icon:<Crown size={13}/> },
+  { module:"advertising",   label:"Advertising",              icon:<Megaphone size={13}/> },
 ];
 
 /* Permissions are saved to the database as plain data. An icon is a React
@@ -61,10 +62,15 @@ export function toStoredPermissions(perms: ModulePermission[]) {
   return perms.map(({ module, label, canView, canEdit, canDelete }) => ({ module, label, canView, canEdit, canDelete }));
 }
 function withIcons(perms: ModulePermission[]): ModulePermission[] {
-  return perms.map(p => {
+  const known = perms.map(p => {
     const def = MODULE_DEFS.find(m => m.module === p.module);
     return { ...p, label: def?.label ?? p.label ?? p.module, icon: def?.icon ?? null };
   });
+  // A module added after this admin was saved (e.g. Advertising) is listed
+  // too, switched off, so it can be granted.
+  const added = MODULE_DEFS.filter(m => !perms.some(p => p.module === m.module))
+    .map(m => ({ ...m, canView: false, canEdit: false, canDelete: false }));
+  return [...known, ...added];
 }
 
 function makePermissions(view: boolean, edit: boolean, del: boolean): ModulePermission[] {
