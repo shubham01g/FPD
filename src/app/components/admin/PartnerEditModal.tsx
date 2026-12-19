@@ -244,7 +244,7 @@ export function PartnerEditModal({ partner, editable, onClose, onSaved }: {
               <div>
                 <label style={LABEL}>TIER</label>
                 <select value={form.tier} onChange={set("tier")} disabled={!editable} className="w-full px-3.5 py-2.5 rounded-xl disabled:opacity-80" style={INPUT}>
-                  <option value="1">1 · 20%</option><option value="2">2 · 25%</option><option value="3">3 · 30%</option>
+                  <option value="1">1 · 10%</option><option value="2">2 · 15%</option><option value="3">3 · 20%</option>
                 </select>
               </div>
               <div>

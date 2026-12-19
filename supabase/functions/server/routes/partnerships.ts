@@ -2,7 +2,7 @@ import { Hono } from "npm:hono";
 import { adminClient } from "../lib/supabaseAdmin.ts";
 import { markDeleted } from "../lib/auditMeta.ts";
 import { isLivemode } from "../lib/stripe.ts";
-import { EMAIL_CONFIGURED, linkOrigin, noticeEmail, sendEmail } from "../lib/email.ts";
+import { EMAIL_CONFIGURED, linkOrigin, partnerInviteEmail, sendEmail } from "../lib/email.ts";
 import { PARTNER_ADMIN_FIELDS, pickProfile, sendPartnerWelcome } from "../lib/partners.ts";
 import type { AdminUser } from "../middleware/adminAuth.ts";
 
@@ -115,20 +115,12 @@ partnerships.post("/", async (c) => {
   let emailed = false;
   if (EMAIL_CONFIGURED && data) {
     const link = `${linkOrigin(c.req.header("origin"))}/partner?ref=${encodeURIComponent(partnerCode)}`;
-    const paragraphs = [
-      `You're invited to join the Final Pass Down Partner Program on behalf of ${String(organizationName).trim()}.`,
-      ...(note?.trim() ? [String(note).trim().slice(0, 2000)] : []),
-      waive
-        ? "Your one-time setup fee has been waived. Open the link below and confirm your organization's details. We'll then email your partner dashboard login to this address: a link and a temporary password. You don't need to create an account."
-        : "Open the link below to see how the program works, confirm your organization's details and pay the one-time setup fee. As soon as it's paid we'll email your partner dashboard login to this address: a link and a temporary password. You don't need to create an account.",
-    ];
     try {
       await sendEmail({
         to: String(contactEmail).trim(),
-        ...noticeEmail({
-          name: "", heading: "Your Partner Program invitation", paragraphs,
-          button: { href: link, label: "Open my invitation" }, category: "partner_invite",
-          replyTo: "partnerships@finalpassdown.com",
+        ...partnerInviteEmail({
+          organization: String(organizationName).trim(), note: note?.trim() ? String(note).trim().slice(0, 2000) : "",
+          link, waived: Boolean(waive),
         }),
       });
       emailed = true;

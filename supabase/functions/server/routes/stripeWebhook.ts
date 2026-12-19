@@ -356,7 +356,7 @@ async function onOrgSetupPaid(session: Obj, userId: string, purchase: "partner_s
       user_id: userId, organization_name: m.orgName || "Partner", organization_type: m.orgType || "other",
       contact_name: m.contactName || "", contact_email: m.contactEmail || "", contact_phone: m.contactPhone || null,
       website: m.website || null, application_notes: m.why || null,
-      partner_code: code, tier: 1, commission_rate: 0.20, status: "active", stripe_checkout_session_id: session.id,
+      partner_code: code, tier: 1, commission_rate: 0.10, status: "active", stripe_checkout_session_id: session.id,
     }).select("id").maybeSingle();
     if (error && error.code !== "23505") throw new Error(`partner insert failed: ${error.message}`);
     await notifyTeam(`New partner: ${m.orgName}`, [`${m.orgName} (${m.orgType || "organisation"}) paid the $${paid.toFixed(2)} Partner Program setup fee.`,
@@ -389,9 +389,9 @@ async function onOrgSetupPaid(session: Obj, userId: string, purchase: "partner_s
 
 async function notifyTeam(heading: string, paragraphs: string[], to: string) {
   try {
-    const { EMAIL_CONFIGURED, noticeEmail, sendEmail } = await import("../lib/email.ts");
+    const { EMAIL_CONFIGURED, billingAlertEmail, sendEmail } = await import("../lib/email.ts");
     if (!EMAIL_CONFIGURED) return;
-    await sendEmail({ to, ...noticeEmail({ name: "team", heading, paragraphs, category: "billing_admin_alert" }) });
+    await sendEmail({ to, ...billingAlertEmail({ title: heading, lines: paragraphs }) });
   } catch (err) {
     console.error("team notice failed:", err);
   }

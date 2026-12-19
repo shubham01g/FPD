@@ -96,7 +96,7 @@ const apiGroups: Group[] = [
   {
     label:"Affiliate Program",
     endpoints:[
-      { method:"GET", path:"/api/affiliate/stats", desc:"Get affiliate program statistics.", response:`{ "tier":1, "rate":0.20, "active_referrals":6, "pending_payout":189.50, "total_earned":565.50 }` },
+      { method:"GET", path:"/api/affiliate/stats", desc:"Get affiliate program statistics.", response:`{ "tier":1, "rate":0.10, "active_referrals":6, "pending_payout":189.50, "total_earned":565.50 }` },
       { method:"GET", path:"/api/affiliate/referrals", desc:"List all referral users.", response:`{ "data":[ { "id":"REF-001", "name":"Amanda Chen", "plan":"premium", "months_remaining":9, "monthly_commission":4.99 } ] }` },
       { method:"GET", path:"/api/affiliate/link", desc:"Get the user's unique affiliate link.", response:`{ "code":"FPD-JD-2024-XKTZ", "url":"https://finalpassdown.com/r/FPD-JD-2024-XKTZ" }` },
     ]

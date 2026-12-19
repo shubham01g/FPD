@@ -32,9 +32,9 @@ const BAR = "#7E90E8"; // validated against #101728 (dataviz validator, dark mod
 /* Tier thresholds as the database applies them (apply_partner_volume_tier):
    every referred account counts; 51+ → Tier 2, 101+ → Tier 3. */
 const TIERS = [
-  { tier: 1, rate: 20, min: 0, range: "1–50 accounts" },
-  { tier: 2, rate: 25, min: 51, range: "51–100 accounts" },
-  { tier: 3, rate: 30, min: 101, range: "101+ accounts" },
+  { tier: 1, rate: 10, min: 0, range: "1–50 accounts" },
+  { tier: 2, rate: 15, min: 51, range: "51–100 accounts" },
+  { tier: 3, rate: 20, min: 101, range: "101+ accounts" },
 ] as const;
 
 type Tab = "overview" | "referrals" | "payouts" | "resources" | "settings" | "security";

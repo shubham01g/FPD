@@ -21,7 +21,9 @@ import { Hono, type Context, type Next } from "npm:hono";
 import { adminClient, anonClient } from "../lib/supabaseAdmin.ts";
 import { secondFactorState } from "../lib/twoFactorGate.ts";
 import { readPlatformSection } from "../lib/platformSettings.ts";
-import { EMAIL_CONFIGURED, EMAIL_NOT_CONFIGURED_MESSAGE, MAILBOX, noticeEmail, sendEmail } from "../lib/email.ts";
+import {
+  EMAIL_CONFIGURED, EMAIL_NOT_CONFIGURED_MESSAGE, conciergeMessageEmail, conciergeSessionEmail, sendEmail, waiverRequestEmail,
+} from "../lib/email.ts";
 import { defaultOrigin } from "../lib/origins.ts";
 import { chargeWgSession } from "../lib/wgBilling.ts";
 
@@ -155,18 +157,11 @@ async function emailSession(c: Context, client: NonNullable<Awaited<ReturnType<t
   const whenText = when.toUTCString().replace("GMT", "UTC");
   const how = s.session_type === "phone" ? "a phone call" : s.session_type === "in_person" ? "an in-person visit" : "a video call";
   const e = me(c);
-  const heading = kind === "cancelled" ? "Your White Glove session was cancelled" : kind === "moved" ? "Your White Glove session was moved" : "Your White Glove session is booked";
   await sendEmail({
     to: client.users.email,
-    ...noticeEmail({
-      name: client.users.full_name ?? "", heading, category: "concierge_session", replyTo: e.email,
-      paragraphs: kind === "cancelled"
-        ? [`${e.name} cancelled ${how} that was planned for ${whenText}.`, "Reply to this email to pick a new time."]
-        : [`${e.name}, your Final Pass Down specialist, has ${kind === "moved" ? "moved" : "booked"} ${how} with you for ${whenText} (${s.duration_minutes ?? 30} minutes).`,
-           s.meeting_url ? `Join here: ${s.meeting_url}` : (s.session_type === "phone" ? "Your specialist will call the phone number on your account." : ""),
-           "The calendar invite is attached."].filter(Boolean),
-      button: kind !== "cancelled" && s.meeting_url ? { href: s.meeting_url, label: "Join the session" } : null,
-      footnote: "Sessions are billed per 30 minutes to the card saved during White Glove setup.",
+    ...conciergeSessionEmail({
+      kind, name: client.users.full_name ?? "", specialist: e.name, how, when: whenText, minutes: s.duration_minutes ?? 30,
+      meetingUrl: s.meeting_url, phone: s.session_type === "phone", replyTo: e.email,
     }),
     attachments: kind === "cancelled" ? undefined : [{
       filename: "white-glove-session.ics", type: "text/calendar",
@@ -281,10 +276,9 @@ portal.post("/clients/:id/email", async (c) => {
   try {
     await sendEmail({
       to: client.users.email,
-      ...noticeEmail({
-        name: client.users.full_name ?? "", heading: String(body.subject ?? "").trim().slice(0, 120) || `A note from ${e.name}`,
-        category: "concierge_message", replyTo: e.email, paragraphs: [message.slice(0, 5000)],
-        footnote: `Sent by ${e.name}, your Final Pass Down White Glove specialist. Reply to this email to reach them.`,
+      ...conciergeMessageEmail({
+        name: client.users.full_name ?? "", title: String(body.subject ?? "").trim().slice(0, 120) || `A note from ${e.name}`,
+        message: message.slice(0, 5000), specialist: e.name, replyTo: e.email,
       }),
     });
   } catch (err) {
@@ -318,13 +312,9 @@ portal.post("/clients/:id/waiver", async (c) => {
   try {
     await sendEmail({
       to: client.users.email,
-      ...noticeEmail({
-        name: client.users.full_name ?? "", heading: "Please review your White Glove authorization", category: "concierge_waiver",
-        replyTo: MAILBOX.support,
-        paragraphs: [`Before ${e.name} can upload documents or update records in your Final Pass Down vault, we need your written permission.`,
-          `It covers: ${WAIVER_SCOPE.join("; ")}. You can withdraw it at any time by contacting us.`],
-        button: { href: `${defaultOrigin()}/waiver/${token}`, label: "Review and sign" },
-        footnote: `This link works for ${WAIVER_DAYS} days.`,
+      ...waiverRequestEmail({
+        name: client.users.full_name ?? "", specialist: e.name, scope: WAIVER_SCOPE.join("; "),
+        link: `${defaultOrigin()}/waiver/${token}`, days: WAIVER_DAYS,
       }),
     });
   } catch (err) {

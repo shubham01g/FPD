@@ -4,7 +4,7 @@
 // instead of living only in React state.
 import { Hono } from "npm:hono";
 import { adminClient } from "../lib/supabaseAdmin.ts";
-import { EMAIL_CONFIGURED, EMAIL_NOT_CONFIGURED_MESSAGE, MAILBOX, linkOrigin, noticeEmail, sendEmail } from "../lib/email.ts";
+import { EMAIL_CONFIGURED, EMAIL_NOT_CONFIGURED_MESSAGE, linkOrigin, sendEmail, whiteLabelInviteEmail } from "../lib/email.ts";
 
 const whiteLabel = new Hono();
 
@@ -23,12 +23,7 @@ whiteLabel.post("/invite", async (c) => {
   try {
     await sendEmail({
       to,
-      ...noticeEmail({
-        name: "", heading: `Your ${pkg.name} White Label setup`, category: "wl_invite", replyTo: MAILBOX.admin,
-        paragraphs: [`You've been invited to set up a ${pkg.name} White Label partnership with Final Pass Down.`,
-          "Open the link below to choose your branding and complete setup."],
-        button: { href: link, label: "Start setup" },
-      }),
+      ...whiteLabelInviteEmail({ packageName: pkg.name, link }),
     });
   } catch (err) {
     console.error("WL invite email failed:", err);

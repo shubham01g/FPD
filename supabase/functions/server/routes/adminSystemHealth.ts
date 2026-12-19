@@ -22,7 +22,7 @@ import { adminClient } from "../lib/supabaseAdmin.ts";
 import {
   CORE_SERVICES, endpointUrlProblem, notifyIncident, pct, probeEndpoint, runHealthChecks, type EndpointRow,
 } from "../lib/systemHealth.ts";
-import { EMAIL_CONFIGURED, EMAIL_NOT_CONFIGURED_MESSAGE, MAILBOX, noticeEmail, sendEmail } from "../lib/email.ts";
+import { EMAIL_CONFIGURED, EMAIL_NOT_CONFIGURED_MESSAGE, sendEmail, systemHealthMessageEmail } from "../lib/email.ts";
 
 const health = new Hono();
 type Admin = { id: string; email: string };
@@ -303,8 +303,7 @@ health.post("/team/email", async (c) => {
   const failed: string[] = [];
   for (const p of (people ?? []) as { name: string; email: string }[]) {
     try {
-      const msg = noticeEmail({ name: p.name, heading: subject, paragraphs: [message, `Sent by ${admin.email} from Final Pass Down System Health.`], category: "concierge-staff", replyTo: admin.email || MAILBOX.admin });
-      await sendEmail({ to: p.email, ...msg, subject: `[System Health] ${subject}` });
+      await sendEmail({ to: p.email, ...systemHealthMessageEmail({ name: p.name, title: subject, message, sender: admin.email ?? "" }) });
       sent++;
     } catch (err) {
       console.error("team email failed:", err);

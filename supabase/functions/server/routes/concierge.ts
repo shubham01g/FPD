@@ -3,7 +3,7 @@ import bcrypt from "npm:bcryptjs@2.4.3";
 import { adminClient } from "../lib/supabaseAdmin.ts";
 import { launchGateMetadata } from "../lib/launchGate.ts";
 import type { AdminUser } from "../middleware/adminAuth.ts";
-import { EMAIL_CONFIGURED, MAILBOX, linkOrigin, noticeEmail, sendEmail } from "../lib/email.ts";
+import { EMAIL_CONFIGURED, conciergeStaffEmail, linkOrigin, sendEmail } from "../lib/email.ts";
 
 /* Emails a staff member their sign-in. Returns whether it went out, so the
    admin screen only says "emailed" when it really was. */
@@ -12,18 +12,7 @@ async function emailCredentials(origin: string | undefined, to: { name: string; 
   try {
     await sendEmail({
       to: to.email,
-      ...noticeEmail({
-        name: to.name,
-        heading: reset ? "Your Concierge Portal password was reset" : "You're invited to the Final Pass Down Concierge Portal",
-        paragraphs: [
-          reset ? "An administrator issued you a new temporary password." : "An administrator added you as White Glove concierge staff.",
-          `Sign in with this email address and the temporary password: ${tempPassword}`,
-          "Keep it private. If you lose it, ask your administrator to issue a new one.",
-        ],
-        button: { href: `${linkOrigin(origin)}/concierge/login`, label: "Open the Concierge Portal" },
-        replyTo: MAILBOX.support,
-        category: "concierge-staff",
-      }),
+      ...conciergeStaffEmail({ name: to.name, tempPassword, link: `${linkOrigin(origin)}/concierge/login`, reset }),
     });
     return true;
   } catch (err) {

@@ -949,9 +949,9 @@ function Affiliates({ onStart }: { onStart: () => void }) {
   const { data: planData } = useAdminFetch(() => publicApi.get<{ plans: DBPlan[] }>("/plans"), []);
   const exampleRate = Number(planData?.plans?.find(p => p.id === "family_archive")?.price_monthly ?? 24.99);
   const tiers = [
-    { tier: "Tier 1", range: "Up to 24 active referrals", rate: "20%", note: "12-month cap per referral" },
-    { tier: "Tier 2", range: "25–74 active referrals", rate: "25%", note: "12-month cap per referral" },
-    { tier: "Tier 3", range: "75+ active referrals", rate: "30%", note: "12-month cap per referral" },
+    { tier: "Tier 1", range: "Up to 24 active referrals", rate: "10%", note: "12-month cap per referral" },
+    { tier: "Tier 2", range: "25–74 active referrals", rate: "15%", note: "12-month cap per referral" },
+    { tier: "Tier 3", range: "75+ active referrals", rate: "20%", note: "12-month cap per referral" },
   ];
   const benefits: [string, string][] = [
     ["Commission tracked for you", "Every payment a referral makes adds to your balance on your dashboard"],
@@ -969,7 +969,7 @@ function Affiliates({ onStart }: { onStart: () => void }) {
         <div>
           <Kicker className="fpd-seq" style={seq(0)}>Affiliate Program</Kicker>
           <h2 className="fpd-seq" style={{ ...DISPLAY, fontSize: "clamp(2.5rem,5vw,3.8rem)", fontWeight: 700, color: TEXT, lineHeight: 1.15, margin: "18px 0 20px", letterSpacing: "-0.02em", ...seq(1) }}>
-            Earn Up to <span style={{ color: "#6FAE8B" }}>30%</span><br />Referring Friends
+            Earn Up to <span style={{ color: "#6FAE8B" }}>20%</span><br />Referring Friends
           </h2>
           <p className="fpd-seq" style={{ color: SOFT, fontSize: 20, lineHeight: 1.85, marginBottom: 28, ...seq(2) }}>
             Share your unique affiliate link. Every time someone signs up through your link and stays subscribed, you earn a commission on what they pay for 12 months. It's tracked for you, with no invoices to send.
@@ -999,8 +999,8 @@ function Affiliates({ onStart }: { onStart: () => void }) {
           ))}
           <div className="p-5 rounded-2xl text-center" style={{ background: "rgba(91,110,225,0.06)", border: "1px solid rgba(91,110,225,0.2)" }}>
             <div style={{ color: MUTED, fontSize: 16 }}>Example: 30 referrals on Legacy Archive (${exampleRate.toFixed(2)}/mo) =</div>
-            <div style={{ ...DISPLAY, fontSize: 35.5, fontWeight: 800, color: "#6FAE8B", marginTop: 4 }}>${(30 * exampleRate * 0.25).toFixed(2)} / month</div>
-            <div style={{ color: MUTED, fontSize: 15, marginTop: 2 }}>at Tier 2 (25%) for 12 months</div>
+            <div style={{ ...DISPLAY, fontSize: 35.5, fontWeight: 800, color: "#6FAE8B", marginTop: 4 }}>${(30 * exampleRate * 0.15).toFixed(2)} / month</div>
+            <div style={{ color: MUTED, fontSize: 15, marginTop: 2 }}>at Tier 2 (15%) for 12 months</div>
           </div>
         </div>
       </div>
@@ -1012,9 +1012,9 @@ function Affiliates({ onStart }: { onStart: () => void }) {
 /* ── PARTNERSHIPS ─────────────────────────────────────────────── */
 function Partnerships({ onStart }: { onStart: () => void }) {
   const tiers = [
-    { tier: "Tier 1", range: "0–50 referred accounts", rate: "20%" },
-    { tier: "Tier 2", range: "51–100 referred accounts", rate: "25%" },
-    { tier: "Tier 3", range: "101+ referred accounts", rate: "30%" },
+    { tier: "Tier 1", range: "0–50 referred accounts", rate: "10%" },
+    { tier: "Tier 2", range: "51–100 referred accounts", rate: "15%" },
+    { tier: "Tier 3", range: "101+ referred accounts", rate: "20%" },
   ];
   const partners = [
     { icon: <Scale size={18} />, label: "Estate Attorneys", desc: "Offer clients a comprehensive digital legacy tool as part of your practice." },
