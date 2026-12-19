@@ -9,6 +9,10 @@ import {
   isRefusedDocument,
   mapStatus,
   namesMatch,
+  nextCheckAt,
+  periodicState,
+  PERIODIC_MAX_DAYS,
+  PERIODIC_MIN_DAYS,
   recoveryWindowMinutes,
   summarizeDecision,
   verifyDiditSignature,
@@ -163,4 +167,38 @@ Deno.test("workflow: first check is the full ID check; recovery with an ID on fi
   eq(chooseWorkflow({ purpose: "emergency_recovery", kycOnFile: true, biometricConfigured: true }), "biometric", "recovery, ID on file");
   eq(chooseWorkflow({ purpose: "emergency_recovery", kycOnFile: true, biometricConfigured: false }), "kyc", "no biometric workflow set");
   ok(isPurpose("settings") && isPurpose("emergency_recovery") && !isPurpose("live") && !isPurpose(undefined), "purposes");
+});
+
+Deno.test("workflow: the monthly check is face-only with an ID on file, a full ID check without", () => {
+  eq(chooseWorkflow({ purpose: "periodic", kycOnFile: true, biometricConfigured: true }), "biometric", "periodic, ID on file");
+  eq(chooseWorkflow({ purpose: "periodic", kycOnFile: false, biometricConfigured: true }), "kyc", "periodic, no ID");
+  eq(chooseWorkflow({ purpose: "onboarding", kycOnFile: true, biometricConfigured: true }), "kyc", "onboarding stays a full ID check");
+  ok(isPurpose("periodic"), "periodic is a purpose");
+});
+
+Deno.test("monthly check: 20 to 40 days later, random, never the same day of the month", () => {
+  const from = new Date("2026-12-19T10:00:00Z");
+  const day = 86_400_000;
+  eq(nextCheckAt(from, () => 0).getTime() - from.getTime(), PERIODIC_MIN_DAYS * day, "earliest");
+  const latest = nextCheckAt(from, () => 0.999999999).getTime() - from.getTime();
+  ok(latest < PERIODIC_MAX_DAYS * day && latest > (PERIODIC_MAX_DAYS - 1) * day, "latest stays under 40 days");
+  ok(nextCheckAt(from, () => 5).getTime() - from.getTime() < PERIODIC_MAX_DAYS * day, "a bad random number is clamped");
+  const days = new Set<number>(), secs = new Set<number>();
+  for (let i = 0; i < 200; i++) {
+    const d = nextCheckAt(from);
+    const gap = d.getTime() - from.getTime();
+    ok(gap >= PERIODIC_MIN_DAYS * day && gap < PERIODIC_MAX_DAYS * day, "in range");
+    days.add(d.getUTCDate()); secs.add(d.getTime() % 60_000);
+  }
+  ok(days.size >= 12, `spread over many days of the month (got ${days.size})`);
+  ok(secs.size >= 150, "and over the time of day too");
+});
+
+Deno.test("monthly check: due on the date, blocks the vault after 3 days", () => {
+  const at = "2027-01-10T08:00:00Z", t = Date.parse(at), day = 86_400_000;
+  eq(periodicState(at, t - 1000), { due: false, blocked: false, blockAt: null }, "before the date");
+  eq(periodicState(null, t), { due: false, blocked: false, blockAt: null }, "no date yet");
+  eq(periodicState(at, t), { due: true, blocked: false, blockAt: "2027-01-13T08:00:00.000Z" }, "on the date");
+  eq(periodicState(at, t + 3 * day - 1).blocked, false, "still in the grace period");
+  eq(periodicState(at, t + 3 * day).blocked, true, "blocked after 3 days");
 });

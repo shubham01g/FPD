@@ -11,11 +11,16 @@ import { SERVER_BASE } from "./serverBase";
 
 const FUNCTIONS_BASE = SERVER_BASE ? `${SERVER_BASE}/account/access` : null;
 
-export type InviteProblem = "invalid" | "expired" | "own_account" | "linked_other" | "declined";
+/** "cancelled": the 7 days passed. "id_required": accepting needs an approved ID check first (12-19). */
+export type InviteProblem = "invalid" | "expired" | "own_account" | "linked_other" | "declined" | "cancelled" | "id_required";
 export type InviteCheck =
   | {
       ok: true; kind: "legacy" | "guardian"; contactName: string; ownerName: string; alreadyAccepted: boolean;
       verified?: boolean; idRequired?: boolean; idDays?: number;
+      /** An approved ID check is already on this sign-in. */
+      idOnFile?: boolean;
+      /** Verify and accept by this date, or the invitation is cancelled. */
+      identityDueAt?: string | null;
     }
   | { ok: false; problem: InviteProblem };
 export type AcceptResult =
@@ -29,6 +34,12 @@ export interface SharedOwner {
   feePaid?: boolean;
   /** Accepted, ID check still to do: the invitation is cancelled after this date. */
   identityDueAt?: string | null;
+  /** Legacy only: may start a claim on the owner's passing (client 12-19, item 15). */
+  canStartClaim?: boolean;
+  /** Legacy only: their own claim waiting for documents (/legacy-claim/:token). */
+  claimToken?: string | null;
+  /** Legacy only: a claim on this account is being reviewed. */
+  claimInReview?: boolean;
 }
 
 export interface OwnerSections {
@@ -104,6 +115,11 @@ export async function declineContactInvite(token: string): Promise<{ ok: boolean
 /** A legacy contact pays the owner's continuation fee: returns the Stripe Checkout URL. */
 export async function startContactFeeCheckout(ownerId: string) {
   return (await request<{ url: string }>(`/${encodeURIComponent(ownerId)}/checkout-fee`, "POST")).url;
+}
+
+/** A verified Legacy Contact starts a claim: returns the claim page token. */
+export async function startLegacyClaim(ownerId: string) {
+  return request<{ token: string; claimRef?: string; existing?: boolean }>(`/${encodeURIComponent(ownerId)}/claim`, "POST");
 }
 
 export async function listSharedOwners() {

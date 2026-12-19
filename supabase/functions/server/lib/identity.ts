@@ -14,6 +14,7 @@ import {
   isRefusedDocument,
   mapStatus,
   namesMatch,
+  nextCheckAt,
   REVIEW_REASON_TEXT,
   sha256Hex,
   summarizeDecision,
@@ -107,6 +108,31 @@ export async function identityVerifiedAt(userId: string): Promise<string | null>
   return (data?.decided_at as string | undefined) ?? null;
 }
 
+/** When this person last passed any check: an ID check or a face check (the Security card's date). */
+export async function lastVerifiedAt(userId: string): Promise<string | null> {
+  const { data } = await adminClient().from("identity_verifications").select("decided_at")
+    .eq("user_id", userId).eq("status", "approved").not("decided_at", "is", null)
+    .order("decided_at", { ascending: false }).limit(1).maybeSingle();
+  return (data?.decided_at as string | undefined) ?? null;
+}
+
+/**
+ * The monthly face check schedule (client 12-19, item 2). identity_schedule
+ * is server-only (RLS, no policies): the member never learns the date.
+ */
+export async function identitySchedule(userId: string): Promise<{ next_check_at: string; last_verified_at: string | null } | null> {
+  const { data } = await adminClient().from("identity_schedule").select("next_check_at, last_verified_at").eq("user_id", userId).maybeSingle();
+  return (data as { next_check_at: string; last_verified_at: string | null } | null) ?? null;
+}
+
+/** A check passed: remember when, and draw the next random check date. */
+export async function recordVerified(userId: string, at = new Date()): Promise<{ next_check_at: string }> {
+  const row = { user_id: userId, last_verified_at: at.toISOString(), next_check_at: nextCheckAt(at).toISOString(), updated_at: new Date().toISOString() };
+  const { error } = await adminClient().from("identity_schedule").upsert(row, { onConflict: "user_id" });
+  if (error) console.error("identity schedule update failed:", error.message);
+  return row;
+}
+
 /** Same document approved (or in review) under another Final Pass Down account. */
 async function documentUsedByAnother(userId: string, docHash: string): Promise<boolean> {
   const { count } = await adminClient().from("identity_verifications").select("id", { count: "exact", head: true })
@@ -169,9 +195,11 @@ export async function applyDecision(row: IdentityRow, decision: any): Promise<Id
   return updated;
 }
 
-/** What an approval unlocks. Emergency Recovery opens its window; any approved
- *  ID check verifies the contact invitations this person accepted. */
+/** What an approval unlocks. Every passed check moves the monthly check to a
+ *  new random date; Emergency Recovery opens its window; any approved ID check
+ *  verifies the contact invitations this person accepted. */
 export async function onApproved(row: IdentityRow): Promise<void> {
+  await recordVerified(row.user_id);
   if (row.purpose === "emergency_recovery") await openRecoveryWindow(row);
   if (row.workflow === "kyc") {
     const { markContactsVerified } = await import("./contactInvites.ts");
@@ -305,7 +333,8 @@ export async function notifyMember(userId: string, o: { heading: string; paragra
 /** Tells the member an admin decided their check. Every "in review" screen promises this email. */
 export function notifyIdentityDecision(row: IdentityRow, decision: "approved" | "declined"): Promise<boolean> {
   const forWhat = row.purpose === "emergency_recovery" ? "for Emergency Recovery"
-    : row.purpose === "contact_invite" ? "for your contact invitation" : "on your account";
+    : row.purpose === "contact_invite" ? "for your contact invitation"
+    : row.purpose === "periodic" ? "for your monthly security check" : "on your account";
   const paragraphs = decision === "approved"
     ? [`We reviewed your identity check ${forWhat} and approved it.`,
        row.purpose === "emergency_recovery" ? "Your Emergency Recovery window opens from now; Disaster Protection shows how long it lasts." : "You don't need to do anything else."]

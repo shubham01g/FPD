@@ -197,7 +197,8 @@ export const REVIEW_REASON_TEXT: Record<string, string> = {
 
 // contact_invite: a Legacy/Guardian Contact who accepted an invitation.
 // onboarding: a new member after choosing a plan ("we put security first").
-export const PURPOSES = ["settings", "emergency_recovery", "contact_invite", "onboarding"] as const;
+// periodic: the monthly face check on a random date (client 12-19, item 2).
+export const PURPOSES = ["settings", "emergency_recovery", "contact_invite", "onboarding", "periodic"] as const;
 export type IdentityPurpose = typeof PURPOSES[number];
 export const isPurpose = (p: unknown): p is IdentityPurpose => PURPOSES.includes(p as IdentityPurpose);
 
@@ -232,9 +233,40 @@ export function checkCountsForGrant(checkCreatedAt: string | null | undefined, g
 
 /**
  * Which Didit workflow a new check uses. A first check is always the full ID
- * check. With an approved ID on file, Emergency Recovery needs only "same face
- * as before" (biometric), if that workflow is configured.
+ * check. With an approved ID on file, Emergency Recovery and the monthly check
+ * need only "same face as before" (biometric), if that workflow is configured.
  */
 export function chooseWorkflow(o: { purpose: IdentityPurpose; kycOnFile: boolean; biometricConfigured: boolean }): "kyc" | "biometric" {
-  return o.kycOnFile && o.biometricConfigured && o.purpose === "emergency_recovery" ? "biometric" : "kyc";
+  return o.kycOnFile && o.biometricConfigured && (o.purpose === "emergency_recovery" || o.purpose === "periodic") ? "biometric" : "kyc";
+}
+
+// ─── Monthly face check on a random date (client 12-19, item 2) ───────────
+// "Once a month on a random date, never predictable (not always the 5th)."
+// Each passed check draws the next date 20–40 days later, to the second, with
+// a cryptographic random number; the date is kept server-side only
+// (identity_schedule). When it comes due the member has a few days' grace,
+// then the vault waits for the selfie.
+export const PERIODIC_MIN_DAYS = 20;
+export const PERIODIC_MAX_DAYS = 40;
+export const PERIODIC_GRACE_DAYS = 3;
+
+function secureRandom(): number {
+  const b = new Uint32Array(1);
+  crypto.getRandomValues(b);
+  return b[0] / 2 ** 32;
+}
+
+/** The next monthly check: a random moment 20–40 days after `from`. `rand` (0 ≤ x < 1) is for tests. */
+export function nextCheckAt(from: Date, rand: () => number = secureRandom): Date {
+  const span = (PERIODIC_MAX_DAYS - PERIODIC_MIN_DAYS) * DAY_MS;
+  const r = Math.min(Math.max(rand(), 0), 1 - Number.EPSILON);
+  return new Date(from.getTime() + PERIODIC_MIN_DAYS * DAY_MS + Math.floor(r * span));
+}
+
+/** Is the monthly check due, and from when does it block the vault? */
+export function periodicState(nextCheck: string | null | undefined, now = Date.now()): { due: boolean; blocked: boolean; blockAt: string | null } {
+  const at = Date.parse(nextCheck ?? "");
+  if (!Number.isFinite(at) || at > now) return { due: false, blocked: false, blockAt: null };
+  const blockAt = at + PERIODIC_GRACE_DAYS * DAY_MS;
+  return { due: true, blocked: now >= blockAt, blockAt: new Date(blockAt).toISOString() };
 }
