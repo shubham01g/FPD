@@ -169,7 +169,7 @@ function WizardOnboarding({ onComplete, onActivated }: { onComplete: () => void;
             Thank you. Your partner account appears on your dashboard as soon as the payment is confirmed. Questions? Email <strong>{FPD_EMAIL.partnerships}</strong>.
           </p>
           <p style={{ color:"#8A9AB8", fontSize:17.5, lineHeight:1.8, marginBottom:32 }}>
-            You start at <strong style={{ color:"#6FAE8B" }}>Tier 1 (20% commission)</strong>. As you grow to 51+ accounts you automatically advance to Tier 2 (25%), and 101+ unlocks Tier 3 (30%).
+            You start at <strong style={{ color:"#6FAE8B" }}>Tier 1 (10% commission)</strong>. As you grow to 51+ accounts you automatically advance to Tier 2 (15%), and 101+ unlocks Tier 3 (20%).
           </p>
           <button onClick={onComplete} className="w-full py-4 rounded-2xl font-bold text-base"
             style={{ background:"linear-gradient(135deg,#5B6EE1,#5B6EE1)", color:"#F0F4FA", boxShadow:"0 0 32px rgba(91,110,225,0.35)" }}>
@@ -273,9 +273,9 @@ function WizardOnboarding({ onComplete, onActivated }: { onComplete: () => void;
               <div style={{ color:"#6E90C9", fontSize:14, ...MONO, marginBottom:12 }}>ESTIMATED MONTHLY EARNINGS AT SCALE</div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
                 {[
-                  { accounts:25,  tier:1, rate:20 },
-                  { accounts:75,  tier:2, rate:25 },
-                  { accounts:150, tier:3, rate:30 },
+                  { accounts:25,  tier:1, rate:10 },
+                  { accounts:75,  tier:2, rate:15 },
+                  { accounts:150, tier:3, rate:20 },
                 ].map(row => {
                   const est = Math.round(row.accounts * examplePrice * row.rate / 100);
                   return (
@@ -373,7 +373,7 @@ function WizardOnboarding({ onComplete, onActivated }: { onComplete: () => void;
               </div>
               <div className="space-y-2 pt-4 border-t" style={{ borderColor:"rgba(91,110,225,0.1)" }}>
                 {["Partner dashboard with your referral link", "Commission on every referred account, for as long as it stays",
-                  "Volume-based commission tiers (20% → 25% → 30%), raised automatically", "A welcome email with your dashboard login"].map(f => (
+                  "Volume-based commission tiers (10% → 15% → 20%), raised automatically", "A welcome email with your dashboard login"].map(f => (
                   <div key={f} className="flex items-center gap-2"><CheckCircle size={12} color="#FFFFFF"/><span style={{ color:"#8A9AB8", fontSize:15 }}>{f}</span></div>
                 ))}
               </div>
@@ -413,7 +413,7 @@ function WizardOnboarding({ onComplete, onActivated }: { onComplete: () => void;
                     "Partner dashboard with referral tracking",
                     "Your own referral link and code",
                     "Commission on every referred account, for as long as it stays",
-                    "Volume-based commission tiers (20% → 25% → 30%), raised automatically",
+                    "Volume-based commission tiers (10% → 15% → 20%), raised automatically",
                     "Earnings tracked on your partner dashboard",
                     "Payouts reviewed and sent by the Final Pass Down team",
                   ].map(f => (

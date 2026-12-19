@@ -15,6 +15,8 @@ import { ComplianceConsents } from "./ComplianceConsents";
 import { AccountCleanup } from "./AccountCleanup";
 import { useAuditDelete, deletedLabel, type AuditMeta } from "./AuditLogActions";
 import { ClearAllChecksDialog, DeleteCheckDialog } from "./IdentityDeleteDialogs";
+import { IDENTITY_PURPOSE } from "./IdentityChecks";
+import { adminIdentity } from "../../services/identityApi";
 import { fmtWhen, relativeTime } from "../../utils/formatDate";
 import { adminApi, fetchAllAdminPages } from "../../services/adminApi";
 import { useAdminMe } from "../../hooks/useAdminMe";
@@ -67,16 +69,6 @@ const CHIP_TONES: Record<string, { bg: string; fg: string }> = {
  * engagement, NPS, churn history — the chart renders an explicit "not
  * collected yet" state rather than a seeded stand-in. */
 
-/* Row shape from GET /admin/verification — see routes/verification.ts */
-interface PendingVerification {
-  id: string;
-  id_type: string;
-  submitted_at: string;
-  contacts: {
-    full_name: string;
-    owner: { full_name: string } | null;
-  } | null;
-}
 
 /* Row shape from GET /admin/audit — written by the auditLog middleware. */
 interface AuditLogRow {
@@ -1099,8 +1091,9 @@ export function MasterAdmin({ onNavigate }: { onNavigate?: (page: AdminPageId) =
     [],
     ADMIN_LIVE_POLL_MS,
   );
-  const { data: verificationData, error: verificationError } = useAdminFetch(
-    () => adminApi.get<{ verifications: PendingVerification[] }>("/verification?status=pending"),
+  // Didit checks waiting for a person (the manual ID review was removed, client 12-19 item 20).
+  const { data: identityData, error: identityError } = useAdminFetch(
+    () => adminIdentity.list({ status: "in_review" }),
     [],
     ADMIN_LIVE_POLL_MS,
   );
@@ -1552,7 +1545,7 @@ export function MasterAdmin({ onNavigate }: { onNavigate?: (page: AdminPageId) =
           .map((p, i) => ({ name:p.name, value:usersByPlan[p.id] ?? 0, color:PLAN_COLORS[i % PLAN_COLORS.length] }))
           .filter(p => p.value > 0);
         const planTotal = planRows.reduce((sum, p) => sum + p.value, 0);
-        const pending = verificationData?.verifications ?? [];
+        const pending = identityData?.rows ?? [];
         return (
         <div className="space-y-5">
           <div className="grid lg:grid-cols-3 gap-5">
@@ -1643,33 +1636,33 @@ export function MasterAdmin({ onNavigate }: { onNavigate?: (page: AdminPageId) =
             </div>
             <div className="p-6 rounded-2xl" style={GLASS}>
               <div className="flex items-center justify-between gap-2 flex-wrap" style={{ marginBottom:16 }}>
-                <h3 style={{ fontFamily:"var(--font-display)", fontSize:19, color:"#E8EDF5" }}>ID Verification Queue</h3>
-                {/* Didit analytics + switches live on their own page (client 12-16). */}
+                <h3 style={{ fontFamily:"var(--font-display)", fontSize:19, color:"#E8EDF5" }}>Identity Checks (Didit)</h3>
+                {/* Didit analytics, switches and every check live on their own page (client 12-16). */}
                 <button onClick={()=>onNavigate?.("identity-checks")} className="px-3 py-1.5 rounded-xl" style={{background:"rgba(91,110,225,0.15)",color:"#AEB9F5",fontWeight:700,fontSize:13.5}}>
-                  Identity Checks (Didit) analytics →
+                  Open Identity Checks →
                 </button>
               </div>
               {pending.length > 0 && (
                 <div className="flex items-center gap-2 mb-4 px-3 py-2 rounded-2xl" style={{background:"rgba(246,173,85,0.08)",border:"1px solid rgba(246,173,85,0.25)"}}>
                   <Clock size={13} color="#F6AD55"/>
-                  <span style={{color:"#F6AD55",fontSize:16}}>{pending.length} contact{pending.length===1?"":"s"} awaiting ID review</span>
+                  <span style={{color:"#F6AD55",fontSize:16}}>{pending.length} check{pending.length===1?"":"s"} waiting for a decision</span>
                 </div>
               )}
               {pending.length === 0 ? (
-                <div style={{ color:"#8A9AB8", fontSize:15, textAlign:"center", padding:"32px 0" }}>{verificationError ? `The ID queue isn't available: ${verificationError}` : "No IDs are waiting for review."}</div>
+                <div style={{ color:"#8A9AB8", fontSize:15, textAlign:"center", padding:"32px 0" }}>{identityError ? `Identity checks aren't available: ${identityError}` : "No identity checks are waiting for a decision."}</div>
               ) : (
               <div className="space-y-2">
                 {pending.slice(0,5).map(v=>(
                   <div key={v.id} className="flex items-center justify-between p-3 rounded-2xl" style={{background:"rgba(91,110,225,0.04)",border:"1px solid rgba(91,110,225,0.1)"}}>
                     <div>
-                      <div style={{color:"#E8EDF5",fontSize:16}}>{v.contacts?.full_name ?? "Unknown contact"}</div>
-                      <div style={{color:"#8A9AB8",fontSize:14}}>For: {v.contacts?.owner?.full_name ?? "—"} · {v.id_type} · {shortDate(v.submitted_at)}</div>
+                      <div style={{color:"#E8EDF5",fontSize:16}}>{v.user_name || v.user_email || "Deleted account"}</div>
+                      <div style={{color:"#8A9AB8",fontSize:14}}>{IDENTITY_PURPOSE[v.purpose] ?? v.purpose} · {shortDate(v.created_at)}</div>
                     </div>
-                    <button onClick={()=>onNavigate?.("id-verification")} className="px-3 py-1 rounded-xl text-xs" style={{background:"rgba(91,110,225,0.15)",color:"#AEB9F5",fontWeight:700}}>Review</button>
+                    <button onClick={()=>onNavigate?.("identity-checks")} className="px-3 py-1 rounded-xl text-xs" style={{background:"rgba(91,110,225,0.15)",color:"#AEB9F5",fontWeight:700}}>Review</button>
                   </div>
                 ))}
                 {pending.length > 5 && (
-                  <button onClick={()=>onNavigate?.("id-verification")} style={{color:"#6FAE8B",fontSize:14,fontWeight:600}}>
+                  <button onClick={()=>onNavigate?.("identity-checks")} style={{color:"#6FAE8B",fontSize:14,fontWeight:600}}>
                     View all {pending.length} →
                   </button>
                 )}

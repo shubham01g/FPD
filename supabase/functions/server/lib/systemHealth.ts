@@ -23,6 +23,7 @@ import { EMAIL_CONFIGURED, sendEmail, systemHealthAlertEmail } from "./email.ts"
 import { stripeSecretKey } from "./stripe.ts";
 import { diditConfig, diditFetch } from "./identity.ts";
 import { isPlaidConfigured, plaidEnv } from "./plaid.ts";
+import { connectStatus } from "./payoutAccounts.ts";
 import { defaultOrigin } from "./origins.ts";
 
 export type SvcStatus = "operational" | "degraded" | "outage" | "unconfigured";
@@ -39,6 +40,7 @@ export const CORE_SERVICES: ServiceDef[] = [
   { id: "stripe", name: "Payments (Stripe)", description: "Plans, checkout, renewals and refunds", severity: "major", warnMs: 2000 },
   { id: "didit", name: "Identity checks (Didit)", description: "ID + selfie checks for members and contacts", severity: "major", warnMs: 2000 },
   { id: "plaid", name: "Bank connections (Plaid)", description: "Optional bank connections", severity: "minor", warnMs: 2500 },
+  { id: "stripe_connect", name: "Bank payouts (Stripe Connect)", description: "Affiliates and partners connect a bank to be paid commissions by ACH", severity: "minor", warnMs: 2500 },
 ];
 
 const TIMEOUT_MS = 8000;
@@ -121,6 +123,13 @@ async function probe(id: string): Promise<Result> {
         // Any answer below 500 means Plaid is up (this call needs no keys).
         return { ok: res.status < 500, http: res.status, detail: res.status < 500 ? `Plaid ${plaidEnv()} reachable` : `Plaid answered ${res.status}` };
       }, def.warnMs);
+    case "stripe_connect": {
+      // Not switched on is a setup step, not an outage: shown as "not set up" so it never pages anyone.
+      const t0 = Date.now();
+      const s = await connectStatus();
+      if (s.state === "on") return { status: "operational", latency_ms: Date.now() - t0, http_status: null, detail: s.detail };
+      return { status: "unconfigured", latency_ms: null, detail: s.state === "off" ? `Not switched on in Stripe: ${s.detail}` : s.detail };
+    }
   }
   return { status: "unconfigured", latency_ms: null, detail: "Unknown service" };
 }

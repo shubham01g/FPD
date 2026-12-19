@@ -8,7 +8,7 @@
 // anyone who turned email off in Account Settings (migration 050).
 import webpush from "npm:web-push@3.6.7";
 import { adminClient } from "./supabaseAdmin.ts";
-import { MAILBOX, noticeEmail, sendEmail } from "./email.ts";
+import { MAILBOX, announcementEmail, sendEmail } from "./email.ts";
 
 // Keys are Edge Function secrets (never in the repo). Without them device
 // push is skipped and campaigns are in-app (+ email) only.
@@ -98,11 +98,7 @@ export async function deliverCampaign(campaign: CampaignRow): Promise<DeliveryRe
       try {
         await sendEmail({
           to: p.email,
-          ...noticeEmail({
-            name: p.full_name ?? "", heading: String(title).slice(0, 120), category: "announcement",
-            paragraphs: [String(message).slice(0, 5000)],
-            footnote: "You can turn these emails off in Account Settings → Notifications → Marketing & Product Updates.",
-          }),
+          ...announcementEmail({ name: p.full_name ?? "", title: String(title).slice(0, 120), message: String(message).slice(0, 5000) }),
         });
         emailSent++;
       } catch (err) {

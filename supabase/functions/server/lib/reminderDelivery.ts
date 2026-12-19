@@ -19,7 +19,7 @@
 //   Storage Alerts off → no storage emails
 // Deceased (frozen) accounts get nothing. Dates are calendar days in UTC.
 import { adminClient } from "./supabaseAdmin.ts";
-import { EMAIL_CONFIGURED, noticeEmail, sendEmail } from "./email.ts";
+import { EMAIL_CONFIGURED, reminderDigestEmail, sendEmail, storageAlertEmail } from "./email.ts";
 import { defaultOrigin } from "./origins.ts";
 
 type DB = ReturnType<typeof adminClient>;
@@ -194,13 +194,7 @@ export async function runReminderDelivery(): Promise<{ due: number; emailed: num
     try {
       await sendEmail({
         to: p.email,
-        ...noticeEmail({
-          name: p.full_name ?? "", category: "reminder_digest",
-          heading: mine.length === 1 ? "A reminder from your vault" : `${mine.length} reminders from your vault`,
-          paragraphs: ["Here's what's coming up:", mine.map((i) => `• ${i.line}`).join("\n")],
-          button: { href: `${origin}/dashboard?page=calendar`, label: "Open your calendar" },
-          footnote: "You get these because Email notifications are on. Turn them off in Account Settings → Notifications.",
-        }),
+        ...reminderDigestEmail({ name: p.full_name ?? "", lines: mine.map((i) => i.line), link: `${origin}/dashboard?page=calendar` }),
       });
       emailed++;
     } catch (err) {
@@ -248,15 +242,9 @@ export async function runStorageAlerts(): Promise<{ checked: number; emailed: nu
     try {
       await sendEmail({
         to: p.email,
-        ...noticeEmail({
-          name: p.full_name ?? "", category: "storage_alert",
-          heading: `Your vault storage is ${Math.floor(r.pct)}% full`,
-          paragraphs: [
-            `You're using ${gb(Number(r.used_bytes))} GB of the ${gb(Number(r.limit_bytes))} GB your plan includes.`,
-            "You can free space by removing files you no longer need, or move to a plan with more storage.",
-          ],
-          button: { href: `${origin}/dashboard?page=storage-usage`, label: "See your storage" },
-          footnote: "You get these because Storage Alerts are on. Turn them off in Account Settings → Notifications.",
+        ...storageAlertEmail({
+          name: p.full_name ?? "", percent: Math.floor(r.pct), usedGb: gb(Number(r.used_bytes)), limitGb: gb(Number(r.limit_bytes)),
+          link: `${origin}/dashboard?page=storage-usage`,
         }),
       });
       emailed++;

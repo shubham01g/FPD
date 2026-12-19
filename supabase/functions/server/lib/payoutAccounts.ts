@@ -72,7 +72,10 @@ export async function ensureConnectAccount(userId: string, kind: PayoutKind): Pr
     business_type: kind === "partner" ? "company" : "individual",
     capabilities: { transfers: { requested: true } },
     metadata: { userId, kind, app: "finalpassdown" },
-  }, { idempotencyKey: `connect-account-${userId}-${isLivemode() ? "live" : "test"}` });
+    // Stops a double click making two accounts. Stripe can replay an answer,
+    // errors included, for 24 hours on the same key, so the key changes every
+    // ten minutes: a try after Connect is switched on gets a fresh answer.
+  }, { idempotencyKey: `connect-account-${userId}-${isLivemode() ? "live" : "test"}-${Math.floor(Date.now() / CONNECT_BLOCK_MS)}` });
   const row = {
     user_id: userId, stripe_account_id: account.id, kind, livemode: isLivemode(),
     details_submitted: false, payouts_enabled: false, requirements_due: [], updated_at: new Date().toISOString(),
@@ -139,4 +142,71 @@ export function publicStatus(row: PayoutAccountRow | null) {
     bankLast4: row.bank_last4,
     updatedAt: row.updated_at,
   };
+}
+
+// ── Is Stripe Connect switched on? (client list 12-19, items 23–24) ─────
+// On 12-19 not one payout account had ever been created: every "Connect bank
+// account" click failed at Stripe, most likely because Connect isn't switched
+// on for the platform. Stripe only tells us when an account is created, so
+// the last failure of a connect attempt is kept in admin_settings with
+// Stripe's own words, for Admin → Payouts and System Health. When Stripe
+// said Connect isn't switched on, the card says payouts are being set up for
+// ten minutes instead of offering a button that can't work. "Check again" on
+// Admin → Payouts, or the first account Stripe creates, clears it at once.
+
+const CONNECT_ERROR_KEY = "stripe_connect_last_error";
+const CONNECT_BLOCK_MS = 10 * 60 * 1000;
+
+export interface ConnectFailure { message: string; at: string; notEnabled: boolean }
+
+export async function recordConnectFailure(message: string, notEnabled: boolean): Promise<void> {
+  const value = JSON.stringify({ message: message.slice(0, 500), at: new Date().toISOString(), notEnabled } satisfies ConnectFailure);
+  const { error } = await adminClient().from("admin_settings").upsert({ key: CONNECT_ERROR_KEY, value, updated_at: new Date().toISOString() }, { onConflict: "key" });
+  if (error) console.error("payout accounts: could not record the Connect failure:", error.message);
+}
+
+export async function clearConnectFailure(): Promise<void> {
+  await adminClient().from("admin_settings").delete().eq("key", CONNECT_ERROR_KEY);
+}
+
+export async function lastConnectFailure(): Promise<ConnectFailure | null> {
+  const { data } = await adminClient().from("admin_settings").select("value").eq("key", CONNECT_ERROR_KEY).maybeSingle();
+  if (!data?.value) return null;
+  try { return JSON.parse(String(data.value)) as ConnectFailure; } catch { return null; }
+}
+
+/** A recent "Connect isn't switched on" answer, while it still counts. */
+export async function connectBlocked(): Promise<ConnectFailure | null> {
+  const f = await lastConnectFailure();
+  return f && f.notEnabled && Date.now() - Date.parse(f.at) < CONNECT_BLOCK_MS ? f : null;
+}
+
+export interface ConnectStatus {
+  /** "on": Stripe created an account or lists connected accounts; "off": Stripe said Connect isn't switched on; "unknown": not tried yet. */
+  state: "on" | "off" | "unknown" | "no_key";
+  mode: "test" | "live" | null;
+  detail: string;
+  lastFailure: ConnectFailure | null;
+  accounts: { total: number; payoutsOn: number };
+}
+
+/** For Admin → Payouts and System Health. */
+export async function connectStatus(): Promise<ConnectStatus> {
+  const { stripeMode } = await import("./stripe.ts");
+  const mode = stripeMode();
+  const { data: rows } = await adminClient().from("payout_accounts").select("payouts_enabled, livemode");
+  const mine = (rows ?? []).filter((r) => Boolean(r.livemode) === isLivemode());
+  const accounts = { total: mine.length, payoutsOn: mine.filter((r) => r.payouts_enabled).length };
+  const lastFailure = await lastConnectFailure();
+  if (!mode) return { state: "no_key", mode, detail: "STRIPE_SECRET_KEY is not set", lastFailure, accounts };
+  if (accounts.total > 0 && !lastFailure) return { state: "on", mode, detail: `${accounts.total} payout account${accounts.total === 1 ? "" : "s"} created`, lastFailure, accounts };
+  try {
+    const list = await stripe<{ data: unknown[] }>("GET", "/accounts", { limit: 1 });
+    if (list.data.length > 0 && !lastFailure) return { state: "on", mode, detail: "Stripe lists connected accounts", lastFailure, accounts };
+  } catch (err) {
+    if (connectNotEnabled(err)) return { state: "off", mode, detail: (err as Error).message, lastFailure, accounts };
+  }
+  if (lastFailure?.notEnabled) return { state: "off", mode, detail: lastFailure.message, lastFailure, accounts };
+  if (lastFailure) return { state: "unknown", mode, detail: `Last connect attempt failed: ${lastFailure.message}`, lastFailure, accounts };
+  return { state: "unknown", mode, detail: "No affiliate or partner has tried to connect a bank yet", lastFailure, accounts };
 }

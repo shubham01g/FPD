@@ -11,7 +11,7 @@ import diditWebhook from "./diditWebhook.ts";
 import { billingStatus } from "../lib/billingConfig.ts";
 import { openDeliveredMessage } from "../lib/messageDelivery.ts";
 import { safeEqual, sha256Hex } from "../lib/contactLink.ts";
-import { EMAIL_CONFIGURED, MAILBOX, claimAlertEmail, noticeEmail, sendEmail } from "../lib/email.ts";
+import { EMAIL_CONFIGURED, MAILBOX, claimAlertEmail, contactFormEmail, sendEmail } from "../lib/email.ts";
 import { notifyOwnerAnswer, recordInviteEvent } from "../lib/contactInvites.ts";
 import { CLAIM_DOC_TYPES, CLAIM_MAX_FILE_BYTES, storeClaimDocument } from "../lib/legacyClaims.ts";
 
@@ -316,12 +316,8 @@ pub.post("/contact", async (c) => {
   try {
     await sendEmail({
       to,
-      ...noticeEmail({
-        name: "team",
-        heading: `Contact form (${category}): ${subject}`,
-        paragraphs: [message, `From: ${name} <${email}>${phone ? ` · ${phone}` : ""}`, `Reference: ${row.id}`],
-        replyTo: email,
-        category: "contact-form",
+      ...contactFormEmail({
+        department: category, subject, message, fromName: name, fromEmail: email, phone: phone || "", reference: row.id,
       }),
     });
     await db.from("contact_messages").update({ delivered_at: new Date().toISOString() }).eq("id", row.id);

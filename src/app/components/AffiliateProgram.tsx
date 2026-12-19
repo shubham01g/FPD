@@ -32,9 +32,9 @@ interface ReferralRow {
 }
 
 const tiers = [
-  { tier: 1, label: "Tier 1", range: "Up to 24 active referrals", rate: 20, color: "#6FAE8B" },
-  { tier: 2, label: "Tier 2", range: "25–74 active referrals", rate: 25, color: "#6E90C9" },
-  { tier: 3, label: "Tier 3", range: "75+ active referrals", rate: 30, color: "#D99A6B" },
+  { tier: 1, label: "Tier 1", range: "Up to 24 active referrals", rate: 10, color: "#6FAE8B" },
+  { tier: 2, label: "Tier 2", range: "25–74 active referrals", rate: 15, color: "#6E90C9" },
+  { tier: 3, label: "Tier 3", range: "75+ active referrals", rate: 20, color: "#D99A6B" },
 ];
 
 /* Whisper-fine matte grain (data-URI so nothing loads over the network). */
@@ -194,7 +194,7 @@ export function AffiliateProgram() {
   // active referrals grow; an admin can also set it). Never guessed here.
   const currentTier = affiliate ? (tiers.find(t => t.tier === Number(affiliate.tier)) ?? tiers[0]) : null;
   const nextTier = currentTier?.tier === 1 ? tiers[1] : currentTier?.tier === 2 ? tiers[2] : null;
-  const currentRate = affiliate ? Math.round(Number(affiliate.commission_rate) * 100) : (currentTier?.rate ?? 20);
+  const currentRate = affiliate ? Math.round(Number(affiliate.commission_rate) * 100) : (currentTier?.rate ?? 10);
   const totalEarned = Number(affiliate?.total_earned ?? 0);
   const pendingPayout = Number(affiliate?.pending_payout ?? 0);
 

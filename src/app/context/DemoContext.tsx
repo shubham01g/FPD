@@ -306,7 +306,6 @@ interface DemoCtx {
   removeContact: (id: string) => Promise<void>;
   updateContact: (id: string, updates: Partial<Omit<Contact,"id">>) => Promise<boolean>;
   sendVerificationInvite: (id: string) => Promise<void>;
-  submitIdVerification: (contactId: string, file: File, idType: string) => Promise<void>;
   updateGuardianFolders: (id: string, folderIds: string[]) => Promise<void>;
   /** Saves a new order for one type's contacts: the first id becomes primary. */
   reorderContacts: (orderedIds: string[]) => Promise<boolean>;
@@ -699,19 +698,6 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
     toast.success("Invite email sent", { id: tid });
   }, []);
 
-  const submitIdVerification = useCallback(async (contactId: string, file: File, idType: string) => {
-    if (!uid) return;
-    const tid = toast.loading("Uploading ID document...");
-    try {
-      const path = await db.uploadIdDocument(uid, contactId, file);
-      await db.submitIdVerification(contactId, path, idType);
-      setContacts(c => c.map(x => x.id === contactId ? { ...x, idVerificationStatus: "pending", idRejectionReason: null } : x));
-      toast.success("ID submitted — pending compliance review (1–2 days)", { id: tid });
-    } catch {
-      toast.error("Could not submit ID document", { id: tid });
-    }
-  }, [uid]);
-
   const saveContactVerification = useCallback(async (id: string, v: ContactVerificationInput) => {
     const { error } = await db.setContactVerification(id, v);
     if (error) { toast.error(`Security word/question not saved: ${error.message}`); return false; }
@@ -993,7 +979,7 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
       user, docs, folders, contacts, wishes, allergies, medications, reminders, memories, occasions, notifications,
       funeralPlan, emergencyInfo,
       updateUser, refreshUser, addDoc, deleteDoc, linkStoredDoc, addFolder, renameFolder, deleteFolder, pendingFolderId, setPendingFolderId, addContact, removeContact, updateContact,
-      sendVerificationInvite, submitIdVerification, updateGuardianFolders, reorderContacts, saveContactVerification,
+      sendVerificationInvite, updateGuardianFolders, reorderContacts, saveContactVerification,
       addWish, updateWish, removeWish, addAllergy, removeAllergy, updateAllergy, addMedication, removeMedication, updateMedication,
       addReminder, completeReminder, removeReminder, addMemory, updateMemory, removeMemory, addOccasion, updateOccasion, removeOccasion, updateReminder,
       saveFuneralPlan, saveEmergencyInfo,

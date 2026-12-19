@@ -1,9 +1,32 @@
 import { Hono } from "npm:hono";
 import { adminClient } from "../lib/supabaseAdmin.ts";
 import { isLivemode, stripe, stripeMode } from "../lib/stripe.ts";
-import { connectNotEnabled, refreshPayoutAccount } from "../lib/payoutAccounts.ts";
+import { clearConnectFailure, connectNotEnabled, connectStatus, refreshPayoutAccount } from "../lib/payoutAccounts.ts";
 
 const payouts = new Hono();
+
+// GET /admin/payouts/connect-status — whether affiliates and partners can
+// connect a bank (Stripe Connect), with Stripe's reason if not (client 12-19,
+// items 23–24).
+payouts.get("/connect-status", async (c) => {
+  try {
+    return c.json(await connectStatus());
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : "Could not read the Stripe Connect status" }, 500);
+  }
+});
+
+// POST /admin/payouts/connect-recheck — after the owner switches Connect on:
+// forgets the last failure, so affiliates and partners get their "Connect bank
+// account" button back straight away.
+payouts.post("/connect-recheck", async (c) => {
+  try {
+    await clearConnectFailure();
+    return c.json(await connectStatus());
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : "Could not check Stripe Connect" }, 500);
+  }
+});
 
 // GET /admin/payouts?type=&status=
 payouts.get("/", async (c) => {

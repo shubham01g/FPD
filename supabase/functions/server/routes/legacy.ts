@@ -18,7 +18,7 @@ import type { AdminUser } from "../middleware/adminAuth.ts";
 import {
   CLAIM_MAX_FILE_BYTES, claimLinkExpiry, isClaimDocType, markOwnerDeceased, newClaimToken, nextClaimRef, securityPending, storeClaimDocument,
 } from "../lib/legacyClaims.ts";
-import { EMAIL_CONFIGURED, MAILBOX, claimLinkEmail, linkOrigin, reviewDecisionEmail, sendEmail } from "../lib/email.ts";
+import { EMAIL_CONFIGURED, MAILBOX, claimDecisionEmail, claimLinkEmail, linkOrigin, sendEmail } from "../lib/email.ts";
 
 /* Tells the claimant how their claim was decided. Best effort: the decision
    stands even if the email fails; the failure is logged on the claim. */
@@ -32,13 +32,7 @@ async function emailClaimDecision(db: ReturnType<typeof adminClient>, claimId: s
   try {
     await sendEmail({
       to,
-      ...reviewDecisionEmail(approved
-        ? { name: String(claim?.claimant_name ?? ""), heading: "Your legacy claim was approved", mailbox: MAILBOX.claims, category: "claim_decision",
-            lead: `We reviewed your claim for ${owner}'s Final Pass Down vault and approved it.`,
-            next: "Access opens once the Legacy Continuation Fee is settled and activated. We'll email you again with your sign-in details then." }
-        : { name: String(claim?.claimant_name ?? ""), heading: "Your legacy claim was not approved", mailbox: MAILBOX.claims, category: "claim_decision",
-            lead: `We reviewed your claim for ${owner}'s Final Pass Down vault and could not approve it.`,
-            detail: reason, next: `If you think this is a mistake, reply to this email or write to ${MAILBOX.claims}.` }),
+      ...claimDecisionEmail({ approved, name: String(claim?.claimant_name ?? ""), ownerName: owner, reason }),
     });
     await addEvent(db, claimId, `Decision emailed to ${to}`, "system");
   } catch (err) {

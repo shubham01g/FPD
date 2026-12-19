@@ -6,7 +6,7 @@
 // Secrets: DIDIT_API_KEY, DIDIT_WEBHOOK_SECRET, DIDIT_KYC_WORKFLOW_ID,
 // DIDIT_BIOMETRIC_WORKFLOW_ID, IDENTITY_HASH_PEPPER, DIDIT_ENFORCE.
 import { adminClient } from "./supabaseAdmin.ts";
-import { EMAIL_CONFIGURED, MAILBOX, noticeEmail, sendEmail } from "./email.ts";
+import { EMAIL_CONFIGURED, identityDecisionEmail, recoveryOpenEmail, sendEmail } from "./email.ts";
 import { defaultOrigin } from "./origins.ts";
 import {
   checkCountsForGrant,
@@ -228,15 +228,9 @@ export async function openRecoveryWindow(row: Pick<IdentityRow, "id" | "user_id"
   }).eq("user_id", row.user_id).is("bypass_expires_at", null).eq("bypass_granted", true).select("user_id").maybeSingle();
   if (error) throw new Error(`recovery window update failed: ${error.message}`);
   if (!opened) return false;                                           // someone else opened or revoked it meanwhile
-  await notifyMember(row.user_id, {
-    heading: "Emergency Recovery is open",
-    paragraphs: [
-      `Your identity check passed, so your Emergency Recovery window is now open until ${new Date(expiresAt).toUTCString()}.`,
-      "During this window you can download a full copy of your vault from Disaster Protection.",
-      "If you did not ask for this, reply to this email straight away.",
-    ],
-    button: { href: `${defaultOrigin()}/dashboard?page=disaster-recovery`, label: "Open Disaster Protection" },
-  });
+  await notifyMember(row.user_id, (name) => recoveryOpenEmail({
+    name, until: new Date(expiresAt).toUTCString(), link: `${defaultOrigin()}/dashboard?page=disaster-recovery`,
+  }));
   return true;
 }
 
@@ -314,14 +308,14 @@ export async function eraseIdentityData(userId: string): Promise<{ erased: numbe
 }
 
 /** Emails the member. Returns whether it really went out. */
-export async function notifyMember(userId: string, o: { heading: string; paragraphs: string[]; button?: { href: string; label: string } | null }): Promise<boolean> {
+async function notifyMember(userId: string, email: (name: string) => ReturnType<typeof recoveryOpenEmail>): Promise<boolean> {
   if (!EMAIL_CONFIGURED) return false;
   const { data: u } = await adminClient().from("users").select("email, full_name").eq("id", userId).maybeSingle();
   if (!u?.email) return false;
   try {
     await sendEmail({
       to: u.email,
-      ...noticeEmail({ name: u.full_name ?? "", ...o, replyTo: MAILBOX.verify, category: "identity-verification" }),
+      ...email(u.full_name ?? ""),
     });
     return true;
   } catch (err) {
@@ -335,21 +329,13 @@ export function notifyIdentityDecision(row: IdentityRow, decision: "approved" | 
   const forWhat = row.purpose === "emergency_recovery" ? "for Emergency Recovery"
     : row.purpose === "contact_invite" ? "for your contact invitation"
     : row.purpose === "periodic" ? "for your monthly security check" : "on your account";
-  const paragraphs = decision === "approved"
-    ? [`We reviewed your identity check ${forWhat} and approved it.`,
-       row.purpose === "emergency_recovery" ? "Your Emergency Recovery window opens from now; Disaster Protection shows how long it lasts."
-       // Since 12-19 a contact accepts after the check, so there's one more step.
-       : row.purpose === "contact_invite" ? "One step left: if you haven't accepted the invitation yet, open the link in your latest invitation email again and press \"Yes, I accept\"."
-       : "You don't need to do anything else."]
-    : [`We reviewed your identity check ${forWhat} and couldn't approve it.`,
-       row.review_reason === "document_not_accepted" ? REVIEW_REASON_TEXT.document_not_accepted : "You can try again with a valid passport, driving licence or national ID card, or reply to this email if you think this is a mistake."];
-  return notifyMember(row.user_id, {
-    heading: decision === "approved" ? "Identity check approved" : "Identity check not approved",
-    paragraphs,
-    button: {
-      href: row.purpose === "contact_invite" ? `${defaultOrigin()}/access`
-        : `${defaultOrigin()}/dashboard?page=${row.purpose === "emergency_recovery" ? "disaster-recovery" : "account-settings"}`,
-      label: "Open Final Pass Down",
-    },
-  });
+  const detail = decision === "approved"
+    ? (row.purpose === "emergency_recovery" ? "Your Emergency Recovery window opens from now; Disaster Protection shows how long it lasts."
+      // Since 12-19 a contact accepts after the check, so there's one more step.
+      : row.purpose === "contact_invite" ? "One step left: if you haven't accepted the invitation yet, open the link in your latest invitation email again and press \"Yes, I accept\"."
+      : "You don't need to do anything else.")
+    : (row.review_reason === "document_not_accepted" ? REVIEW_REASON_TEXT.document_not_accepted : "You can try again with a valid passport, driving licence or national ID card, or reply to this email if you think this is a mistake.");
+  const link = row.purpose === "contact_invite" ? `${defaultOrigin()}/access`
+    : `${defaultOrigin()}/dashboard?page=${row.purpose === "emergency_recovery" ? "disaster-recovery" : "account-settings"}`;
+  return notifyMember(row.user_id, (name) => identityDecisionEmail({ decision, name, forWhat, detail, link }));
 }

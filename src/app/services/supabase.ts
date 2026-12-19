@@ -348,20 +348,6 @@ export const db = {
       .order("submitted_at", { ascending: false })
       .returns<DBIdVerification[]>();
   },
-  async uploadIdDocument(ownerId: string, contactId: string, file: File) {
-    const path = `${ownerId}/${contactId}/${crypto.randomUUID()}-${file.name}`;
-    const { error } = await supabase.storage.from("id-verifications").upload(path, file);
-    if (error) throw error;
-    return path;
-  },
-  async submitIdVerification(contactId: string, documentPath: string, idType: string) {
-    const { data, error } = await supabase.from("id_verifications")
-      .insert({ contact_id: contactId, document_url: documentPath, id_type: idType, status: "pending" })
-      .select().single<DBIdVerification>();
-    if (error) throw error;
-    await supabase.from("contacts").update({ id_document_url: documentPath, id_type: idType }).eq("id", contactId);
-    return data;
-  },
 
   // Storage usage
   async getStorageUsage(userId: string, period: string) {

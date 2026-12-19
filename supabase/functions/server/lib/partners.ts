@@ -27,9 +27,9 @@ import { EMAIL_CONFIGURED, partnerWelcomeEmail, sendEmail } from "./email.ts";
 import { launchGateMetadata } from "./launchGate.ts";
 
 export const PARTNER_TIERS = [
-  { tier: 1, rate: 20, min: 1, label: "1–50 active accounts" },
-  { tier: 2, rate: 25, min: 51, label: "51–100 active accounts" },
-  { tier: 3, rate: 30, min: 101, label: "101+ active accounts" },
+  { tier: 1, rate: 10, min: 1, label: "1–50 active accounts" },
+  { tier: 2, rate: 15, min: 51, label: "51–100 active accounts" },
+  { tier: 3, rate: 20, min: 101, label: "101+ active accounts" },
 ] as const;
 
 export const PARTNERSHIPS_MAILBOX = "partnerships@finalpassdown.com";
@@ -233,7 +233,7 @@ export async function sendPartnerWelcome(
         contactName: String(p.contact_name || "").trim(),
         organization: String(p.organization_name ?? "Your organization"),
         tier: Number(p.tier ?? 1),
-        rate: Math.round(Number(p.commission_rate ?? 0.2) * 100),
+        rate: Math.round(Number(p.commission_rate ?? 0.1) * 100),
         link: partnerLoginUrl(o.origin),
         loginEmail: signInEmail || to,
         tempPassword,

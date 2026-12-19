@@ -8,7 +8,7 @@
 // directly and treats it as read-only.
 import { Hono } from "npm:hono";
 import { adminClient } from "../lib/supabaseAdmin.ts";
-import { EMAIL_CONFIGURED, MAILBOX, noticeEmail, sendEmail } from "../lib/email.ts";
+import { EMAIL_CONFIGURED, recoveryAccessEmail, sendEmail } from "../lib/email.ts";
 import { defaultOrigin } from "../lib/origins.ts";
 import { markDeleted } from "../lib/auditMeta.ts";
 import { recoveryWindowMinutes } from "../lib/didit.ts";
@@ -87,23 +87,11 @@ async function notifyHolder(userId: string, granted: boolean, expiresAt?: string
   try {
     await sendEmail({
       to: u.email,
-      ...noticeEmail({
+      ...recoveryAccessEmail({
+        kind: awaitingIdentity ? "identity_needed" : granted ? "opened" : "closed",
         name: u.full_name ?? "",
-        heading: awaitingIdentity ? "Verify your identity to open Emergency Recovery"
-          : granted ? "Emergency vault access opened" : "Emergency vault access closed",
-        paragraphs: awaitingIdentity
-          ? ["A Final Pass Down administrator approved temporary emergency access to your vault.",
-             "Before it opens, please confirm it's you with a quick identity check (a photo ID and a short selfie, or just a selfie if you've verified before). Open Disaster Protection and choose \"Verify my identity\". The access window starts once the check passes.",
-             "If you did not ask for this, reply to this email straight away."]
-          : granted
-          ? [`A Final Pass Down administrator opened a temporary emergency access window on your vault${expiresAt ? `, open until ${new Date(expiresAt).toUTCString()}` : ""}.`,
-             "During this window you can download a full copy of your vault from Disaster Protection, even without the add-on.",
-             "If you did not ask for this, reply to this email straight away."]
-          : ["The temporary emergency access window on your vault has been closed by a Final Pass Down administrator."],
-        button: awaitingIdentity ? { href: `${defaultOrigin()}/dashboard?page=disaster-recovery`, label: "Verify my identity" }
-          : granted ? { href: `${defaultOrigin()}/dashboard`, label: "Open my vault" } : null,
-        replyTo: MAILBOX.support,
-        category: "disaster-recovery",
+        until: expiresAt ? new Date(expiresAt).toUTCString() : undefined,
+        link: awaitingIdentity ? `${defaultOrigin()}/dashboard?page=disaster-recovery` : `${defaultOrigin()}/dashboard`,
       }),
     });
     return true;

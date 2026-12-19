@@ -1,9 +1,10 @@
 /* Operations → ID Verification → Didit checks: every member identity check
    (routes/adminIdentity.ts). Review queue first (in review), plus all checks.
-   Approve / decline needs a note and emails the member; delete erases the
-   check at Didit too (with warnings first); "Ask to verify again" makes a
-   member verify again without erasing anything. Super admins also get
-   "Clear all", which deletes every check (IdentityDeleteDialogs.tsx). */
+   Approve / decline needs a note and emails the member; delete (the bin on
+   every row) erases the check at Didit too, with warnings first; "Ask to
+   verify again" makes a member verify again without erasing anything. Super
+   admins also get "Clear all", which deletes every check
+   (IdentityDeleteDialogs.tsx). Client 12-19 item 21: both in plain sight. */
 import React, { useMemo, useState } from "react";
 import { CheckCircle, ChevronDown, ChevronRight, Clock, Eraser, Search, ShieldCheck, Trash2, XCircle } from "lucide-react";
 import { toast } from "sonner";
@@ -11,7 +12,7 @@ import { adminIdentity, type AdminIdentityRow } from "../../services/identityApi
 import { AdminApiError } from "../../services/adminApi";
 import { useAdminFetch, ADMIN_LIVE_POLL_MS } from "../../hooks/useAdminFetch";
 import { useAdminMe } from "../../hooks/useAdminMe";
-import { ClearAllChecksDialog } from "./IdentityDeleteDialogs";
+import { ClearAllChecksDialog, DeleteCheckDialog } from "./IdentityDeleteDialogs";
 
 const MONO: React.CSSProperties = { fontFamily: "var(--font-mono)" };
 const CARD: React.CSSProperties = { background: "#101728", border: "1px solid rgba(91,110,225,0.16)", borderRadius: 16 };
@@ -25,10 +26,12 @@ const FILTERS = [
   { id: "cleared", label: "Verify again" },
 ] as const;
 
-const PURPOSE: Record<string, string> = {
+/** What a check was for (shared with Master Admin's overview card). */
+export const IDENTITY_PURPOSE: Record<string, string> = {
   settings: "Voluntary (Settings)", emergency_recovery: "Emergency Recovery",
   contact_invite: "Contact invitation", onboarding: "New member", periodic: "Monthly face check",
 };
+const PURPOSE = IDENTITY_PURPOSE;
 const WORKFLOW: Record<string, string> = { kyc: "ID + face", biometric: "Face match", reuse: "ID on file" };
 const REASON: Record<string, string> = {
   document_not_accepted: "Document type not accepted (refused automatically)",
@@ -48,20 +51,29 @@ const STATUS_STYLE: Record<string, { bg: string; fg: string }> = {
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : "—");
 
-export function IdentityChecks() {
-  const { can, isSuper } = useAdminMe();
+/** The "Clear all" button: super admins only; others see why it's greyed out. */
+export function ClearAllButton({ onClick }: { onClick: () => void }) {
+  const { isSuper } = useAdminMe();
+  return (
+    <span title={isSuper ? "Erase every Didit check, here and at Didit" : "Super admins only"}>
+      <Btn disabled={!isSuper} onClick={onClick} color="#FC8181" icon={<Trash2 size={12}/>}>Clear all</Btn>
+    </span>
+  );
+}
+
+export function IdentityChecks({ showClearAll = true, refreshKey = 0 }: { showClearAll?: boolean; refreshKey?: number } = {}) {
+  const { can } = useAdminMe();
   const [clearAllOpen, setClearAllOpen] = useState(false);
   const canDecide = can("verification", "edit") || can("legacy_management", "edit");
   const canDelete = can("verification", "delete") || can("legacy_management", "delete");
-  const [filter, setFilter] = useState<string>("in_review");
+  const [filter, setFilter] = useState<string>("all");
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState<{ row: AdminIdentityRow; warnings: { code: string; message: string }[] } | null>(null);
-  const [typed, setTyped] = useState("");
+  const [deleting, setDeleting] = useState<AdminIdentityRow | null>(null);
 
-  const { data, loading, error, refetch } = useAdminFetch(() => adminIdentity.list({ status: filter }), [filter], ADMIN_LIVE_POLL_MS);
+  const { data, loading, error, refetch } = useAdminFetch(() => adminIdentity.list({ status: filter }), [filter, refreshKey], ADMIN_LIVE_POLL_MS);
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
     return (data?.rows ?? []).filter((r) => !q || [r.user_name, r.user_email, r.full_name, r.user_id, r.id].some((v) => (v ?? "").toLowerCase().includes(q)));
@@ -82,20 +94,6 @@ export function IdentityChecks() {
       setNote(""); refetch();
     } catch (e) { toast.error(e instanceof AdminApiError ? e.message : "Could not save the decision"); }
     finally { setBusy(false); }
-  }
-
-  async function remove(r: AdminIdentityRow, confirmed: boolean) {
-    if (!needNote()) return;
-    setBusy(true);
-    try {
-      await adminIdentity.remove(r.id, note.trim(), confirmed);
-      toast.success("Check deleted here and at Didit");
-      setConfirmDelete(null); setTyped(""); setNote(""); setOpen(null); refetch();
-    } catch (e) {
-      const body = e instanceof AdminApiError ? e.body as { code?: string; warnings?: { code: string; message: string }[] } | null : null;
-      if (body?.code === "confirm_required") setConfirmDelete({ row: r, warnings: body.warnings ?? [] });
-      else toast.error(e instanceof AdminApiError ? e.message : "Could not delete the check");
-    } finally { setBusy(false); }
   }
 
   async function clear(r: AdminIdentityRow) {
@@ -122,12 +120,10 @@ export function IdentityChecks() {
         ))}
         <div className="flex items-center gap-2" style={{ marginLeft: "auto", padding: "7px 12px", borderRadius: 10, background: "#0F1624", border: "1px solid rgba(91,110,225,0.2)" }}>
           <Search size={13} color="#8A9AB8"/>
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name, email or id"
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name, email or ID" aria-label="Search checks"
             style={{ background: "transparent", border: "none", outline: "none", color: "#E8EDF5", fontSize: 13, width: 190 }}/>
         </div>
-        {isSuper && (
-          <Btn onClick={() => setClearAllOpen(true)} color="#FC8181" icon={<Trash2 size={12}/>}>Clear all</Btn>
-        )}
+        {showClearAll && canDelete && <ClearAllButton onClick={() => setClearAllOpen(true)}/>}
       </div>
 
       {error && <div style={{ color: "#FC8181", fontSize: 14 }}>{error}</div>}
@@ -141,7 +137,7 @@ export function IdentityChecks() {
           const isOpen = open === r.id;
           return (
             <div key={r.id} style={{ borderTop: i ? "1px solid rgba(91,110,225,0.08)" : "none" }}>
-              <div onClick={() => { setOpen(isOpen ? null : r.id); setNote(""); }} style={{ display: "grid", gridTemplateColumns: "2fr 1.2fr 1fr 1fr 24px", gap: 10, padding: "13px 18px", alignItems: "center", cursor: "pointer" }}>
+              <div onClick={() => { setOpen(isOpen ? null : r.id); setNote(""); }} style={{ display: "grid", gridTemplateColumns: `2fr 1.2fr 1fr 1fr ${canDelete ? "34px " : ""}24px`, gap: 10, padding: "13px 18px", alignItems: "center", cursor: "pointer" }}>
                 <div>
                   <div style={{ fontSize: 14, fontWeight: 600, color: "#E8EDF5" }}>{r.user_name || r.user_email || "Deleted account"}</div>
                   <div style={{ fontSize: 12, color: "#8A9AB8" }}>{r.user_email}</div>
@@ -149,6 +145,13 @@ export function IdentityChecks() {
                 <div style={{ fontSize: 13, color: "#BCC5DA" }}>{PURPOSE[r.purpose] ?? r.purpose}<div style={{ fontSize: 12, color: "#8A9AB8" }}>{WORKFLOW[r.workflow] ?? r.workflow}</div></div>
                 <div><span style={{ fontSize: 11, fontWeight: 700, padding: "3px 8px", borderRadius: 6, ...MONO, background: st.bg, color: st.fg }}>{r.status.replace("_", " ").toUpperCase()}</span></div>
                 <div style={{ fontSize: 12, color: "#8A9AB8" }}>{when(r.created_at)}</div>
+                {canDelete && (
+                  <button onClick={(e) => { e.stopPropagation(); setDeleting(r); }} title="Delete this check" aria-label={`Delete the check of ${r.user_name || r.user_email || "this member"}`}
+                    style={{ width: 30, height: 30, borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer",
+                      background: "rgba(252,129,129,0.1)", border: "1px solid rgba(252,129,129,0.3)", color: "#FC8181" }}>
+                    <Trash2 size={13}/>
+                  </button>
+                )}
                 <div style={{ color: "#8A9AB8" }}>{isOpen ? <ChevronDown size={14}/> : <ChevronRight size={14}/>}</div>
               </div>
               {isOpen && (
@@ -169,7 +172,7 @@ export function IdentityChecks() {
                   </div>
                   {(canDecide || canDelete) && (
                     <div className="flex items-center gap-2 flex-wrap">
-                      <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Reason (required for any action)" maxLength={500}
+                      <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Reason (needed to approve, decline or ask again)" maxLength={500}
                         style={{ flex: "1 1 260px", padding: "8px 11px", borderRadius: 8, background: "#0F1624", border: "1px solid rgba(91,110,225,0.3)", color: "#E8EDF5", fontSize: 13 }}/>
                       {canDecide && (r.status === "in_review" || r.status === "declined") && (
                         <Btn disabled={busy} onClick={() => decide(r, "approved")} color="#48BB78" icon={<CheckCircle size={12}/>}>Approve</Btn>
@@ -181,7 +184,7 @@ export function IdentityChecks() {
                         <Btn disabled={busy} onClick={() => clear(r)} color="#D9A55E" icon={<Eraser size={12}/>}>Ask to verify again</Btn>
                       )}
                       {canDelete && (
-                        <Btn disabled={busy} onClick={() => remove(r, false)} color="#FC8181" icon={<Trash2 size={12}/>}>Delete</Btn>
+                        <Btn disabled={busy} onClick={() => setDeleting(r)} color="#FC8181" icon={<Trash2 size={12}/>}>Delete</Btn>
                       )}
                     </div>
                   )}
@@ -192,21 +195,9 @@ export function IdentityChecks() {
         })}
       </div>
 
-      {confirmDelete && (
-        <div style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(5,8,14,0.8)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
-          <div style={{ ...CARD, maxWidth: 480, width: "100%", padding: 22, display: "flex", flexDirection: "column", gap: 12 }}>
-            <div style={{ fontSize: 17, fontWeight: 700, color: "#E8EDF5" }}>Delete this check for good?</div>
-            {confirmDelete.warnings.map((w) => (
-              <div key={w.code} style={{ fontSize: 13.5, color: "#F6AD55", lineHeight: 1.6 }}>• {w.message}</div>
-            ))}
-            <div style={{ fontSize: 13, color: "#8A9AB8" }}>To only make the member verify again, use "Ask to verify again" instead. Type DELETE to confirm.</div>
-            <input value={typed} onChange={(e) => setTyped(e.target.value)} style={{ padding: "8px 11px", borderRadius: 8, background: "#0F1624", border: "1px solid rgba(252,129,129,0.4)", color: "#E8EDF5", fontSize: 14 }}/>
-            <div className="flex gap-2 justify-end">
-              <Btn onClick={() => { setConfirmDelete(null); setTyped(""); }} color="#8A9AB8">Cancel</Btn>
-              <Btn disabled={busy || typed !== "DELETE"} onClick={() => remove(confirmDelete.row, true)} color="#FC8181" icon={<Trash2 size={12}/>}>Delete</Btn>
-            </div>
-          </div>
-        </div>
+      {deleting && (
+        <DeleteCheckDialog checkId={deleting.id} label={`${deleting.user_name || deleting.user_email || "Deleted account"} · ${PURPOSE[deleting.purpose] ?? deleting.purpose} · ${when(deleting.created_at)}`}
+          onClose={() => setDeleting(null)} onDone={() => { setOpen(null); refetch(); }}/>
       )}
       {clearAllOpen && <ClearAllChecksDialog onClose={() => setClearAllOpen(false)} onDone={refetch}/>}
     </div>
@@ -232,7 +223,7 @@ function Btn({ children, onClick, color, icon, disabled }: { children: React.Rea
   );
 }
 
-/* The page header chip + switcher used by IDVerification.tsx. */
+/* The intro line under the Identity Checks page title. */
 export function IdentityChecksIntro() {
   return (
     <div className="flex items-start gap-3" style={{ fontSize: 15, color: "var(--muted-foreground)", lineHeight: 1.6 }}>

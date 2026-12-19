@@ -332,7 +332,10 @@ const T_alert = (v: Vars, r: Vars): Rendered => ({
   subject: `${r.prefix} ${r.title}`,
   title: v.title,
   mailbox: r.mailbox || MAILBOX.admin,
-  body: v.lines_html,
+  body: `
+      ${P(`This is an automatic alert from ${APP_NAME}. It needs someone on the team to look at it.`)}
+      ${v.lines_html}
+      <p style="margin:16px 0 0;color:#6e7781;font-size:13px;">Sent to the ${v.mailbox} team mailbox. Act on it in the ${APP_NAME} admin portal.</p>`,
 });
 const linesHtml = (lines: string[]) => lines.map((l) => `<p style="margin:0 0 10px;line-height:1.5;">${esc(l)}</p>`).join("");
 /** A legacy claim needs a person. Goes to the claims mailbox. */
@@ -702,8 +705,8 @@ export const EMAIL_CATALOG: Record<string, CatalogEntry> = {
     sample: { owner_name: "James Doe", contact_name: "Sarah Johnson", role: "Legacy Contact", id_days: "7", link: LINK("/dashboard?page=contacts-legacy") },
   },
   contact_id_reminder: {
-    render: T_contact_id_reminder, vars: ["contact_name", "owner_name", "role", "link", "deadline", "lead"],
-    sample: { contact_name: "Sarah Johnson", owner_name: "James Doe", role: "Legacy Contact", link: LINK("/contact-accept/example?answer=yes"), deadline: "You have 2 days left. After that the invitation is cancelled.", lead: "James Doe named you as their Legacy Contact. To accept, sign in, verify your identity with a photo ID and a selfie (about two minutes), then confirm. This link replaces the one in the first email." },
+    render: T_contact_id_reminder, vars: ["contact_name", "link", "deadline", "lead"], note: "{{lead}} says what is left to do, and changes if they accepted before the ID check came first.",
+    sample: { contact_name: "Sarah Johnson", link: LINK("/contact-accept/example?answer=yes"), deadline: "You have 2 days left. After that the invitation is cancelled.", lead: "James Doe named you as their Legacy Contact. To accept, sign in, verify your identity with a photo ID and a selfie (about two minutes), then confirm. This link replaces the one in the first email." },
   },
   legacy_claim: {
     render: T_claim_link, vars: ["claimant_name", "deceased_name", "claim_ref", "link", "expires", "note", "lead", "button_label", "more_docs"],
@@ -723,7 +726,7 @@ export const EMAIL_CATALOG: Record<string, CatalogEntry> = {
   },
   partnership_welcome: {
     render: T_partner_welcome, vars: ["contact_name", "organization", "tier", "rate", "link", "login_html"],
-    sample: { contact_name: "Rebecca Hayes", organization: "Greenfield Law Offices", tier: "1", rate: "20", link: LINK("/partner/login"), login_html: `<div style="margin:0 0 20px;padding:16px 18px;background:#f4f5f7;border-radius:10px;line-height:1.8;"><div style="font-weight:700;margin-bottom:4px;">Your login</div><div>Email: <strong>rebecca@example.com</strong></div><div>Temporary password: <strong style="font-family:monospace;font-size:15px;">Kp7x-Mq2v-T9wz</strong></div></div>` },
+    sample: { contact_name: "Rebecca Hayes", organization: "Greenfield Law Offices", tier: "1", rate: "10", link: LINK("/partner/login"), login_html: `<div style="margin:0 0 20px;padding:16px 18px;background:#f4f5f7;border-radius:10px;line-height:1.8;"><div style="font-weight:700;margin-bottom:4px;">Your login</div><div>Email: <strong>rebecca@example.com</strong></div><div>Temporary password: <strong style="font-family:monospace;font-size:15px;">Kp7x-Mq2v-T9wz</strong></div></div>` },
   },
   billing_payment_failed: { render: T_payment_failed, vars: ["product", "amount", "link"], sample: { product: "Family Archive plan", amount: "$24.99", link: LINK("/dashboard?page=storage-usage") } },
   billing_overage_declined: { render: T_overage, vars: ["amount", "link"], sample: { amount: "$4.20", link: LINK("/dashboard?page=storage-usage") } },
@@ -773,3 +776,385 @@ export function previewTemplate(category: string, subject: string, body: string)
   const inner = body.trim() === "{{content}}" && std ? headingHtml(std.title) + std.body : fill(body.replace("{{content}}", std ? headingHtml(std.title) + std.body : ""), htmlVars(sample));
   return { subject: fill(subject, rawFill), html: frame(inner, std?.mailbox ?? MAILBOX.support) };
 }
+
+// ── Dedicated templates (client list 12-19, item 22) ───────────────────
+// These emails used the generic notice: in Admin → Email Templates they
+// showed only {{message_html}} and {{button_html}}, which read as empty. Each
+// now has its own wording with named {{variables}}, and a key that sent
+// several different emails is split into one template per email.
+
+const NOTE = (html: string) => `<p style="margin:0;color:#6e7781;font-size:13px;">${html}</p>`;
+/** A person-written message: line breaks kept. */
+const MSG = (text: string) => `<p style="margin:0 0 16px;line-height:1.6;white-space:pre-wrap;">${text}</p>`;
+const BOX = (html: string) => `<div style="margin:0 0 20px;padding:16px 18px;background:#f4f5f7;border-radius:10px;line-height:1.7;">${html}</div>`;
+
+// White Glove staff (routes/concierge.ts)
+const T_staff_invite = (v: Vars): Rendered => ({
+  subject: `You're invited to the ${APP_NAME} Concierge Portal`,
+  title: "Welcome to the Concierge Portal",
+  body: `
+      ${P(`Hi ${v.name},`)}
+      ${P(`An administrator added you as White Glove concierge staff at ${APP_NAME}. Sign in with this email address and the temporary password below.`)}
+      ${BOX(`Temporary password: <strong style="font-family:monospace;font-size:15px;">${v.temp_password}</strong>`)}
+      ${buttonHtml(v.link, "Open the Concierge Portal")}
+      ${NOTE("Keep this password private. If you lose it, ask your administrator to issue a new one.")}`,
+});
+const T_staff_reset = (v: Vars): Rendered => ({
+  subject: `Your ${APP_NAME} Concierge Portal password was reset`,
+  title: "Your password was reset",
+  body: `
+      ${P(`Hi ${v.name},`)}
+      ${P("An administrator issued you a new temporary password for the Concierge Portal. Your old password no longer works.")}
+      ${BOX(`Temporary password: <strong style="font-family:monospace;font-size:15px;">${v.temp_password}</strong>`)}
+      ${buttonHtml(v.link, "Open the Concierge Portal")}
+      ${NOTE("Keep this password private. If you didn't expect this, tell your administrator.")}`,
+});
+export function conciergeStaffEmail(o: { name: string; tempPassword: string; link: string; reset: boolean }): Msg {
+  return build(o.reset ? "concierge_staff_reset" : "concierge_staff_invite",
+    { name: o.name || "there", temp_password: o.tempPassword, link: o.link }, o.reset ? T_staff_reset : T_staff_invite);
+}
+
+// White Glove sessions (routes/conciergePortal.ts)
+const SESSION_NOTE = NOTE("Sessions are billed per 30 minutes to the card saved during White Glove setup. Reply to this email to reach your specialist.");
+const T_session_booked = (v: Vars): Rendered => ({
+  subject: `Your White Glove session is booked — ${APP_NAME}`,
+  title: "Your White Glove session is booked",
+  body: `
+      ${P(`Dear ${v.name},`)}
+      ${P(`${v.specialist}, your ${APP_NAME} specialist, has booked ${v.how} with you for ${v.when} (${v.minutes} minutes).`)}
+      ${v.join_html}
+      ${P("The calendar invite is attached.")}
+      ${SESSION_NOTE}`,
+});
+const T_session_moved = (v: Vars): Rendered => ({
+  subject: `Your White Glove session was moved — ${APP_NAME}`,
+  title: "Your White Glove session was moved",
+  body: `
+      ${P(`Dear ${v.name},`)}
+      ${P(`${v.specialist}, your ${APP_NAME} specialist, has moved ${v.how} with you to ${v.when} (${v.minutes} minutes).`)}
+      ${v.join_html}
+      ${P("The updated calendar invite is attached.")}
+      ${SESSION_NOTE}`,
+});
+const T_session_cancelled = (v: Vars): Rendered => ({
+  subject: `Your White Glove session was cancelled — ${APP_NAME}`,
+  title: "Your White Glove session was cancelled",
+  body: `
+      ${P(`Dear ${v.name},`)}
+      ${P(`${v.specialist} cancelled ${v.how} that was planned for ${v.when}.`)}
+      ${P("Reply to this email to pick a new time.")}`,
+});
+export function conciergeSessionEmail(o: {
+  kind: "scheduled" | "moved" | "cancelled"; name: string; specialist: string; how: string; when: string; minutes: number;
+  meetingUrl: string | null; phone: boolean; replyTo: string;
+}): Msg {
+  const join = o.meetingUrl ? buttonHtml(esc(o.meetingUrl), "Join the session")
+    : o.phone ? P("Your specialist will call the phone number on your account.") : "";
+  const key = o.kind === "cancelled" ? "concierge_session_cancelled" : o.kind === "moved" ? "concierge_session_moved" : "concierge_session_booked";
+  const render = o.kind === "cancelled" ? T_session_cancelled : o.kind === "moved" ? T_session_moved : T_session_booked;
+  return build(key, { name: o.name || "there", specialist: o.specialist, how: o.how, when: o.when, minutes: String(o.minutes), join_html: join },
+    render, { replyTo: o.replyTo });
+}
+
+const T_concierge_message = (v: Vars, r: Vars): Rendered => ({
+  subject: `${r.title} — ${APP_NAME}`,
+  title: v.title,
+  body: `
+      ${P(`Dear ${v.name},`)}
+      ${MSG(v.message)}
+      ${NOTE(`Sent by ${v.specialist}, your ${APP_NAME} White Glove specialist. Reply to this email to reach them.`)}`,
+});
+export function conciergeMessageEmail(o: { name: string; title: string; message: string; specialist: string; replyTo: string }): Msg {
+  return build("concierge_message", { name: o.name || "there", title: o.title, message: o.message, specialist: o.specialist },
+    T_concierge_message, { replyTo: o.replyTo });
+}
+
+const T_waiver = (v: Vars): Rendered => ({
+  subject: `Please review your White Glove authorization — ${APP_NAME}`,
+  title: "Please review your White Glove authorization",
+  body: `
+      ${P(`Dear ${v.name},`)}
+      ${P(`Before ${v.specialist} can upload documents or update records in your ${APP_NAME} vault, we need your written permission.`)}
+      ${P(`It covers: ${v.scope}. You can withdraw it at any time by contacting us.`)}
+      ${buttonHtml(v.link, "Review and sign")}
+      ${NOTE(`This link works for ${v.days} days.`)}`,
+});
+export function waiverRequestEmail(o: { name: string; specialist: string; scope: string; link: string; days: number }): Msg {
+  return build("concierge_waiver", { name: o.name || "there", specialist: o.specialist, scope: o.scope, link: o.link, days: String(o.days) }, T_waiver);
+}
+
+// Emergency Recovery (routes/entitlements.ts; recoveryOpenEmail for lib/identity.ts)
+const NOT_YOU = P("If you did not ask for this, reply to this email straight away.");
+const T_dr_identity = (v: Vars): Rendered => ({
+  subject: `Verify your identity to open Emergency Recovery — ${APP_NAME}`,
+  title: "Verify your identity to open Emergency Recovery",
+  body: `
+      ${P(`Dear ${v.name},`)}
+      ${P(`A ${APP_NAME} administrator approved temporary emergency access to your vault.`)}
+      ${P("Before it opens, please confirm it's you with a quick identity check: a photo ID and a short selfie, or just a selfie if you've verified before. The access window starts once the check passes.")}
+      ${buttonHtml(v.link, "Verify my identity")}
+      ${NOT_YOU}`,
+});
+const T_dr_opened = (v: Vars): Rendered => ({
+  subject: `Emergency vault access opened — ${APP_NAME}`,
+  title: "Emergency vault access opened",
+  body: `
+      ${P(`Dear ${v.name},`)}
+      ${P(`A ${APP_NAME} administrator opened a temporary emergency access window on your vault. It is open until ${v.until}.`)}
+      ${P("During this window you can download a full copy of your vault from Disaster Protection, even without the add-on.")}
+      ${buttonHtml(v.link, "Open my vault")}
+      ${NOT_YOU}`,
+});
+const T_dr_closed = (v: Vars): Rendered => ({
+  subject: `Emergency vault access closed — ${APP_NAME}`,
+  title: "Emergency vault access closed",
+  body: `
+      ${P(`Dear ${v.name},`)}
+      ${P(`The temporary emergency access window on your vault has been closed by a ${APP_NAME} administrator.`)}
+      ${NOTE("Questions? Reply to this email.")}`,
+});
+const T_dr_verified = (v: Vars): Rendered => ({
+  subject: `Emergency Recovery is open — ${APP_NAME}`,
+  title: "Emergency Recovery is open",
+  mailbox: MAILBOX.verify,
+  body: `
+      ${P(`Dear ${v.name},`)}
+      ${P(`Your identity check passed, so your Emergency Recovery window is now open until ${v.until}.`)}
+      ${P("During this window you can download a full copy of your vault from Disaster Protection.")}
+      ${buttonHtml(v.link, "Open Disaster Protection")}
+      ${NOT_YOU}`,
+});
+export function recoveryAccessEmail(o: { kind: "identity_needed" | "opened" | "closed"; name: string; until?: string; link: string }): Msg {
+  const key = o.kind === "identity_needed" ? "dr_identity_needed" : o.kind === "opened" ? "dr_window_opened" : "dr_window_closed";
+  const render = o.kind === "identity_needed" ? T_dr_identity : o.kind === "opened" ? T_dr_opened : T_dr_closed;
+  return build(key, { name: o.name || "there", until: o.until || "an administrator closes it", link: o.link }, render);
+}
+/** The Didit check passed and the Emergency Recovery window opened. */
+export function recoveryOpenEmail(o: { name: string; until: string; link: string }): Msg {
+  return build("dr_window_verified", { name: o.name || "there", until: o.until, link: o.link }, T_dr_verified, { replyTo: MAILBOX.verify });
+}
+
+// Didit identity check decided by an admin (for lib/identity.ts)
+const T_identity_approved = (v: Vars): Rendered => ({
+  subject: `Identity check approved — ${APP_NAME}`,
+  title: "Identity check approved",
+  mailbox: MAILBOX.verify,
+  body: `
+      ${P(`Dear ${v.name},`)}
+      ${P(`We reviewed your identity check ${v.for_what} and approved it.`)}
+      ${P(v.next)}
+      ${buttonHtml(v.link, "Open Final Pass Down")}`,
+});
+const T_identity_declined = (v: Vars): Rendered => ({
+  subject: `Identity check not approved — ${APP_NAME}`,
+  title: "Identity check not approved",
+  mailbox: MAILBOX.verify,
+  body: `
+      ${P(`Dear ${v.name},`)}
+      ${P(`We reviewed your identity check ${v.for_what} and couldn't approve it.`)}
+      ${P(v.reason)}
+      ${buttonHtml(v.link, "Open Final Pass Down")}`,
+});
+export function identityDecisionEmail(o: { decision: "approved" | "declined"; name: string; forWhat: string; detail: string; link: string }): Msg {
+  return o.decision === "approved"
+    ? build("identity_approved", { name: o.name || "there", for_what: o.forWhat, next: o.detail, link: o.link }, T_identity_approved, { replyTo: MAILBOX.verify })
+    : build("identity_declined", { name: o.name || "there", for_what: o.forWhat, reason: o.detail, link: o.link }, T_identity_declined, { replyTo: MAILBOX.verify });
+}
+
+// Partner Program and White Label invitations (routes/partnerships.ts, whiteLabel.ts)
+const T_partner_invite = (v: Vars): Rendered => ({
+  subject: `Your Partner Program invitation — ${APP_NAME}`,
+  title: "Your Partner Program invitation",
+  mailbox: PARTNERSHIPS,
+  body: `
+      ${P(`You're invited to join the ${APP_NAME} Partner Program on behalf of ${v.organization}.`)}
+      ${v.note ? MSG(v.note) : ""}
+      ${P("Open the link below to see how the program works, confirm your organization's details and pay the one-time setup fee. As soon as it's paid we'll email your partner dashboard login to this address: a link and a temporary password. You don't need to create an account.")}
+      ${buttonHtml(v.link, "Open my invitation")}`,
+});
+const T_partner_invite_waived = (v: Vars): Rendered => ({
+  subject: `Your Partner Program invitation — ${APP_NAME}`,
+  title: "Your Partner Program invitation",
+  mailbox: PARTNERSHIPS,
+  body: `
+      ${P(`You're invited to join the ${APP_NAME} Partner Program on behalf of ${v.organization}.`)}
+      ${v.note ? MSG(v.note) : ""}
+      ${P("Your one-time setup fee has been waived. Open the link below and confirm your organization's details. We'll then email your partner dashboard login to this address: a link and a temporary password. You don't need to create an account.")}
+      ${buttonHtml(v.link, "Open my invitation")}`,
+});
+export function partnerInviteEmail(o: { organization: string; note: string; link: string; waived: boolean }): Msg {
+  return build(o.waived ? "partner_invite_waived" : "partner_invite", { organization: o.organization, note: o.note, link: o.link },
+    o.waived ? T_partner_invite_waived : T_partner_invite, { replyTo: PARTNERSHIPS });
+}
+
+const T_wl_invite = (v: Vars): Rendered => ({
+  subject: `Your ${v.package} White Label setup — ${APP_NAME}`,
+  title: `Your ${v.package} White Label setup`,
+  mailbox: MAILBOX.admin,
+  body: `
+      ${P(`You've been invited to set up a ${v.package} White Label partnership with ${APP_NAME}.`)}
+      ${P("Open the link below to choose your branding and complete setup.")}
+      ${buttonHtml(v.link, "Start setup")}`,
+});
+export function whiteLabelInviteEmail(o: { packageName: string; link: string }): Msg {
+  return build("wl_invite", { package: o.packageName, link: o.link }, T_wl_invite);
+}
+
+// Reminders and storage (lib/reminderDelivery.ts)
+const T_reminders = (v: Vars, r: Vars): Rendered => ({
+  subject: `${r.summary} — ${APP_NAME}`,
+  title: v.summary,
+  body: `
+      ${P(`Dear ${v.name},`)}
+      ${P("Here's what's coming up:")}
+      ${v.items_html}
+      ${buttonHtml(v.link, "Open your calendar")}
+      ${NOTE("You get these because Email notifications are on. Turn them off in Account Settings → Notifications.")}`,
+});
+export function reminderDigestEmail(o: { name: string; lines: string[]; link: string }): Msg {
+  const summary = o.lines.length === 1 ? "A reminder from your vault" : `${o.lines.length} reminders from your vault`;
+  const items = `<ul style="margin:0 0 20px;padding-left:20px;line-height:1.7;">${o.lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>`;
+  return build("reminder_digest", { name: o.name || "there", summary, items_html: items, link: o.link }, T_reminders);
+}
+
+const T_storage = (v: Vars, r: Vars): Rendered => ({
+  subject: `Your vault storage is ${r.percent}% full — ${APP_NAME}`,
+  title: `Your vault storage is ${v.percent}% full`,
+  body: `
+      ${P(`Dear ${v.name},`)}
+      ${P(`You're using ${v.used} GB of the ${v.limit} GB your plan includes.`)}
+      ${P("You can free space by removing files you no longer need, or move to a plan with more storage.")}
+      ${buttonHtml(v.link, "See your storage")}
+      ${NOTE("You get these because Storage Alerts are on. Turn them off in Account Settings → Notifications.")}`,
+});
+export function storageAlertEmail(o: { name: string; percent: number; usedGb: string; limitGb: string; link: string }): Msg {
+  return build("storage_alert", { name: o.name || "there", percent: String(o.percent), used: o.usedGb, limit: o.limitGb, link: o.link }, T_storage);
+}
+
+// Messages written by an admin (lib/campaigns.ts, routes/adminSystemHealth.ts)
+const T_announcement = (v: Vars, r: Vars): Rendered => ({
+  subject: `${r.title} — ${APP_NAME}`,
+  title: v.title,
+  body: `
+      ${P(`Dear ${v.name},`)}
+      ${MSG(v.message)}
+      ${NOTE("You can turn these emails off in Account Settings → Notifications → Marketing &amp; Product Updates.")}`,
+});
+export function announcementEmail(o: { name: string; title: string; message: string }): Msg {
+  return build("announcement", { name: o.name || "there", title: o.title, message: o.message }, T_announcement);
+}
+
+const T_health_message = (v: Vars, r: Vars): Rendered => ({
+  subject: `[System Health] ${r.title}`,
+  title: v.title,
+  mailbox: MAILBOX.admin,
+  body: `
+      ${P(`Hi ${v.name},`)}
+      ${MSG(v.message)}
+      ${NOTE(`Sent by ${v.sender} from ${APP_NAME} System Health. Reply to this email to answer them.`)}`,
+});
+export function systemHealthMessageEmail(o: { name: string; title: string; message: string; sender: string }): Msg {
+  return build("system_health_message", { name: o.name || "there", title: o.title, message: o.message, sender: o.sender },
+    T_health_message, { replyTo: o.sender || MAILBOX.admin });
+}
+
+// Website contact form, to the team (routes/public.ts)
+const T_contact_form = (v: Vars, r: Vars): Rendered => ({
+  subject: `Contact form (${r.department}): ${r.subject}`,
+  title: `New message: ${v.subject}`,
+  body: `
+      ${P(`Someone wrote to the ${v.department} team through the ${APP_NAME} website.`)}
+      ${MSG(v.message)}
+      ${BOX(`From: <strong>${v.from_name}</strong> &lt;${v.from_email}&gt;<br>Phone: ${v.phone}<br>Reference: ${v.reference}`)}
+      ${NOTE("Reply to this email to answer them directly.")}`,
+});
+export function contactFormEmail(o: { department: string; subject: string; message: string; fromName: string; fromEmail: string; phone: string; reference: string }): Msg {
+  return build("contact_form", {
+    department: o.department, subject: o.subject, message: o.message, from_name: o.fromName, from_email: o.fromEmail,
+    phone: o.phone || "not given", reference: o.reference,
+  }, T_contact_form, { replyTo: o.fromEmail });
+}
+
+// Legacy claims (routes/legacy.ts, routes/contactAccess.ts)
+const T_claim_approved = (v: Vars): Rendered => ({
+  subject: `Your legacy claim was approved — ${APP_NAME}`,
+  title: "Your legacy claim was approved",
+  mailbox: MAILBOX.claims,
+  body: `
+      ${P(`Dear ${v.name},`)}
+      ${P(`We reviewed your claim for ${v.owner_name}'s ${APP_NAME} vault and approved it.`)}
+      ${P("Access opens once the Legacy Continuation Fee is settled and activated. We'll email you again with your sign-in details then.")}
+      ${NOTE("Questions? Reply to this email to reach our claims team.")}`,
+});
+const T_claim_declined = (v: Vars): Rendered => ({
+  subject: `Your legacy claim was not approved — ${APP_NAME}`,
+  title: "Your legacy claim was not approved",
+  mailbox: MAILBOX.claims,
+  body: `
+      ${P(`Dear ${v.name},`)}
+      ${P(`We reviewed your claim for ${v.owner_name}'s ${APP_NAME} vault and could not approve it.`)}
+      ${v.reason ? BOX(`<strong>Reason:</strong> ${v.reason}`) : ""}
+      ${P("If you think this is a mistake, reply to this email and our claims team will look at it again.")}`,
+});
+/** The team's decision on a legacy claim, to the claimant. */
+export function claimDecisionEmail(o: { approved: boolean; name: string; ownerName: string; reason?: string | null }): Msg {
+  return o.approved
+    ? build("claim_approved", { name: o.name || "there", owner_name: o.ownerName }, T_claim_approved, { replyTo: MAILBOX.claims })
+    : build("claim_declined", { name: o.name || "there", owner_name: o.ownerName, reason: o.reason ?? "" }, T_claim_declined, { replyTo: MAILBOX.claims });
+}
+const T_claim_started_team = (v: Vars, r: Vars): Rendered => ({
+  subject: `New legacy claim ${r.claim_ref} — ${APP_NAME}`,
+  title: `New legacy claim ${v.claim_ref}`,
+  mailbox: MAILBOX.claims,
+  body: `
+      ${P(`${v.contact_name} (${v.contact_email}), a verified Legacy Contact of ${v.owner_name}, reported their passing and started a claim from Shared with me.`)}
+      ${P("The account is not frozen yet. Review the documents when they arrive; approving the claim marks the account deceased.")}
+      ${buttonHtml(v.link, "Open Legacy Claims")}`,
+});
+const T_claim_started_owner = (v: Vars): Rendered => ({
+  subject: `A legacy claim was started on your account — ${APP_NAME}`,
+  title: "A legacy claim was started on your account",
+  mailbox: MAILBOX.claims,
+  body: `
+      ${P(`Dear ${v.name},`)}
+      ${P(`${v.contact_name}, one of your Legacy Contacts, has told ${APP_NAME} of your passing and started a claim for access to your vault.`)}
+      ${P("Nothing is shared until our team has reviewed official documents.")}
+      ${P(`If you are reading this, please reply to this email or write to ${MAILBOX.claims} straight away so we can stop the claim.`)}`,
+});
+/** A Legacy Contact started a claim: one email to the claims team, one to the account holder. */
+export function claimStartedTeamEmail(o: { claimRef: string; contactName: string; contactEmail: string; ownerName: string; link: string }): Msg {
+  return build("claim_started_team", { claim_ref: o.claimRef, contact_name: o.contactName, contact_email: o.contactEmail, owner_name: o.ownerName, link: o.link },
+    T_claim_started_team, { replyTo: o.contactEmail || MAILBOX.claims });
+}
+export function claimStartedOwnerEmail(o: { name: string; contactName: string }): Msg {
+  return build("claim_started_owner", { name: o.name || "there", contact_name: o.contactName }, T_claim_started_owner, { replyTo: MAILBOX.claims });
+}
+
+const SAMPLE_NAME = "James Doe";
+Object.assign(EMAIL_CATALOG, {
+  concierge_staff_invite: { render: T_staff_invite, vars: ["name", "temp_password", "link"], sample: { name: "Alex Rivera", temp_password: "KP7X-MQ2V-T9WZ", link: LINK("/concierge/login") } },
+  concierge_staff_reset: { render: T_staff_reset, vars: ["name", "temp_password", "link"], sample: { name: "Alex Rivera", temp_password: "KP7X-MQ2V-T9WZ", link: LINK("/concierge/login") } },
+  concierge_session_booked: { render: T_session_booked, vars: ["name", "specialist", "how", "when", "minutes", "join_html"], note: "{{join_html}} is the Join button for a video call, or a line saying the specialist will phone.", sample: { name: SAMPLE_NAME, specialist: "Maria Lopez", how: "a video call", when: "Tue, 05 Jan 2027 15:00:00 UTC", minutes: "30", join_html: buttonHtml("https://meet.example.com/abc", "Join the session") } },
+  concierge_session_moved: { render: T_session_moved, vars: ["name", "specialist", "how", "when", "minutes", "join_html"], note: "{{join_html}} is the Join button for a video call, or a line saying the specialist will phone.", sample: { name: SAMPLE_NAME, specialist: "Maria Lopez", how: "a video call", when: "Thu, 07 Jan 2027 16:00:00 UTC", minutes: "30", join_html: buttonHtml("https://meet.example.com/abc", "Join the session") } },
+  concierge_session_cancelled: { render: T_session_cancelled, vars: ["name", "specialist", "how", "when"], sample: { name: SAMPLE_NAME, specialist: "Maria Lopez", how: "a video call", when: "Tue, 05 Jan 2027 15:00:00 UTC" } },
+  concierge_message: { render: T_concierge_message, vars: ["name", "title", "message", "specialist"], note: "{{title}} and {{message}} are what the specialist writes each time.", sample: { name: SAMPLE_NAME, title: "Your documents are uploaded", message: "Hi James,\n\nI've uploaded the three insurance policies we talked about. Have a look when you can.", specialist: "Maria Lopez" } },
+  concierge_waiver: { render: T_waiver, vars: ["name", "specialist", "scope", "link", "days"], sample: { name: SAMPLE_NAME, specialist: "Maria Lopez", scope: "uploading documents; updating records", link: LINK("/waiver/…"), days: "14" } },
+  dr_identity_needed: { render: T_dr_identity, vars: ["name", "link"], sample: { name: SAMPLE_NAME, link: LINK("/dashboard?page=disaster-recovery") } },
+  dr_window_opened: { render: T_dr_opened, vars: ["name", "until", "link"], sample: { name: SAMPLE_NAME, until: "Fri, 08 Jan 2027 12:00:00 UTC", link: LINK("/dashboard") } },
+  dr_window_closed: { render: T_dr_closed, vars: ["name"], sample: { name: SAMPLE_NAME } },
+  dr_window_verified: { render: T_dr_verified, vars: ["name", "until", "link"], sample: { name: SAMPLE_NAME, until: "Fri, 08 Jan 2027 12:00:00 UTC", link: LINK("/dashboard?page=disaster-recovery") } },
+  identity_approved: { render: T_identity_approved, vars: ["name", "for_what", "next", "link"], sample: { name: SAMPLE_NAME, for_what: "on your account", next: "You don't need to do anything else.", link: LINK("/dashboard?page=account-settings") } },
+  identity_declined: { render: T_identity_declined, vars: ["name", "for_what", "reason", "link"], sample: { name: SAMPLE_NAME, for_what: "on your account", reason: "You can try again with a valid passport, driving licence or national ID card, or reply to this email if you think this is a mistake.", link: LINK("/dashboard?page=account-settings") } },
+  claim_approved: { render: T_claim_approved, vars: ["name", "owner_name"], sample: { name: "Sarah Johnson", owner_name: SAMPLE_NAME } },
+  claim_declined: { render: T_claim_declined, vars: ["name", "owner_name", "reason"], note: "{{reason}} is what the reviewer wrote.", sample: { name: "Sarah Johnson", owner_name: SAMPLE_NAME, reason: "The death certificate could not be read. Please send a clearer copy." } },
+  claim_started_team: { render: T_claim_started_team, vars: ["claim_ref", "contact_name", "contact_email", "owner_name", "link"], sample: { claim_ref: "CLM-1042", contact_name: "Sarah Johnson", contact_email: "sarah@example.com", owner_name: SAMPLE_NAME, link: LINK("/admin") } },
+  claim_started_owner: { render: T_claim_started_owner, vars: ["name", "contact_name"], sample: { name: SAMPLE_NAME, contact_name: "Sarah Johnson" } },
+  partner_invite: { render: T_partner_invite, vars: ["organization", "note", "link"], note: "{{note}} is the optional personal note the admin adds to the invitation.", sample: { organization: "Greenfield Law Offices", note: "", link: LINK("/partner?ref=GREEN1") } },
+  partner_invite_waived: { render: T_partner_invite_waived, vars: ["organization", "note", "link"], note: "{{note}} is the optional personal note the admin adds to the invitation.", sample: { organization: "Greenfield Law Offices", note: "", link: LINK("/partner?ref=GREEN1") } },
+  wl_invite: { render: T_wl_invite, vars: ["package", "link"], sample: { package: "Professional", link: LINK("/partner/onboard?tier=pro") } },
+  reminder_digest: { render: T_reminders, vars: ["name", "summary", "items_html", "link"], note: "{{items_html}} is the list of reminders that are due.", sample: { name: SAMPLE_NAME, summary: "2 reminders from your vault", items_html: `<ul style="margin:0 0 20px;padding-left:20px;line-height:1.7;"><li>Car insurance renews on Jan 4</li><li>Mom's birthday on Jan 6</li></ul>`, link: LINK("/dashboard?page=calendar") } },
+  storage_alert: { render: T_storage, vars: ["name", "percent", "used", "limit", "link"], sample: { name: SAMPLE_NAME, percent: "92", used: "4.6", limit: "5", link: LINK("/dashboard?page=storage-usage") } },
+  announcement: { render: T_announcement, vars: ["name", "title", "message"], note: "{{title}} and {{message}} are what the admin writes in Push Notifications each time.", sample: { name: SAMPLE_NAME, title: "New: Reminders and Occasions", message: "You can now keep birthdays and renewals in one place." } },
+  system_health_message: { render: T_health_message, vars: ["name", "title", "message", "sender"], note: "{{title}} and {{message}} are what the admin writes each time.", sample: { name: "Sam Patel", title: "Stripe is slow today", message: "Please keep an eye on the checkout page this afternoon.", sender: "admin@finalpassdown.com" } },
+  contact_form: { render: T_contact_form, vars: ["department", "subject", "message", "from_name", "from_email", "phone", "reference"], sample: { department: "support", subject: "Question about storage", message: "How do I move to a bigger plan?", from_name: "Sarah Johnson", from_email: "sarah@example.com", phone: "not given", reference: "6c1f…" } },
+} satisfies Record<string, CatalogEntry>);

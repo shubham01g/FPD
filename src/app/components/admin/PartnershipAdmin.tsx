@@ -10,7 +10,7 @@ import { publicOrigin } from "../../utils/publicOrigin";
 import { ORG_TYPES, orgTypeLabel, PartnerEditModal, type PartnerRow } from "./PartnerEditModal";
 
 const tierColors = { 1: "#5BA7D6", 2: "#5B6EE1", 3: "#48BB78" };
-const tierLabels = { 1: "Tier 1 · 20%", 2: "Tier 2 · 25%", 3: "Tier 3 · 30%" };
+const tierLabels = { 1: "Tier 1 · 10%", 2: "Tier 2 · 15%", 3: "Tier 3 · 20%" };
 
 const MONO: React.CSSProperties = { fontFamily: "var(--font-mono)" };
 const GLASS: React.CSSProperties = { background:"#101728", border:"1px solid rgba(255,255,255,0.06)", boxShadow:"0 10px 34px -18px rgba(0,0,0,0.6)", borderRadius:22 };

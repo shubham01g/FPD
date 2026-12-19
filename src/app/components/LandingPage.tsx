@@ -161,7 +161,6 @@ function scrollToTop() {
 const NAV_LINKS: [string, string][] = [
   ["About", "about"], ["How It Works", "how-it-works"], ["Features", "features"],
   ["Security", "security"], ["Pricing", "pricing"], ["Affiliates", "affiliates"],
-  ["Partners", "partners"], ["White Label", "white-label"],
 ];
 /* Every text button in the desktop header shares this, so equal gaps between
    boxes read as equal gaps between words. */
@@ -181,10 +180,12 @@ function TopNav({ onStart, onSignIn, page, onNavigate }: { onStart: () => void; 
       style={{ background: scrolled ? "rgba(7,10,18,0.88)" : "linear-gradient(180deg, rgba(7,10,18,0.68) 0%, rgba(7,10,18,0.44) 60%, rgba(7,10,18,0.14) 100%)", borderBottom: scrolled ? "1px solid rgba(91,110,225,0.14)" : "1px solid transparent", backdropFilter: "blur(18px)" }}>
       {/* Desktop (xl+): logo, every link, Contact Us, Sign In and Get Started
           are siblings of ONE justify-between row with the same size and
-          padding, so every gap is identical. White Glove is not in the header
-          (client, 2026-11-23: it crowded the row; move it to the footer). It
-          is in the footer's Programs column. Below xl the links collapse into
-          the menu and the row falls back to a spacer + small gaps. */}
+          padding, so every gap is identical. White Glove (client, 2026-11-23),
+          Partners and White Label (client, 2026-12-19: consumers shouldn't
+          have to think about them) are not in the header; they are in the
+          footer's Programs column. Download App sits next to Sign In, as on
+          the client's other platforms. Below xl the links collapse into the
+          menu and the row falls back to a spacer + small gaps. */}
       {/* Phones: the 52px logo + tagline, Get Started and the menu button were
           wider than a 360-412px screen, and .fpd-landing's overflow-x:hidden
           clipped the menu button off the right edge (client, 2026-12-04).
@@ -203,6 +204,7 @@ function TopNav({ onStart, onSignIn, page, onNavigate }: { onStart: () => void; 
           style={{ ...NAV_ITEM_STYLE, color: page === "help" ? "#FFFFFF" : NAV_ITEM_STYLE.color }}>
           <Mail size={14} /> Contact Us
         </button>
+        <div className="hidden lg:block flex-shrink-0"><DownloadAppButton compact /></div>
         <button onClick={onSignIn} className={`fpd-shine hidden sm:block ${NAV_ITEM}`} style={NAV_ITEM_STYLE}>Sign In</button>
         <div className="flex-shrink-0"><PrimaryBtn onClick={onStart} compact className="fpd-nav-cta">Get Started</PrimaryBtn></div>
         <button className="xl:hidden flex-shrink-0 flex items-center justify-center rounded-xl ml-1" aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open}
@@ -210,7 +212,10 @@ function TopNav({ onStart, onSignIn, page, onNavigate }: { onStart: () => void; 
           onClick={() => setOpen(o => !o)}>{open ? <X size={22} /> : <Menu size={22} />}</button>
       </div>
       {open && (
-        <div className="xl:hidden px-6 pb-4 flex flex-col gap-1" style={{ background: "rgba(7,10,18,0.98)", borderBottom: "1px solid rgba(91,110,225,0.14)" }}>
+        /* Scrolls on short phones; Download App comes first so it and its
+           instructions are on screen (they opened below the edge before). */
+        <div className="xl:hidden px-6 pb-4 flex flex-col gap-1" style={{ background: "rgba(7,10,18,0.98)", borderBottom: "1px solid rgba(91,110,225,0.14)", maxHeight: "calc(100dvh - 84px)", overflowY: "auto", overscrollBehavior: "contain" }}>
+          <div className="lg:hidden px-3 pt-3 pb-2"><DownloadAppButton menu /></div>
           {NAV_LINKS.map(([l, id]) => (
             <button key={l} onClick={() => go(id)} className="fpd-shine text-left px-3 py-2.5 rounded-lg transition-colors active:bg-[rgba(91,110,225,0.28)]" style={{ color: page === id ? "#FFFFFF" : SOFT, background: page === id ? "rgba(91,110,225,0.2)" : "transparent", fontSize: 17.5, borderLeft: page === id ? "3px solid " + ACCENT : "3px solid transparent" }}>{l}</button>
           ))}
@@ -261,7 +266,7 @@ const LANDING_CSS = `
    any other browser that hasn't offered installability yet (or never will,
    like desktop Safari/Firefox) gets a generic pointer instead of a dead
    button. Hidden once already running standalone. */
-function DownloadAppButton({ large }: { large?: boolean }) {
+function DownloadAppButton({ large, compact, menu }: { large?: boolean; compact?: boolean; menu?: boolean }) {
   const { available, standalone, ios, install } = usePwaInstall();
   const [help, setHelp] = useState<"ios" | "generic" | null>(null);
   const popRef = useRef<HTMLDivElement>(null);
@@ -291,18 +296,26 @@ function DownloadAppButton({ large }: { large?: boolean }) {
 
   return (
     <div className="relative" ref={popRef}>
-      <GhostBtn onClick={onClick} large={large}>
-        <Download size={large ? 18 : 16} /> Download App
-      </GhostBtn>
+      {compact ? (
+        <button onClick={onClick} className="fpd-shine flex items-center gap-1.5 rounded-lg transition-colors hover:text-white"
+          style={{ ...NAV_ITEM_STYLE, padding: "7px 12px", border: "1px solid rgba(91,110,225,0.35)", background: "rgba(91,110,225,0.1)" }}>
+          <Download size={15} /> Download App
+        </button>
+      ) : (
+        <GhostBtn onClick={onClick} large={large}>
+          <Download size={large ? 18 : 16} /> Download App
+        </GhostBtn>
+      )}
       {help && (
         <div
-          className="absolute text-left rounded-xl"
+          className={`${menu ? "" : "absolute"} text-left rounded-xl`}
           style={{
-            top: "calc(100% + 10px)",
-            left: "50%",
-            transform: "translateX(-50%)",
-            width: "min(300px, calc(100vw - 32px))",
-            zIndex: 60,
+            // In the header the button sits near the right edge, so the help
+            // opens leftwards. In the phone menu it opens in the menu itself,
+            // pushing the links down, so it can't end up off the screen.
+            ...(menu ? { marginTop: 10, width: "100%", maxWidth: 360 }
+              : { top: "calc(100% + 10px)", width: "min(300px, calc(100vw - 32px))", zIndex: 60,
+                  ...(compact ? { right: 0 } : { left: "50%", transform: "translateX(-50%)" }) }),
             background: "#0D1421",
             border: "1px solid rgba(91,110,225,0.18)",
             boxShadow: "0 24px 60px rgba(0,0,0,0.55)",
@@ -341,7 +354,9 @@ function DownloadAppButton({ large }: { large?: boolean }) {
 }
 
 /* ── HERO ─────────────────────────────────────────────────────── */
-function Hero({ onStart, onNavigate }: { onStart: () => void; onNavigate: (id: string) => void }) {
+/* No buttons in the hero (client, 2026-12-19): Get Started and Download App
+   are in the header. */
+function Hero(_props: { onStart: () => void; onNavigate: (id: string) => void }) {
   return (
     <header className="fpd-hero relative flex items-center">
       <MediaBackdrop src="/media/hero.mp4" tone="warm" overlay={0.5} eager />
@@ -357,12 +372,7 @@ function Hero({ onStart, onNavigate }: { onStart: () => void; onNavigate: (id: s
           <p className="fpd-seq" style={{ color: SOFT, fontSize: "clamp(1.05rem,3.6vw,1.5rem)", lineHeight: 1.7, maxWidth: 640, marginBottom: 20, ...seq(2) }}>
             Final Pass Down is more than a legacy app. It is a secure, everyday life organizer built for adults, couples, and growing families.
           </p>
-          <p className="fpd-seq fpd-hero-tag" style={{ color: FAINT, ...MONO, marginBottom: 32, ...seq(3) }}>PREPARE · PROTECT · PASS DOWN</p>
-          <div className="fpd-seq flex flex-wrap items-center justify-center gap-3 sm:gap-3.5 mb-6 sm:mb-16" style={seq(4)}>
-            <PrimaryBtn onClick={onStart} large>Start Your Legacy <ArrowRight size={18} /></PrimaryBtn>
-            <GhostBtn onClick={() => onNavigate("how-it-works")} large><Play size={16} /> See How It Works</GhostBtn>
-            <DownloadAppButton large />
-          </div>
+          <p className="fpd-seq fpd-hero-tag" style={{ color: FAINT, ...MONO, marginBottom: 8, ...seq(3) }}>PREPARE · PROTECT · PASS DOWN</p>
         </div>
       </div>
     </header>
@@ -949,9 +959,9 @@ function Affiliates({ onStart }: { onStart: () => void }) {
   const { data: planData } = useAdminFetch(() => publicApi.get<{ plans: DBPlan[] }>("/plans"), []);
   const exampleRate = Number(planData?.plans?.find(p => p.id === "family_archive")?.price_monthly ?? 24.99);
   const tiers = [
-    { tier: "Tier 1", range: "Up to 24 active referrals", rate: "20%", note: "12-month cap per referral" },
-    { tier: "Tier 2", range: "25–74 active referrals", rate: "25%", note: "12-month cap per referral" },
-    { tier: "Tier 3", range: "75+ active referrals", rate: "30%", note: "12-month cap per referral" },
+    { tier: "Tier 1", range: "Up to 24 active referrals", rate: "10%", note: "12-month cap per referral" },
+    { tier: "Tier 2", range: "25–74 active referrals", rate: "15%", note: "12-month cap per referral" },
+    { tier: "Tier 3", range: "75+ active referrals", rate: "20%", note: "12-month cap per referral" },
   ];
   const benefits: [string, string][] = [
     ["Commission tracked for you", "Every payment a referral makes adds to your balance on your dashboard"],
@@ -969,7 +979,7 @@ function Affiliates({ onStart }: { onStart: () => void }) {
         <div>
           <Kicker className="fpd-seq" style={seq(0)}>Affiliate Program</Kicker>
           <h2 className="fpd-seq" style={{ ...DISPLAY, fontSize: "clamp(2.5rem,5vw,3.8rem)", fontWeight: 700, color: TEXT, lineHeight: 1.15, margin: "18px 0 20px", letterSpacing: "-0.02em", ...seq(1) }}>
-            Earn Up to <span style={{ color: "#6FAE8B" }}>30%</span><br />Referring Friends
+            Earn Up to <span style={{ color: "#6FAE8B" }}>20%</span><br />Referring Friends
           </h2>
           <p className="fpd-seq" style={{ color: SOFT, fontSize: 20, lineHeight: 1.85, marginBottom: 28, ...seq(2) }}>
             Share your unique affiliate link. Every time someone signs up through your link and stays subscribed, you earn a commission on what they pay for 12 months. It's tracked for you, with no invoices to send.
@@ -999,8 +1009,8 @@ function Affiliates({ onStart }: { onStart: () => void }) {
           ))}
           <div className="p-5 rounded-2xl text-center" style={{ background: "rgba(91,110,225,0.06)", border: "1px solid rgba(91,110,225,0.2)" }}>
             <div style={{ color: MUTED, fontSize: 16 }}>Example: 30 referrals on Legacy Archive (${exampleRate.toFixed(2)}/mo) =</div>
-            <div style={{ ...DISPLAY, fontSize: 35.5, fontWeight: 800, color: "#6FAE8B", marginTop: 4 }}>${(30 * exampleRate * 0.25).toFixed(2)} / month</div>
-            <div style={{ color: MUTED, fontSize: 15, marginTop: 2 }}>at Tier 2 (25%) for 12 months</div>
+            <div style={{ ...DISPLAY, fontSize: 35.5, fontWeight: 800, color: "#6FAE8B", marginTop: 4 }}>${(30 * exampleRate * 0.15).toFixed(2)} / month</div>
+            <div style={{ color: MUTED, fontSize: 15, marginTop: 2 }}>at Tier 2 (15%) for 12 months</div>
           </div>
         </div>
       </div>
@@ -1012,9 +1022,9 @@ function Affiliates({ onStart }: { onStart: () => void }) {
 /* ── PARTNERSHIPS ─────────────────────────────────────────────── */
 function Partnerships({ onStart }: { onStart: () => void }) {
   const tiers = [
-    { tier: "Tier 1", range: "0–50 referred accounts", rate: "20%" },
-    { tier: "Tier 2", range: "51–100 referred accounts", rate: "25%" },
-    { tier: "Tier 3", range: "101+ referred accounts", rate: "30%" },
+    { tier: "Tier 1", range: "0–50 referred accounts", rate: "10%" },
+    { tier: "Tier 2", range: "51–100 referred accounts", rate: "15%" },
+    { tier: "Tier 3", range: "101+ referred accounts", rate: "20%" },
   ];
   const partners = [
     { icon: <Scale size={18} />, label: "Estate Attorneys", desc: "Offer clients a comprehensive digital legacy tool as part of your practice." },
@@ -1396,7 +1406,7 @@ function Help() {
     { q: "What happens after you pass away?", a: "Your designated Legacy Contact initiates the release process. They submit an end of life certification, complete identity verification, and our compliance team reviews the request — usually within 2–3 business days — before granting access." },
     { q: "Is Final Pass Down available on mobile?", a: "Yes. Final Pass Down is a Progressive Web App (PWA) that works on any device without an app store download." },
     { q: "Can I update my documents anytime?", a: "Yes. You can add, replace, or delete any document at any time. Your contacts only ever receive the most current version of your vault when access is triggered." },
-    { q: "How do I verify my legacy contacts?", a: "You invite them via email. They click a secure link, create a limited account, and upload a government-issued photo ID. Our team verifies within 1–2 business days." },
+    { q: "How do I verify my legacy contacts?", a: "You invite them by email from your Contacts Hub. They open the secure link and accept, and when ID checks are on they confirm who they are with a photo ID and a short selfie through Didit, our identity verification partner. You're emailed when they accept and when they're verified." },
     { q: "What is the difference between affiliate and partnership?", a: "Affiliates earn a commission per referred user for 12 months (capped per referral). Partners — typically businesses like law firms or financial advisors — earn recurring lifetime commissions on every account they refer, with no time cap." },
   ];
   return (
