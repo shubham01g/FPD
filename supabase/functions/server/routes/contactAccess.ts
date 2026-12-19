@@ -3,9 +3,12 @@
 // requireUser: the caller is the CONTACT, signed in with their own login.
 //
 //   GET  /invite/:token        can the signed-in user accept this invite?
-//   POST /invite/:token        accept it: link the contact row to this login,
-//                              start the 7-day ID window (lib/contactInvites.ts)
-//                              and tell the member
+//   POST /invite/:token        accept it: link the contact row to this login
+//                              and tell the member. When contacts must verify
+//                              their ID, only once an approved Didit ID check
+//                              is on file (client 12-19, item 12)
+//   POST /:ownerId/claim       a verified Legacy Contact starts a claim on the
+//                              owner's passing (client 12-19, item 15)
 //   GET  /owners               every account that named this login, and
 //                              whether access is open yet
 //   GET  /:ownerId/sections    the sections and document folders open to them
@@ -31,6 +34,9 @@ import { sha256Hex } from "../lib/contactLink.ts";
 import {
   IDENTITY_DAYS, contactIdRequired, diditReady, markContactsVerified, notifyOwnerAnswer, recordInviteEvent,
 } from "../lib/contactInvites.ts";
+import { claimLinkExpiry, newClaimToken, nextClaimRef, openClaimFor } from "../lib/legacyClaims.ts";
+import { EMAIL_CONFIGURED, MAILBOX, noticeEmail, sendEmail } from "../lib/email.ts";
+import { defaultOrigin } from "../lib/origins.ts";
 import { identityVerifiedAt } from "../lib/identity.ts";
 import { formatRow, ownerColumn, sectionsFor, type PortalRow } from "../lib/accessSections.ts";
 import { stripe, stripeMode } from "../lib/stripe.ts";
@@ -58,17 +64,24 @@ interface Grant {
   feePaid?: boolean;
   /** Accepted, but the ID check is still to do: the invitation is cancelled after this. */
   identityDueAt: string | null;
+  /** Legacy only (client 12-19, item 15): this verified contact may start a
+   *  claim on the owner's passing — no claim is open or approved yet. */
+  canStartClaim?: boolean;
+  /** Legacy only: this contact's own claim still waiting for their documents. */
+  claimToken?: string | null;
+  /** Legacy only: a claim on this owner is with the review team. */
+  claimInReview?: boolean;
 }
 
 interface ContactRow {
   id: string; owner_user_id: string; contact_type: Kind; verification_status: string; identity_due_at: string | null;
-  allowed_folder_ids: string[] | null; owner: { full_name: string | null; email: string } | null;
+  allowed_folder_ids: string[] | null; owner: { full_name: string | null; email: string; deceased_at: string | null } | null;
 }
 
 /** Every grant this login holds, with its current status. */
 async function grantsFor(db: DB, userId: string): Promise<Grant[]> {
   const { data: rows, error } = await db.from("contacts")
-    .select("id, owner_user_id, contact_type, verification_status, identity_due_at, allowed_folder_ids, owner:owner_user_id(full_name, email)")
+    .select("id, owner_user_id, contact_type, verification_status, identity_due_at, allowed_folder_ids, owner:owner_user_id(full_name, email, deceased_at)")
     .eq("contact_user_id", userId)
     .in("contact_type", ["legacy", "guardian"])
     .returns<ContactRow[]>();
@@ -79,9 +92,10 @@ async function grantsFor(db: DB, userId: string): Promise<Grant[]> {
   const legacyIds = contacts.filter((r) => r.contact_type === "legacy").map((r) => r.id);
   const legacyOwners = [...new Set(contacts.filter((r) => r.contact_type === "legacy").map((r) => r.owner_user_id))];
   const [claims, fees, paidFees] = await Promise.all([
-    legacyIds.length
-      ? db.from("legacy_claims").select("contact_id, status").in("contact_id", legacyIds)
-      : Promise.resolve({ data: [] as { contact_id: string; status: string }[] }),
+    // Every claim on these owners (any contact), to know whether one is open.
+    legacyOwners.length
+      ? db.from("legacy_claims").select("contact_id, owner_user_id, status, token").in("owner_user_id", legacyOwners)
+      : Promise.resolve({ data: [] as { contact_id: string; owner_user_id: string; status: string; token: string }[] }),
     legacyOwners.length
       ? db.from("legacy_continuation_fees").select("user_id, status, activated_at, expires_at")
         .in("user_id", legacyOwners).eq("status", "paid").not("activated_at", "is", null)
@@ -109,7 +123,16 @@ async function grantsFor(db: DB, userId: string): Promise<Grant[]> {
       return { ...base, status };
     }
     const mine = (claims.data ?? []).filter((c) => c.contact_id === r.id);
-    if (!mine.some((c) => c.status === "approved")) return { ...base, folders: [], status: "awaiting_claim" as Status };
+    if (!mine.some((c) => c.status === "approved")) {
+      const onOwner = (claims.data ?? []).filter((c) => c.owner_user_id === r.owner_user_id);
+      const waitingOnMe = mine.find((c) => c.status === "link_sent" || c.status === "awaiting_docs");
+      return {
+        ...base, folders: [], status: "awaiting_claim" as Status,
+        canStartClaim: r.verification_status === "verified" && !onOwner.some((c) => c.status !== "rejected"),
+        claimToken: waitingOnMe?.token ?? null,
+        claimInReview: onOwner.some((c) => c.status === "pending_review"),
+      };
+    }
     const fee = (fees.data ?? []).find((f) => f.user_id === r.owner_user_id);
     if (!fee) return { ...base, folders: [], status: "awaiting_activation" as Status, feePaid: ownersWithPaidFee.has(r.owner_user_id) };
     const expired = fee.expires_at !== null && new Date(fee.expires_at).getTime() <= now;
@@ -174,21 +197,24 @@ const notOpen = (c: { json: (b: unknown, s: number) => Response }) =>
 
 // ── Invite acceptance ───────────────────────────────────────────────────
 
-type InviteProblem = "invalid" | "expired" | "own_account" | "linked_other" | "declined";
+type InviteProblem = "invalid" | "expired" | "own_account" | "linked_other" | "declined" | "cancelled" | "id_required";
 
 async function inspectInvite(db: DB, token: string, user: AuthedUser) {
   if (!/^[0-9a-f]{64}$/.test(token)) return { row: null, problem: "invalid" as InviteProblem };
   const { data } = await db.from("contacts")
-    .select("id, full_name, email, contact_type, owner_user_id, contact_user_id, verification_status, invite_token_expires_at, owner:owner_user_id(full_name, email)")
+    .select("id, full_name, email, contact_type, owner_user_id, contact_user_id, verification_status, invite_token_expires_at, identity_due_at, owner:owner_user_id(full_name, email)")
     .eq("invite_token_hash", await sha256Hex(token))
     .in("contact_type", ["legacy", "guardian"])
     .maybeSingle<{
       id: string; full_name: string; email: string | null; contact_type: Kind; owner_user_id: string; contact_user_id: string | null;
-      verification_status: string; invite_token_expires_at: string | null; owner: { full_name: string | null; email: string } | null;
+      verification_status: string; invite_token_expires_at: string | null; identity_due_at: string | null;
+      owner: { full_name: string | null; email: string } | null;
     }>();
   if (!data) return { row: null, problem: "invalid" as InviteProblem };
   if (data.owner_user_id === user.id) return { row: data, problem: "own_account" as InviteProblem };
   if (data.verification_status === "declined") return { row: data, problem: "declined" as InviteProblem };
+  // The 7-day window passed (lib/contactInvites.ts): only a new invitation reopens it.
+  if (data.verification_status === "expired") return { row: data, problem: "cancelled" as InviteProblem };
   if (data.contact_user_id && data.contact_user_id !== user.id) return { row: data, problem: "linked_other" as InviteProblem };
   if (data.invite_token_expires_at && new Date(data.invite_token_expires_at).getTime() <= Date.now()) {
     return { row: data, problem: "expired" as InviteProblem };
@@ -209,6 +235,9 @@ access.get("/invite/:token", async (c) => {
     verified: row.verification_status === "verified",
     idDays: IDENTITY_DAYS,
     idRequired: (await contactIdRequired()) && diditReady(),
+    // An approved ID on this login (from any earlier check): nothing to verify.
+    idOnFile: !!(await identityVerifiedAt(user.id)),
+    identityDueAt: row.verification_status === "pending" ? row.identity_due_at : null,
   });
 });
 
@@ -218,19 +247,27 @@ access.post("/invite/:token", async (c) => {
   const { row, problem } = await inspectInvite(db, c.req.param("token"), user);
   if (problem || !row) return c.json({ ok: false, problem: problem ?? "invalid" }, 400);
 
-  // ID check (Admin → Identity Checks → "Contacts must verify their ID"):
-  // the contact has IDENTITY_DAYS to pass it or the invitation is cancelled.
-  // Only when Didit is set up, or nobody could ever pass it.
+  // ID check (Admin → Identity Checks → "Contacts must verify their ID").
+  // Since 12-19 the order is: sign in → verify with Didit → accept. So the
+  // answer is refused until this login has an approved ID check on file; a
+  // check still in review waits for our team's decision. Only when Didit is
+  // set up, or nobody could ever pass it.
   const idRequired = (await contactIdRequired(db)) && diditReady();
+  const alreadyVerified = row.verification_status === "verified";
+  const idOnFile = alreadyVerified || !!(await identityVerifiedAt(user.id));
+  if (idRequired && !idOnFile) return c.json({ ok: false, problem: "id_required" as InviteProblem }, 409);
+
   const firstAnswer = row.contact_user_id !== user.id;
   const now = new Date();
   const patch: Record<string, unknown> = {
     contact_user_id: user.id, accepted_at: now.toISOString(), invite_token_hash: null, invite_token_expires_at: null,
   };
-  if (idRequired && row.verification_status !== "verified") {
-    patch.identity_due_at = new Date(now.getTime() + IDENTITY_DAYS * 86_400_000).toISOString();
-    patch.identity_reminded_at = null;
-    if (row.verification_status === "not_sent" || row.verification_status === "expired") patch.verification_status = "pending";
+  // Verified at acceptance: the ID is already on file.
+  const verifiedNow = idRequired && !alreadyVerified;
+  if (verifiedNow) {
+    Object.assign(patch, { verification_status: "verified", id_verified_at: now.toISOString(), identity_due_at: null, identity_reminded_at: null });
+  } else if (!idRequired && (row.verification_status === "not_sent" || row.verification_status === "expired")) {
+    patch.verification_status = "pending";
   }
 
   // Spend the link, and only if nobody else linked the row in the meantime.
@@ -244,19 +281,18 @@ access.post("/invite/:token", async (c) => {
 
   const contact = { id: row.id, full_name: row.full_name, email: row.email, contact_type: row.contact_type, owner_user_id: row.owner_user_id };
   if (firstAnswer) {
-    await recordInviteEvent(db, contact, "accepted", {
-      actor: user.id, ip: (c.req.header("x-forwarded-for") ?? "").split(",")[0].trim() || null, ua: c.req.header("user-agent") ?? null,
-    });
-    await notifyOwnerAnswer(db, contact, true, idRequired);
+    const meta = { actor: user.id, ip: (c.req.header("x-forwarded-for") ?? "").split(",")[0].trim() || null, ua: c.req.header("user-agent") ?? null };
+    await recordInviteEvent(db, contact, "accepted", meta);
+    if (verifiedNow) await recordInviteEvent(db, contact, "id_verified", meta);
+    // One message to the member: accepted (and verified).
+    await notifyOwnerAnswer(db, contact, true, idRequired, verifiedNow);
   }
+  // Other invitations this person accepted under the old order and still
+  // owe the check for are verified by the same ID.
+  if (idRequired) await markContactsVerified(user.id);
 
-  // Already verified with an approved ID (e.g. a member who checked before):
-  // no new check, and no cost.
-  let verified = row.verification_status === "verified";
-  if (idRequired && !verified && await identityVerifiedAt(user.id)) verified = (await markContactsVerified(user.id)) > 0;
   return c.json({
-    ok: true, idRequired: idRequired && !verified, verified,
-    identityDueAt: idRequired && !verified ? patch.identity_due_at ?? null : null, idDays: IDENTITY_DAYS,
+    ok: true, idRequired: false, verified: alreadyVerified || verifiedNow, identityDueAt: null, idDays: IDENTITY_DAYS,
   });
 });
 
@@ -311,6 +347,99 @@ access.post("/:ownerId/checkout-fee", async (c) => {
     console.error("contact fee checkout:", err);
     return c.json({ error: err instanceof Error ? err.message : "Couldn't open checkout" }, 502);
   }
+});
+
+// ── A Legacy Contact starts a claim (client 12-19, item 15) ─────────────
+// POST /account/access/:ownerId/claim → { token, claimRef }
+// The second way to report a passing, next to an admin marking the account
+// deceased. Only a Legacy Contact who accepted and passed the ID check, and
+// only while no claim on this account is open or approved. The account is NOT
+// frozen here: the documents the contact uploads on the claim page
+// (/legacy-claim/:token) are reviewed first, and approving the claim freezes
+// it (routes/legacy.ts). The account holder is emailed at once, so a false
+// report reaches them, and so is the claims team.
+access.post("/:ownerId/claim", async (c) => {
+  const user = c.get("user" as never) as AuthedUser;
+  const ownerId = c.req.param("ownerId");
+  const db = adminClient();
+  const { data: ct, error } = await db.from("contacts")
+    .select("id, full_name, email, phone, relationship, verification_status, owner:owner_user_id(full_name, email)")
+    .eq("contact_user_id", user.id).eq("owner_user_id", ownerId).eq("contact_type", "legacy")
+    .limit(1).maybeSingle<{
+      id: string; full_name: string; email: string | null; phone: string | null; relationship: string | null; verification_status: string;
+      owner: { full_name: string | null; email: string | null } | null;
+    }>();
+  if (error) return c.json({ error: error.message }, 500);
+  if (!ct || ownerId === user.id) return c.json({ error: "You aren't a Legacy Contact for this account." }, 403);
+  if (ct.verification_status !== "verified") {
+    return c.json({ error: "Please accept the invitation and verify your identity first." }, 409);
+  }
+
+  const open = await openClaimFor(db, ownerId);
+  if (open) {
+    // Their own claim still waiting for documents: carry on with it.
+    if (open.contact_id === ct.id && (open.status === "link_sent" || open.status === "awaiting_docs")) {
+      return c.json({ token: open.token, existing: true });
+    }
+    return c.json({ error: "A claim on this account is already open. Final Pass Down will contact you." }, 409);
+  }
+  const { count: approved } = await db.from("legacy_claims").select("id", { count: "exact", head: true })
+    .eq("owner_user_id", ownerId).eq("status", "approved");
+  if ((approved ?? 0) > 0) return c.json({ error: "A claim on this account has already been approved." }, 409);
+
+  const claimantEmail = String(user.email || ct.email || "");
+  const { data: claim, error: insErr } = await db.from("legacy_claims").insert({
+    claim_ref: await nextClaimRef(db),
+    owner_user_id: ownerId,
+    contact_id: ct.id,
+    token: newClaimToken(),
+    token_expires_at: claimLinkExpiry(),
+    claimant_name: ct.full_name,
+    claimant_email: claimantEmail,
+    claimant_phone: ct.phone,
+    claimant_relationship: ct.relationship,
+    opened_by: "contact",
+  }).select("id, claim_ref, token").single();
+  if (insErr || !claim) return c.json({ error: insErr?.message ?? "Couldn't start the claim" }, 500);
+
+  const ownerName = ct.owner?.full_name || ct.owner?.email || "the account holder";
+  await db.from("legacy_claim_events").insert({
+    claim_id: claim.id, actor: ct.full_name, type: "claimant",
+    event: `Claim started by Legacy Contact ${ct.full_name} from Shared with me. The account is not frozen until the claim is approved.`,
+  });
+
+  if (EMAIL_CONFIGURED) {
+    const sends: Promise<unknown>[] = [
+      sendEmail({
+        to: MAILBOX.claims,
+        ...noticeEmail({
+          name: "", heading: `New legacy claim ${claim.claim_ref}`, category: "claim_started",
+          paragraphs: [
+            `${ct.full_name} (${claimantEmail}), a verified Legacy Contact of ${ownerName}, reported their passing and started a claim from Shared with me.`,
+            "The account is not frozen yet. Review the documents when they arrive; approving the claim marks the account deceased.",
+          ],
+          button: { href: `${defaultOrigin()}/admin`, label: "Open Legacy Claims" },
+        }),
+      }),
+    ];
+    if (ct.owner?.email) {
+      sends.push(sendEmail({
+        to: ct.owner.email,
+        ...noticeEmail({
+          name: ct.owner.full_name ?? "", heading: "A legacy claim was started on your account", category: "claim_started",
+          replyTo: MAILBOX.claims,
+          paragraphs: [
+            `${ct.full_name}, one of your Legacy Contacts, has told Final Pass Down of your passing and started a claim for access to your vault.`,
+            "Nothing is shared until our team has reviewed official documents.",
+            `If you are reading this, please reply to this email or write to ${MAILBOX.claims} straight away so we can stop the claim.`,
+          ],
+        }),
+      }));
+    }
+    for (const r of await Promise.allSettled(sends)) if (r.status === "rejected") console.error("claim started email failed:", r.reason);
+  }
+
+  return c.json({ token: claim.token, claimRef: claim.claim_ref }, 201);
 });
 
 // ── Portal ──────────────────────────────────────────────────────────────

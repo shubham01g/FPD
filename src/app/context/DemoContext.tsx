@@ -45,6 +45,8 @@ export interface Contact {
   allowedFolderIds?: string[];
   idVerificationStatus?: "pending"|"approved"|"rejected" | null;
   idRejectionReason?: string | null;
+  /** 1 = primary, 2 = secondary … within the contacts of one type. */
+  priority?: number | null;
 }
 export interface FinalWish {
   id: string; category: string; item: string; recipient: string; notes: string;
@@ -208,8 +210,12 @@ function rowToContact(row: DBContact, latestIdv?: DBIdVerification): Contact {
     idRejectionReason: latestIdv?.rejection_reason ?? null,
     acceptedAt: row.accepted_at ?? null, declinedAt: row.declined_at ?? null,
     identityDueAt: row.identity_due_at ?? null, expiredAt: row.expired_at ?? null,
+    priority: row.priority ?? null,
   };
 }
+
+/** Primary first. A contact without a number (older rows) goes last. */
+const byPriority = (a: Contact, b: Contact) => (a.priority ?? 1e9) - (b.priority ?? 1e9);
 
 interface DBNotificationRow { id: string; title: string; message: string; type: Notification["type"]; read: boolean; created_at: string; }
 
@@ -302,6 +308,8 @@ interface DemoCtx {
   sendVerificationInvite: (id: string) => Promise<void>;
   submitIdVerification: (contactId: string, file: File, idType: string) => Promise<void>;
   updateGuardianFolders: (id: string, folderIds: string[]) => Promise<void>;
+  /** Saves a new order for one type's contacts: the first id becomes primary. */
+  reorderContacts: (orderedIds: string[]) => Promise<boolean>;
   addWish: (w: Omit<FinalWish,"id">) => Promise<boolean>;
   updateWish: (id: string, w: Omit<FinalWish,"id">) => Promise<boolean>;
   removeWish: (id: string) => Promise<void>;
@@ -628,7 +636,9 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
       toast.error(limit ? limit[1] : "Could not add contact", { id: tid, duration: limit ? 8000 : undefined });
       return false;
     }
-    setContacts(prev => [rowToContact(data), ...prev]);
+    // Added at the end of its type's order: it used to go first, so a new
+    // Legacy Contact showed as PRIMARY until the page was reloaded.
+    setContacts(prev => [...prev, rowToContact(data)].sort(byPriority));
     // Saved before the invite goes out, so a contact is never invited without
     // the protection the owner asked for. On failure the invite waits.
     if (opts?.verification) {
@@ -705,6 +715,24 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
   const saveContactVerification = useCallback(async (id: string, v: ContactVerificationInput) => {
     const { error } = await db.setContactVerification(id, v);
     if (error) { toast.error(`Security word/question not saved: ${error.message}`); return false; }
+    return true;
+  }, []);
+
+  const reorderContacts = useCallback(async (orderedIds: string[]) => {
+    let before: Contact[] = [];
+    const rank = new Map(orderedIds.map((id, i) => [id, i + 1]));
+    setContacts(prev => {
+      before = prev;
+      return prev.map(x => rank.has(x.id) ? { ...x, priority: rank.get(x.id)! } : x).sort(byPriority);
+    });
+    const results = await Promise.all(orderedIds.map((id, i) =>
+      supabase.from("contacts").update({ priority: i + 1 }).eq("id", id)));
+    if (results.some(r => r.error)) {
+      setContacts(before);
+      toast.error("Could not save the new order. Please try again.");
+      return false;
+    }
+    toast.success("Order saved");
     return true;
   }, []);
 
@@ -965,7 +993,7 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
       user, docs, folders, contacts, wishes, allergies, medications, reminders, memories, occasions, notifications,
       funeralPlan, emergencyInfo,
       updateUser, refreshUser, addDoc, deleteDoc, linkStoredDoc, addFolder, renameFolder, deleteFolder, pendingFolderId, setPendingFolderId, addContact, removeContact, updateContact,
-      sendVerificationInvite, submitIdVerification, updateGuardianFolders, saveContactVerification,
+      sendVerificationInvite, submitIdVerification, updateGuardianFolders, reorderContacts, saveContactVerification,
       addWish, updateWish, removeWish, addAllergy, removeAllergy, updateAllergy, addMedication, removeMedication, updateMedication,
       addReminder, completeReminder, removeReminder, addMemory, updateMemory, removeMemory, addOccasion, updateOccasion, removeOccasion, updateReminder,
       saveFuneralPlan, saveEmergencyInfo,

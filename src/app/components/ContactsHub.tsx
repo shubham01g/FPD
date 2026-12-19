@@ -2,21 +2,18 @@ import React, { useState, useRef, useEffect } from "react";
 import {
   Users, Shield, AlertCircle, PawPrint, Plus, Phone, Mail,
   CheckCircle, Clock, X, Trash2, FolderOpen, Eye,
-  ChevronDown, ChevronUp, Info, Crown, ArrowDown,
-  AlertTriangle, Upload, RefreshCw, UserCheck, Smartphone, FileUp, Edit2
+  ChevronDown, ChevronUp, Info, Crown, ArrowDown, ArrowUp,
+  AlertTriangle, UserCheck, Smartphone, FileUp, Edit2
 } from "lucide-react";
 import { useDemo, type Contact } from "../context/DemoContext";
 import { db, supabase, type ContactVerificationInput } from "../services/supabase";
 import { toast } from "sonner";
 import { deviceContactsSupported, devicePickerUnavailableText, contactsExportSteps, CONTACTS_FILE_ACCEPT } from "../utils/deviceContacts";
-import { ScanButton, type ScannedDocument } from "./DocumentScanner";
 import { PhotoPicker } from "./PhotoPicker";
 import { StoredImage } from "./StoredImage";
 import heroLegacyPhoto from "../../imports/legacycontacts_hero_photo.webp";
 import heroGuardianPhoto from "../../imports/guardiancontacts_hero_photo.webp";
 import heroEmergencyPhoto from "../../imports/emergencycontacts_hero_photo.webp";
-import { FPD_EMAIL } from "../utils/fpdEmails";
-import { usePlatform } from "../services/platform";
 import { usePlans } from "../utils/planCatalog";
 
 /* ── Royal Vault Blue palette (matched to the redesigned dashboard, calendar, AI assistant) ── */
@@ -32,7 +29,7 @@ const NEG     = "#D06B6B";
 
 // Extended verification status — derived from the contact's real DB verification_status
 // plus the status of its latest id_verifications submission (see computeVerifStatus below).
-type VerifStatus = "not_sent" | "pending" | "accepted" | "id_submitted" | "verified" | "rejected" | "declined" | "expired";
+type VerifStatus = "not_sent" | "pending" | "accepted" | "verified" | "rejected" | "declined" | "expired";
 
 const verifConfig: Record<VerifStatus, { label:string; color:string; icon:React.ReactNode }> = {
   not_sent:     { label:"NOT SENT",     color:MUTED, icon:<X size={11}/> },
@@ -40,7 +37,6 @@ const verifConfig: Record<VerifStatus, { label:string; color:string; icon:React.
   accepted:     { label:"ACCEPTED · ID CHECK DUE", color:"#6FAE8B", icon:<UserCheck size={11}/> },
   declined:     { label:"DECLINED",     color:NEG,   icon:<X size={11}/> },
   expired:      { label:"CANCELLED",    color:NEG,   icon:<AlertTriangle size={11}/> },
-  id_submitted: { label:"ID SUBMITTED", color:"#6FAE8B", icon:<Upload size={11}/> },
   verified:     { label:"VERIFIED",     color:"#D99A6B",   icon:<CheckCircle size={11}/> },
   rejected:     { label:"REJECTED",     color:NEG,   icon:<AlertTriangle size={11}/> },
 };
@@ -55,7 +51,9 @@ function computeVerifStatus(c: Contact): VerifStatus {
   if (c.verificationStatus === "declined") return "declined";
   if (c.verificationStatus === "expired") return "expired";
   if (c.acceptedAt && c.identityDueAt) return "accepted";
-  return c.idVerificationStatus === "pending" ? "id_submitted" : "pending";
+  // The owner no longer scans their contact's ID (client 12-19, item 8): the
+  // contact verifies themselves with Didit before accepting.
+  return "pending";
 }
 
 const fmtDay = (iso?: string | null) =>
@@ -121,7 +119,6 @@ const VERIFICATION_METHODS = [
   { id:"death_cert",     label:"End-of-Life / Incapacitation Documents", icon:"📜", required:true,  desc:"Official certified end-of-life or incapacitation documents — coroner's report, police report, death certificate, or medical documents. Always required." },
   { id:"security_word",  label:"Preset Security Word",            icon:"🔑", required:false, desc:"A secret word agreed upon privately between you and your contact." },
   { id:"security_qa",    label:"Security Question & Answer",      icon:"❓", required:false, desc:"A personal question only you and your contact would know the answer to." },
-  { id:"govt_id",        label:"Government-Issued Photo ID",      icon:"🪪", required:false, desc:"Driver's license or passport to confirm your contact's identity." },
   { id:"notarized",      label:"Notarized Affidavit",             icon:"✍️", required:false, desc:"A legally notarized letter from your contact confirming their authority." },
   { id:"attorney",       label:"Attorney Certification",          icon:"⚖️", required:false, desc:"Written confirmation from the estate attorney on file." },
   { id:"obit",           label:"Published Obituary",              icon:"📰", required:false, desc:"A published obituary from a recognized news outlet." },
@@ -623,7 +620,7 @@ function BulkImportModal({ defaultType, onClose, onImport }: {
 /* ── Section wrapper with its own header + Add button ────────────── */
 function ContactSection({
   type, contacts, onAdd, onImport, onRemove, onEdit,
-  onSendInvite, submittingId, onScanId,
+  onSendInvite, onMove,
 }: {
   type: ContactType;
   contacts: Contact[];
@@ -632,8 +629,8 @@ function ContactSection({
   onRemove: (id:string) => void;
   onEdit: (c:Contact) => void;
   onSendInvite?: (id:string) => void;
-  submittingId?: string | null;
-  onScanId?: (id:string, name:string, doc:ScannedDocument) => void;
+  /** Legacy Contacts: change the order (client 12-19, item 9). */
+  onMove?: (id:string, to:"primary"|"up"|"down") => void;
 }) {
   const cfg = typeConfig[type];
   const isLegacy  = type === "legacy";
@@ -680,7 +677,7 @@ function ContactSection({
         )}
 
         {contacts.map((c, i) => {
-          const vs = verStyle[c.verificationStatus];
+          const vs = verStyle[c.verificationStatus] ?? verStyle.pending; // an unknown status must not blank the page
           return (
             <div key={c.id} className="contact-row">
               <div className="flex items-start gap-3">
@@ -757,7 +754,6 @@ function ContactSection({
                   {isLegacy && (() => {
                     const vs2 = computeVerifStatus(c);
                     const vc = verifConfig[vs2];
-                    const submitting = submittingId === c.id;
                     return (
                       <div className="space-y-2" style={{ marginTop: 12 }}>
                         <div className="flex items-center gap-2 flex-wrap">
@@ -765,14 +761,15 @@ function ContactSection({
                             {vc.icon}<span style={{ fontFamily:"var(--font-mono)", marginLeft:3 }}>{vc.label}</span>
                           </div>
                           <span style={{ color:MUTED, fontSize:14 }}>
-                            {vs2==="not_sent" && "ID verification invite not yet sent"}
-                            {vs2==="pending" && "Invite sent — waiting for their answer"}
+                            {vs2==="not_sent" && "Invite not yet sent"}
+                            {vs2==="pending" && (c.identityDueAt
+                              ? `Invite sent. They verify their ID with Didit, then accept, by ${fmtDay(c.identityDueAt)}`
+                              : "Invite sent. They verify their ID with Didit, then accept")}
                             {vs2==="accepted" && `Accepted — ID check due by ${fmtDay(c.identityDueAt)}`}
                             {vs2==="declined" && "They declined the invitation"}
                             {vs2==="expired" && "Cancelled — ID not verified within 7 days"}
-                            {vs2==="id_submitted" && `ID submitted — pending compliance review (1–2 days). Questions: ${FPD_EMAIL.verify}`}
-                            {vs2==="verified" && "Government ID verified by compliance team ✓"}
-                            {vs2==="rejected" && (c.idRejectionReason ? `Rejected: ${c.idRejectionReason}` : "ID rejected — please resubmit")}
+                            {vs2==="verified" && "Accepted and ID verified with Didit ✓"}
+                            {vs2==="rejected" && "ID not approved. Send the invite again so they can verify with Didit."}
                           </span>
                         </div>
 
@@ -782,25 +779,34 @@ function ContactSection({
                               <Mail size={10}/> Send Verification Invite
                             </button>
                           )}
-                          {(vs2 === "pending" || vs2 === "declined" || vs2 === "expired") && (
+                          {(vs2 === "pending" || vs2 === "declined" || vs2 === "expired" || vs2 === "rejected") && (
                             <button onClick={()=>onSendInvite?.(c.id)} className="btn-sec">
                               {vs2 === "pending" ? "Resend Invite" : "Send Invite Again"}
                             </button>
-                          )}
-                          {vs2 === "id_submitted" && (
-                            <div className="flex items-center gap-1.5" style={{ fontSize: 15, color: WARN }}>
-                              <Clock size={11}/> Awaiting compliance team review
-                            </div>
                           )}
                           {vs2 === "verified" && (
                             <div className="flex items-center gap-1.5" style={{ fontSize: 15, color: "#D99A6B" }}>
                               <UserCheck size={11}/> Vault access activates only after passing/incapacitation is verified
                             </div>
                           )}
-                          {(vs2 === "not_sent" || vs2 === "pending" || vs2 === "rejected") && (
-                            submitting
-                              ? <div className="flex items-center gap-1.5" style={{ fontSize: 14, color: MUTED }}><RefreshCw size={10} style={{ animation:"spin 1s linear infinite" }}/> Uploading…</div>
-                              : <ScanButton folder="legal" onUpload={doc => onScanId?.(c.id, c.name, doc)} size="sm" label={vs2==="rejected" ? "Resubmit ID" : "Scan ID"}/>
+                          {onMove && contacts.length > 1 && (
+                            <div className="flex gap-2 flex-wrap" role="group" aria-label={`Order of ${c.name}`}>
+                              {i > 0 && (
+                                <button onClick={() => onMove(c.id, "primary")} className="btn-sec" title="Make this contact the primary Legacy Contact">
+                                  <Crown size={11}/> Make primary
+                                </button>
+                              )}
+                              {i > 0 && (
+                                <button onClick={() => onMove(c.id, "up")} className="btn-sec" aria-label={`Move ${c.name} up`} title="Move up">
+                                  <ArrowUp size={12}/>
+                                </button>
+                              )}
+                              {i < contacts.length - 1 && (
+                                <button onClick={() => onMove(c.id, "down")} className="btn-sec" aria-label={`Move ${c.name} down`} title="Move down">
+                                  <ArrowDown size={12}/>
+                                </button>
+                              )}
+                            </div>
                           )}
                         </div>
                       </div>
@@ -946,24 +952,20 @@ const CONTACTS_CSS = `
 
 /* ── Main Component ──────────────────────────────────────────────── */
 export function ContactsHub({ initialSection = "legacy" }: { initialSection?: ContactType }) {
-  const { contacts, addContact, removeContact, updateContact, sendVerificationInvite, submitIdVerification, updateGuardianFolders, saveContactVerification } = useDemo();
+  const { contacts, addContact, removeContact, updateContact, sendVerificationInvite, reorderContacts, updateGuardianFolders, saveContactVerification } = useDemo();
   const [addingType, setAddingType] = useState<ContactType | null>(null);
   const [importingType, setImportingType] = useState<ContactType | null>(null);
   const [editingContact, setEditingContact] = useState<Contact | null>(null);
-  const [submittingId, setSubmittingId] = useState<string | null>(null);
 
-  const platform = usePlatform();
-
-  async function handleScanId(id: string, name: string, doc: ScannedDocument) {
-    // Admin → Settings → "ID Verification" switch.
-    if (platform.ready && !platform.flags.idVerification) {
-      toast.error("ID verification is switched off right now. Please try again later or contact support.");
-      return;
-    }
-    setSubmittingId(id);
-    await submitIdVerification(id, doc.file, "Government-Issued Photo ID");
-    setSubmittingId(null);
-  }
+  // Choose who is primary and who comes next (client 12-19, item 9).
+  const moveLegacy = (id: string, to: "primary" | "up" | "down") => {
+    const ids = contacts.filter(c => c.type === "legacy").map(c => c.id);
+    const from = ids.indexOf(id);
+    if (from < 0) return;
+    ids.splice(from, 1);
+    ids.splice(to === "primary" ? 0 : to === "up" ? Math.max(0, from - 1) : Math.min(ids.length, from + 1), 0, id);
+    void reorderContacts(ids);
+  };
 
   // Only show contacts for the active section — never mix types
   const activeType: ContactType = initialSection;
@@ -1081,8 +1083,7 @@ export function ContactsHub({ initialSection = "legacy" }: { initialSection?: Co
           onRemove={id => removeContact(id)}
           onEdit={c => setEditingContact(c)}
           onSendInvite={sendVerificationInvite}
-          submittingId={submittingId}
-          onScanId={handleScanId}
+          onMove={activeType === "legacy" ? moveLegacy : undefined}
         />
 
         {addingType && (

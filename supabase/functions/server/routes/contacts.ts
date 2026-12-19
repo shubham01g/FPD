@@ -10,6 +10,9 @@
 // Since 12-16 the email asks "Yes, I accept" / "No, I decline", and every
 // answer is kept (lib/contactInvites.ts). A contact who declined, or whose
 // invitation expired, can be invited again.
+//
+// Since 12-19 (item 12) the contact verifies their ID with Didit BEFORE they
+// can accept, and the 7 days start when the invitation is sent.
 import { Hono } from "npm:hono";
 import { adminClient } from "../lib/supabaseAdmin.ts";
 import type { AuthedUser } from "../middleware/userAuth.ts";
@@ -17,7 +20,7 @@ import {
   EMAIL_CONFIGURED, EMAIL_NOT_CONFIGURED_MESSAGE, contactInviteEmail, linkOrigin, sendEmail,
 } from "../lib/email.ts";
 import { CONTACT_LINK_DAYS, contactAcceptPath, issueContactLink } from "../lib/contactLink.ts";
-import { IDENTITY_DAYS, recordInviteEvent } from "../lib/contactInvites.ts";
+import { IDENTITY_DAYS, contactIdRequired, diditReady, recordInviteEvent } from "../lib/contactInvites.ts";
 
 const contacts = new Hono();
 
@@ -36,7 +39,7 @@ contacts.post("/:id/invite", async (c) => {
   // The service-role client bypasses RLS, so ownership is checked here.
   const { data: contact, error } = await db
     .from("contacts")
-    .select("id, full_name, email, contact_type, verification_status, invite_sent_at, owner_user_id")
+    .select("id, full_name, email, contact_type, verification_status, invite_sent_at, owner_user_id, accepted_at")
     .eq("id", c.req.param("id"))
     .eq("owner_user_id", user.id)
     .maybeSingle();
@@ -92,10 +95,18 @@ contacts.post("/:id/invite", async (c) => {
   // A never-invited, declined or expired contact moves to pending (a new
   // invitation); a resend must not knock a rejected contact back.
   const sentAt = new Date().toISOString();
-  const fresh = ["not_sent", "declined", "expired"].includes(contact.verification_status);
+  // A rejected ID (from the old manual review) also starts a new invitation,
+  // so the contact can verify with Didit instead.
+  const fresh = ["not_sent", "declined", "expired", "rejected"].includes(contact.verification_status);
   const verificationStatus = fresh ? "pending" : contact.verification_status;
   const patch: Record<string, unknown> = { invite_sent_at: sentAt, verification_status: verificationStatus };
   if (fresh) Object.assign(patch, { declined_at: null, expired_at: null, identity_due_at: null, identity_reminded_at: null });
+  // The contact has IDENTITY_DAYS from this email to verify and accept, or
+  // the invitation is cancelled (lib/contactInvites.ts runContactInviteSweep).
+  // Someone who already accepted under the old order keeps their deadline.
+  if (!contact.accepted_at && (await contactIdRequired(db)) && diditReady()) {
+    Object.assign(patch, { identity_due_at: new Date(Date.now() + IDENTITY_DAYS * 86_400_000).toISOString(), identity_reminded_at: null });
+  }
   const { error: updateError } = await db.from("contacts").update(patch).eq("id", contact.id);
   if (updateError) console.error("contact invite: could not record invite_sent_at", updateError);
   await recordInviteEvent(db, contact, "sent", { actor: user.id });

@@ -453,7 +453,7 @@ const CAB_CSS = `
 .fpd-cab .btn-ghost:hover{border-color:rgba(91,110,225,0.4);color:${TEXT};}
 .fpd-cab .btn-ghost.danger:hover{border-color:rgba(208,107,107,0.45);color:#F0A9A9;}
 
-/* folder dialog — same look as the Reminders and Occasions modals */
+/* folder dialog — same look as the Reminders modals */
 .fpd-cab .backdrop{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(5,8,14,0.75);backdrop-filter:blur(8px);}
 .fpd-cab .modal{width:100%;max-width:380px;padding:24px;}
 .fpd-cab .modal-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:18px;}

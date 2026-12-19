@@ -51,6 +51,9 @@ interface ClaimRow {
   requested_access: string;
   death_cert_override: boolean;
   link_message: string | null;
+  /** Set when an admin marked the account deceased; empty on a claim a
+   *  Legacy Contact started themselves (client 12-19, item 15). */
+  date_of_death?: string | null;
   owner: { full_name: string; plan: string } | null;
   documents: { doc_type: DocSlot["key"]; file_name: string }[];
   security?: ClaimSecurity;
@@ -72,6 +75,10 @@ interface ClaimToken {
   onFile: Partial<Record<DocSlot["key"], string>>;
   deathCertOverride: boolean;
   security: ClaimSecurity;
+  /** No date of death on the claim yet: the claimant gives it. */
+  needDateOfDeath: boolean;
+  /** Admin preview from Mark Deceased: nothing can be submitted. */
+  preview?: boolean;
 }
 
 const NO_SECURITY: ClaimSecurity = { required: false, word: false, question: null, passed: true, locked: false, attemptsLeft: 5 };
@@ -96,6 +103,19 @@ function toClaimToken(row: ClaimRow): ClaimToken {
     onFile: Object.fromEntries(row.documents.map(d => [d.doc_type, d.file_name])),
     deathCertOverride: row.death_cert_override,
     security: row.security ?? NO_SECURITY,
+    needDateOfDeath: !row.date_of_death,
+  };
+}
+
+/* /legacy-claim/preview?name=… — what the admin's "Submit Your Documents"
+   button in Mark Deceased opens before any link exists (client 12-19, item 16). */
+function previewToken(): ClaimToken {
+  const name = new URLSearchParams(window.location.search).get("name")?.slice(0, 80) || "the account holder";
+  return {
+    claimId: "CLM-PREVIEW", deceasedName: name, deceasedPlan: "—", claimantName: "Legacy Contact", claimantEmail: "contact@example.com",
+    claimantPhone: "", relationship: "Legacy Contact", idType: "Driver's License", accessRequested: "Full Legacy Access",
+    tokenExpires: new Date(Date.now() + 30 * 86_400_000).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+    onFile: {}, deathCertOverride: false, security: NO_SECURITY, needDateOfDeath: false, preview: true,
   };
 }
 
@@ -224,6 +244,21 @@ function PortalNotice({ icon, title, body }: { icon: React.ReactNode; title: str
 }
 
 export function LegacyClaimSubmit({ token }: { token: string }) {
+  if (token === "preview") {
+    return (
+      <>
+        <div role="status" style={{ position: "sticky", top: 0, zIndex: 20, padding: "10px 16px", textAlign: "center",
+          background: "#3A2A10", color: "#F0D2A2", fontSize: 14, fontWeight: 600, borderBottom: "1px solid rgba(217,165,94,0.4)" }}>
+          Preview: this is the page each legacy contact opens from their email. Nothing here can be submitted.
+        </div>
+        <ClaimForm t={previewToken()} token={token} />
+      </>
+    );
+  }
+  return <LegacyClaimLoader token={token} />;
+}
+
+function LegacyClaimLoader({ token }: { token: string }) {
   const { data, loading, error } = useAdminFetch(
     () => publicApi.get<{ claim: ClaimRow }>(`/legacy-claim/${encodeURIComponent(token)}`),
     [token],
@@ -367,6 +402,8 @@ function ClaimForm({ t, token }: { t: ClaimToken; token: string }) {
   const [phone,     setPhone]     = useState(t.claimantPhone);
   const [idType,    setIdType]    = useState(t.idType);
   const [idNumber,  setIdNumber]  = useState("");
+  const [dateOfDeath, setDateOfDeath] = useState("");
+  const today = new Date().toISOString().slice(0, 10);
 
   /* Document slots */
   const [docs, setDocs] = useState<DocSlot[]>([
@@ -395,8 +432,10 @@ function ClaimForm({ t, token }: { t: ClaimToken; token: string }) {
   const submittedCount = docs.filter(d => has(d.key)).length;
 
   async function handleSubmit() {
+    if (t.preview) { toast("This is a preview. Nothing was submitted."); return; }
     setSubmitting(true);
     const form = new FormData();
+    if (t.needDateOfDeath) form.set("dateOfDeath", dateOfDeath);
     form.set("fullName", fullName);
     form.set("email", email);
     form.set("phone", phone);
@@ -605,6 +644,17 @@ function ClaimForm({ t, token }: { t: ClaimToken; token: string }) {
                   </div>
                 </div>
 
+                {t.needDateOfDeath && (
+                  <div>
+                    <label style={{ fontSize: 10, color: "#8A9AB8", ...MONO, display: "block", marginBottom: 6 }}>
+                      {`${t.deceasedName.toUpperCase()}'S DATE OF PASSING`} <span style={{ color: "#FC8181" }}>*</span>
+                    </label>
+                    <input type="date" value={dateOfDeath} max={today} onChange={e => setDateOfDeath(e.target.value)}
+                      style={{ width: "100%", background: "rgba(255,255,255,0.06)", border: "none", borderRadius: 10,
+                        padding: "11px 14px", fontSize: 13, color: "#E8EDF5", outline: "none", colorScheme: "dark" }} />
+                  </div>
+                )}
+
                 {/* Phone */}
                 <div>
                   <label style={{ fontSize: 10, color: "#8A9AB8", ...MONO, display: "block", marginBottom: 6 }}>
@@ -672,7 +722,7 @@ function ClaimForm({ t, token }: { t: ClaimToken; token: string }) {
                 Back
               </button>
               <button onClick={() => setStep("documents")}
-                disabled={!fullName || !email || !phone || !idNumber}
+                disabled={!fullName || !email || !phone || !idNumber || (t.needDateOfDeath && !dateOfDeath)}
                 style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
                   padding: "14px 24px", borderRadius: 14, fontSize: 14, fontWeight: 700,
                   background: (fullName && email && phone && idNumber) ? "linear-gradient(135deg,#5B6EE1,#7E6BD8)" : "rgba(91,110,225,0.15)",

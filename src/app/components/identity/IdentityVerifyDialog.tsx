@@ -66,7 +66,9 @@ export function IdentityVerifyDialog({ open, onClose, purpose, returnPath, onSat
 
   if (!open) return null;
 
-  const faceOnly = purpose === "emergency_recovery" && idOnFile === true;
+  // Emergency Recovery and the monthly check need only a selfie when an ID is
+  // on file (the server decides: lib/didit.ts chooseWorkflow).
+  const faceOnly = (purpose === "emergency_recovery" || purpose === "periodic") && idOnFile === true;
 
   async function start() {
     setStep("starting"); setError("");
@@ -101,9 +103,11 @@ export function IdentityVerifyDialog({ open, onClose, purpose, returnPath, onSat
                 {purpose === "emergency_recovery"
                   ? "Before Emergency Recovery opens, we need to confirm it's really you."
                   : purpose === "contact_invite"
-                  ? "We put security first. To finish accepting the invitation, confirm it's really you. You have 7 days, or the invitation is cancelled."
+                  ? "We put security first. Before you can accept the invitation, confirm it's really you. Please do it now: the invitation is cancelled 7 days after it was sent."
+                  : purpose === "periodic"
+                  ? "Your monthly security check: a quick selfie to confirm it's still you using your account."
                   : purpose === "onboarding"
-                  ? "We put security first on our platform. Before you start, confirm it's really you. It only takes a couple of minutes, once."
+                  ? "We put security first on our platform. Before you start, confirm it's really you. It only takes a couple of minutes."
                   : "Confirm your identity once, so it's on file if you ever need Emergency Recovery."}
               </div>
               <ul>
@@ -113,7 +117,7 @@ export function IdentityVerifyDialog({ open, onClose, purpose, returnPath, onSat
                       <li>A photo of {ACCEPTED_DOCUMENTS}.</li>
                       <li>A short live selfie (about 2 minutes in total).</li>
                     </>}
-                <li>You'll do it on Didit's secure page, then come straight back here. On a computer you can scan a QR code and use your phone's camera.</li>
+                <li>You'll do it on Didit's secure page, then come straight back here. On a phone it opens straight away; on a computer you can use your webcam or scan a QR code with your phone.</li>
               </ul>
               <label className="consent">
                 <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} disabled={step === "starting"}/>
@@ -126,7 +130,7 @@ export function IdentityVerifyDialog({ open, onClose, purpose, returnPath, onSat
                   {step === "starting" ? <><Loader2 size={16} className="animate-spin"/> Opening Didit…</> : step === "error" ? "Try again" : "Start the check"}
                 </button>
               </div>
-              <div className="muted">Health insurance, tax, Social Security and firearm cards can't be used, because they don't show your photo.</div>
+              {!faceOnly && <div className="muted">Health insurance, tax, Social Security and firearm cards can't be used, because they don't show your photo.</div>}
             </>
           )}
         </div>

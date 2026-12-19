@@ -114,6 +114,7 @@ export function IdleSignOut() {
     const path = pathRef.current;
     const dest = path.startsWith("/admin") ? "/admin/login"
       : path.startsWith("/concierge") ? "/concierge/login"
+      : path.startsWith("/partner") ? "/partner/login"
       : reason === "idle" ? "/login" : "/";
     try { await supabase.auth.signOut({ scope: "local" }); } catch { /* the local session is gone either way */ }
     navigate(dest, { replace: true });

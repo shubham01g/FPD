@@ -49,6 +49,10 @@ interface DeathClaim {
   deceasedSince: string;
   deceasedLocation: string;
   deceasedDOD: string; /* date of death */
+  /* "contact": a legacy contact reported the passing from Shared with me
+     (client 12-19, item 15); the account isn't marked deceased until approval. */
+  openedBy: "admin" | "contact";
+  ownerMarkedDeceased: boolean;
 
   /* Claimant */
   claimantName: string;
@@ -88,10 +92,11 @@ interface ClaimRow {
   admin_notes: string | null;
   rejection_reason: string | null;
   submitted_at: string | null;
+  opened_by?: "admin" | "contact";
   secret_attempts?: number;
   secret_verified_at?: string | null;
   secret_locked_at?: string | null;
-  owner: { id: string; full_name: string; email: string; plan: string; country: string | null; created_at: string } | null;
+  owner: { id: string; full_name: string; email: string; plan: string; country: string | null; created_at: string; deceased_at?: string | null } | null;
   contact: { id: string; verification_status: string; secret?: { methods: string[] } | { methods: string[] }[] | null } | null;
   documents: { id: string; doc_type: DocType; file_name: string; uploaded_at: string }[];
   events: { id: string; event: string; actor: string; type: TimelineEvent["type"]; created_at: string }[];
@@ -144,6 +149,8 @@ function toClaim(row: ClaimRow): DeathClaim {
     deceasedLocation: row.owner?.country ?? "—",
     // A DATE column: parse as local noon so the day doesn't shift by timezone.
     deceasedDOD: row.date_of_death ? fmtDate(`${row.date_of_death}T12:00:00`) : "—",
+    openedBy: row.opened_by === "contact" ? "contact" : "admin",
+    ownerMarkedDeceased: Boolean(row.owner?.deceased_at),
     claimantName: row.claimant_name,
     claimantEmail: row.claimant_email,
     claimantPhone: row.claimant_phone ?? "—",
@@ -461,6 +468,13 @@ function ClaimModal({ claim, onClose, onApprove, onReject, onRequestDocs, onChan
           {/* ══ DETAILS ══ */}
           {tab === "details" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
+              {claim.openedBy === "contact" && !claim.ownerMarkedDeceased && (
+                <div style={{ padding: "12px 14px", borderRadius: 12, background: "rgba(217,165,94,0.08)", border: "1px solid rgba(217,165,94,0.3)",
+                  fontSize: 13, color: "#F0D2A2", lineHeight: 1.6 }}>
+                  Started by the legacy contact from Shared with me. The account is <strong>not</strong> marked deceased and is not frozen;
+                  the account holder was emailed. Approving this claim marks the account deceased.
+                </div>
+              )}
               <div>
                 <div style={{ fontSize: 10, color: "#8A9AB8", ...MONO, marginBottom: 12 }}>DECEASED ACCOUNT HOLDER</div>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>

@@ -262,7 +262,7 @@ export function OrganizeHub({ onNavigate }: { onNavigate?: (page: string) => voi
         <div className="pg-head">
           <div style={{ minWidth:0 }}>
             <div className="eyebrow"><Bell size={12}/> Personal Organization</div>
-            <h1 className="pg-h1">Reminders and Occasions</h1>
+            <h1 className="pg-h1">Reminders</h1>
             <div className="pg-sub">Recurring reminders and important family occasions — all saved to your account.</div>
             {onNavigate && (
               <button onClick={() => onNavigate("file-cabinet")}

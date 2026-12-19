@@ -5,14 +5,18 @@
 //
 //   POST /session { purpose, consentText }  → { satisfied:true } | { url, verificationId, workflow }
 //   POST /status  { purpose?, verificationId? } → { enforced, satisfied, identityVerifiedAt, idOnFile, pendingGrant, latest }
-//   GET  /onboarding → { required, satisfied, latest }: must this member pass an
-//        ID check before using their vault? (client 12-16, lib/identitySettings.ts)
+//   GET  /onboarding → { required, satisfied, latest, periodic }: must this member
+//        pass an ID check before using their vault? (client 12-16,
+//        lib/identitySettings.ts) And is their monthly face check due (client
+//        12-19, item 2)? The random date itself is never sent.
 import { Hono } from "npm:hono";
 import type { Context } from "npm:hono";
 import { adminClient } from "../lib/supabaseAdmin.ts";
 import { isTrustedLinkOrigin, defaultOrigin, originOf } from "../lib/origins.ts";
-import { chooseWorkflow, grantAwaitsIdentity, isPurpose, type IdentityPurpose } from "../lib/didit.ts";
-import { diditConfig, diditFetch, identityEnforced, identityVerifiedAt, type IdentityRow, kycOnFile, reconcile } from "../lib/identity.ts";
+import { chooseWorkflow, grantAwaitsIdentity, isPurpose, nextCheckAt, periodicState, type IdentityPurpose } from "../lib/didit.ts";
+import {
+  diditConfig, diditFetch, identityEnforced, identitySchedule, identityVerifiedAt, type IdentityRow, kycOnFile, lastVerifiedAt, reconcile,
+} from "../lib/identity.ts";
 import type { AuthedUser } from "../middleware/userAuth.ts";
 import { diditReady, identitySwitches } from "../lib/identitySettings.ts";
 
@@ -38,8 +42,53 @@ async function recoveryState(userId: string) {
   return data;
 }
 
+/**
+ * Must this member pass Didit checks to use their vault: the ID check after
+ * paying, then the monthly face check? Only while Admin → Identity Checks →
+ * "New members must verify their ID" is on, Didit is set up, the member has a
+ * plan and isn't staff, and joined on or after the switch date (none = all).
+ */
+async function memberChecksApply(userId: string): Promise<boolean> {
+  const [sw, { data: u }] = await Promise.all([
+    identitySwitches(),
+    adminClient().from("users").select("plan, created_at, is_admin").eq("id", userId).maybeSingle(),
+  ]);
+  const joined = u?.created_at ? Date.parse(u.created_at) : 0;
+  return sw.membersRequired && diditReady() && !!u && !u.is_admin && (u.plan ?? "none") !== "none"
+    && (!sw.membersSince || joined >= Date.parse(sw.membersSince));
+}
+
+/** The monthly check's state. A verified member with no date yet gets a first
+ *  random one from today, so nobody is asked the moment this ships. */
+async function periodicFor(userId: string, verifiedAt: string) {
+  let sched = await identitySchedule(userId);
+  if (!sched) {
+    const row = { user_id: userId, next_check_at: nextCheckAt(new Date()).toISOString(), last_verified_at: verifiedAt };
+    await adminClient().from("identity_schedule").upsert(row, { onConflict: "user_id", ignoreDuplicates: true });
+    sched = (await identitySchedule(userId)) ?? row;
+  }
+  const s = periodicState(sched.next_check_at);
+  if (!s.due) return { due: false, blocked: false, blockAt: null, inReview: false, latest: null };
+  // A check started since the date came due: in review counts as done for now
+  // (a paying member is never stuck behind our own review queue).
+  const { data: found } = await adminClient().from("identity_verifications").select(STATUS_COLS)
+    .eq("user_id", userId).gte("created_at", sched.next_check_at).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const latest = found ? await reconcile(found as unknown as IdentityRow) : null;
+  const inReview = latest?.status === "in_review";
+  return {
+    due: !inReview, blocked: s.blocked && !inReview, blockAt: s.blockAt, inReview,
+    latest: latest ? { id: latest.id, status: latest.status, reviewReason: latest.review_reason, createdAt: latest.created_at } : null,
+  };
+}
+
 /** Is the purpose already met, so no new check (and no cost) is needed? */
 async function isSatisfied(userId: string, purpose: IdentityPurpose): Promise<boolean> {
+  if (purpose === "periodic") {
+    const verifiedAt = await identityVerifiedAt(userId);
+    // No ID on file: the monthly check is the full ID check.
+    if (!verifiedAt) return false;
+    return !(await periodicFor(userId, verifiedAt)).due;
+  }
   if (purpose !== "emergency_recovery") return !!(await identityVerifiedAt(userId));
   // Emergency Recovery: met once the pending grant has been opened. A new
   // grant always needs a new check, so there's nothing to reuse.
@@ -182,15 +231,21 @@ identity.post("/status", async (c) => {
   const latest = found ? await reconcile(found as unknown as IdentityRow) : null;
   const purpose: IdentityPurpose = isPurpose(latest?.purpose) ? latest!.purpose as IdentityPurpose
     : isPurpose(body.purpose) ? body.purpose : "settings";
-  const [satisfied, verifiedAt, prior, state] = await Promise.all([
+  const [satisfied, verifiedAt, prior, state, lastAt, applies] = await Promise.all([
     isSatisfied(user.id, purpose), identityVerifiedAt(user.id), kycOnFile(user.id), recoveryState(user.id),
+    lastVerifiedAt(user.id), memberChecksApply(user.id),
   ]);
+  // Account & Profile → Security shows only the last date, and "Verify" only
+  // when the next random check is due (client 12-19, item 3).
+  const periodicDue = applies && !!verifiedAt && (await periodicFor(user.id, verifiedAt)).due;
 
   return c.json({
     enforced: identityEnforced(),
     satisfied,
     identityVerifiedAt: verifiedAt,
     idOnFile: !!prior,
+    lastVerifiedAt: lastAt,
+    periodicDue,
     pendingGrant: grantAwaitsIdentity(state),
     latest: latest
       ? { id: latest.id, purpose: latest.purpose, workflow: latest.workflow, status: latest.status, reviewReason: latest.review_reason, decidedAt: latest.decided_at, createdAt: latest.created_at }
@@ -206,22 +261,17 @@ identity.post("/status", async (c) => {
 identity.get("/onboarding", async (c) => {
   const user = c.get("user" as never) as AuthedUser;
   const db = adminClient();
-  const [sw, { data: u }] = await Promise.all([
-    identitySwitches(),
-    db.from("users").select("plan, created_at, is_admin").eq("id", user.id).maybeSingle(),
-  ]);
-  const joined = u?.created_at ? Date.parse(u.created_at) : 0;
-  const required = sw.membersRequired && diditReady() && !!u && !u.is_admin && (u.plan ?? "none") !== "none"
-    && (!sw.membersSince || joined >= Date.parse(sw.membersSince));
-  if (!required) return c.json({ required: false, satisfied: true, latest: null });
+  const required = await memberChecksApply(user.id);
+  if (!required) return c.json({ required: false, satisfied: true, latest: null, periodic: null });
 
-  if (await identityVerifiedAt(user.id)) return c.json({ required: true, satisfied: true, latest: null });
+  const verifiedAt = await identityVerifiedAt(user.id);
+  if (verifiedAt) return c.json({ required: true, satisfied: true, latest: null, periodic: await periodicFor(user.id, verifiedAt) });
   const { data: found } = await db.from("identity_verifications").select(STATUS_COLS)
     .eq("user_id", user.id).order("created_at", { ascending: false }).limit(1).maybeSingle();
   const latest = found ? await reconcile(found as unknown as IdentityRow) : null;
   const satisfied = latest?.status === "approved" || latest?.status === "in_review";
   return c.json({
-    required: true, satisfied,
+    required: true, satisfied, periodic: null,
     latest: latest ? { id: latest.id, status: latest.status, reviewReason: latest.review_reason, createdAt: latest.created_at } : null,
   });
 });

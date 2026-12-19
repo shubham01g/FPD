@@ -10,7 +10,8 @@ import { supabase } from "./supabase";
 import { SERVER_BASE } from "./serverBase";
 import { adminApi } from "./adminApi";
 
-export type IdentityPurpose = "settings" | "emergency_recovery" | "contact_invite" | "onboarding";
+/** "periodic": the monthly face check on a random date (client 12-19, item 2). */
+export type IdentityPurpose = "settings" | "emergency_recovery" | "contact_invite" | "onboarding" | "periodic";
 export type IdentityRowStatus = "pending" | "approved" | "declined" | "in_review" | "abandoned" | "expired" | "cleared";
 
 /** The exact wording a member agrees to. Stored with each check. It names
@@ -37,6 +38,10 @@ export interface IdentityStatus {
   idOnFile: boolean;
   pendingGrant: boolean;
   latest: IdentityLatest | null;
+  /** The newest passed check of any kind (ID or monthly face check). */
+  lastVerifiedAt?: string | null;
+  /** The monthly face check is due now (the date itself is never sent). */
+  periodicDue?: boolean;
 }
 
 export type StartResult =

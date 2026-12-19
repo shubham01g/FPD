@@ -15,7 +15,9 @@
 import { Hono } from "npm:hono";
 import { adminClient } from "../lib/supabaseAdmin.ts";
 import type { AdminUser } from "../middleware/adminAuth.ts";
-import { removeAllConnections } from "../lib/plaidItems.ts";
+import {
+  CLAIM_MAX_FILE_BYTES, claimLinkExpiry, isClaimDocType, markOwnerDeceased, newClaimToken, storeClaimDocument,
+} from "../lib/legacyClaims.ts";
 import { EMAIL_CONFIGURED, MAILBOX, claimLinkEmail, linkOrigin, reviewDecisionEmail, sendEmail } from "../lib/email.ts";
 
 /* Tells the claimant how their claim was decided. Best effort: the decision
@@ -47,23 +49,14 @@ async function emailClaimDecision(db: ReturnType<typeof adminClient>, claimId: s
 
 const legacy = new Hono();
 
-const LINK_VALID_DAYS = 30;
 const CLAIM_SELECT =
   "*, owner:owner_user_id(id, full_name, email, plan, country, created_at, deceased_at), " +
   "contact:contact_id(id, verification_status, id_verified_at, secret:contact_secrets(methods)), " +
   "documents:legacy_claim_documents(id, doc_type, file_name, uploaded_at), " +
   "events:legacy_claim_events(id, event, actor, type, created_at)";
 
-function newToken(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(24));
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-function linkExpiry(): string {
-  const d = new Date();
-  d.setDate(d.getDate() + LINK_VALID_DAYS);
-  return d.toISOString();
-}
+const newToken = newClaimToken;
+const linkExpiry = () => claimLinkExpiry();
 
 type DB = ReturnType<typeof adminClient>;
 
@@ -118,9 +111,11 @@ legacy.get("/claims", async (c) => {
 legacy.get("/contacts/:userId", async (c) => {
   const { data, error } = await adminClient()
     .from("contacts")
-    .select("id, full_name, email, phone, relationship, verification_status")
+    .select("id, full_name, email, phone, relationship, verification_status, priority")
     .eq("owner_user_id", c.req.param("userId"))
     .eq("contact_type", "legacy")
+    // The member's own order: primary first (client 12-19, item 9).
+    .order("priority", { ascending: true, nullsFirst: false })
     .order("created_at", { ascending: true });
 
   if (error) return c.json({ error: error.message }, 500);
@@ -153,16 +148,9 @@ legacy.post("/deceased", async (c) => {
   if (contactsErr) return c.json({ error: contactsErr.message }, 500);
   if (!contacts?.length) return c.json({ error: "None of the chosen contacts are legacy contacts of this account" }, 400);
 
-  const { error: markErr } = await db
-    .from("users")
-    .update({ deceased_at: new Date().toISOString(), date_of_death: dateOfDeath })
-    .eq("id", userId);
-  if (markErr) return c.json({ error: markErr.message }, 500);
-
-  // Bank connections (Plaid) end now; the saved snapshot stays for the
-  // executors (owner decision 2026-12-08). Never blocks this flow: a removal
-  // Plaid didn't accept is retried by the hourly internal job.
-  await removeAllConnections(userId, "deceased");
+  // Freezes the account and ends bank connections (lib/legacyClaims.ts).
+  const markErr = await markOwnerDeceased(db, userId, dateOfDeath);
+  if (markErr) return c.json({ error: markErr }, 500);
 
   const { count } = await db.from("legacy_claims").select("id", { count: "exact", head: true });
   const year = new Date().getFullYear();
@@ -229,10 +217,19 @@ legacy.post("/claims/:id/approve", async (c) => {
     .update({ status: "approved", reviewed_by: admin.id, reviewed_at: new Date().toISOString(), rejection_reason: null })
     .eq("id", id)
     .in("status", ["pending_review", "awaiting_docs"])
-    .select("id, requested_access, contact_id")
+    .select("id, requested_access, contact_id, owner_user_id, date_of_death, owner:owner_user_id(deceased_at)")
     .maybeSingle();
   if (error) return c.json({ error: error.message }, 500);
   if (!updated) return c.json({ error: "Claim not found, or it is not waiting on review" }, 400);
+
+  // A claim a Legacy Contact started from "Shared with me" (client 12-19,
+  // item 15) left the account open until now: approving it confirms the
+  // passing, so the account is frozen here.
+  if (!(updated.owner as { deceased_at?: string | null } | null)?.deceased_at) {
+    const markErr = await markOwnerDeceased(db, updated.owner_user_id as string, (updated.date_of_death as string | null) ?? null);
+    if (markErr) console.error("approve: could not mark the account deceased", markErr);
+    else await addEvent(db, id, "Account holder marked as deceased (claim approved)", admin.email);
+  }
 
   // The claim proved who the claimant is, so the contact counts as verified
   // (the Access Portal opens once the fee is activated too — contactAccess.ts).
@@ -245,6 +242,48 @@ legacy.post("/claims/:id/approve", async (c) => {
   await emailClaimDecision(db, id, true);
   const { data } = await loadClaim(db, id);
   return c.json({ claim: data });
+});
+
+// POST /admin/legacy/claims/:id/documents — multipart: one file field per
+// document type (death_certificate, obituary, …), plus an optional note.
+// For documents the family sent Final Pass Down directly (by email, post or
+// over the phone): the admin attaches them to the claim (client 12-19, item
+// 16). An open claim then moves to review, like a claimant's own submission.
+legacy.post("/claims/:id/documents", async (c) => {
+  const admin = c.get("admin" as never) as AdminUser;
+  const id = c.req.param("id");
+  const db = adminClient();
+  const { data: claim, error } = await db.from("legacy_claims").select("id, status").eq("id", id).maybeSingle();
+  if (error) return c.json({ error: error.message }, 500);
+  if (!claim) return c.json({ error: "Claim not found" }, 404);
+  if (claim.status === "approved" || claim.status === "rejected") {
+    return c.json({ error: "This claim has already been decided." }, 409);
+  }
+
+  const form = await c.req.formData().catch(() => null);
+  if (!form) return c.json({ error: "Expected a multipart form submission" }, 400);
+  const files: { type: string; file: File }[] = [];
+  for (const [key, value] of form.entries()) {
+    if (!(value instanceof File) || value.size === 0) continue;
+    if (!isClaimDocType(key)) return c.json({ error: `Unknown document type: ${key}` }, 400);
+    if (value.size > CLAIM_MAX_FILE_BYTES) return c.json({ error: `${value.name} is larger than 15 MB` }, 400);
+    files.push({ type: key, file: value });
+  }
+  if (!files.length) return c.json({ error: "Choose at least one document to attach." }, 400);
+
+  for (const { type, file } of files) {
+    const err = await storeClaimDocument(db, id, type as Parameters<typeof storeClaimDocument>[2], file);
+    if (err) return c.json({ error: err }, 500);
+  }
+  const note = String(form.get("note") ?? "").trim().slice(0, 500);
+  const names = files.map((f) => f.type.replace(/_/g, " ")).join(", ");
+  await addEvent(db, id, `Admin attached ${files.length} document${files.length === 1 ? "" : "s"} sent by the family (${names})${note ? ` — ${note}` : ""}`, admin.email);
+  if (claim.status === "link_sent" || claim.status === "awaiting_docs") {
+    await db.from("legacy_claims").update({ status: "pending_review", submitted_at: new Date().toISOString() }).eq("id", id);
+    await addEvent(db, id, "Claim assigned to admin review queue", "System", "system");
+  }
+  const { data } = await loadClaim(db, id);
+  return c.json({ claim: data }, 201);
 });
 
 // POST /admin/legacy/claims/:id/reject { reason }
