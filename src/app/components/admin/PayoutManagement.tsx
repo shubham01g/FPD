@@ -6,6 +6,52 @@ import { adminApi } from "../../services/adminApi";
 import { useAdminFetch, ADMIN_LIVE_POLL_MS } from "../../hooks/useAdminFetch";
 import { downloadCSV } from "../../utils/exportCsv";
 
+/* GET /admin/payouts/connect-status (lib/payoutAccounts.ts connectStatus). */
+interface ConnectStatus {
+  state: "on" | "off" | "unknown" | "no_key";
+  mode: "test" | "live" | null;
+  detail: string;
+  lastFailure: { message: string; at: string; notEnabled: boolean } | null;
+  accounts: { total: number; payoutsOn: number };
+}
+
+/* Can affiliates and partners connect a bank? (client 12-19, items 23–24:
+   "Connect bank account for ACH doesn't work"). Stripe's own words when not. */
+function ConnectStatusPanel() {
+  const { data, error, refetch, loading } = useAdminFetch(() => adminApi.get<ConnectStatus>("/payouts/connect-status"), []);
+  const s = data;
+  const tone = !s ? "#8A9AB8" : s.state === "on" ? "#48BB78" : s.state === "off" ? "#FC8181" : "#F6AD55";
+  const title = !s ? (error ? "Couldn't read the Stripe Connect status" : "Checking Stripe Connect…")
+    : s.state === "on" ? "Bank payouts are working"
+    : s.state === "off" ? "Bank payouts are not switched on in Stripe"
+    : s.state === "no_key" ? "Stripe isn't set up"
+    : "Bank payouts not tried yet";
+  return (
+    <div className="p-5 rounded-2xl border" style={{ background: "var(--card)", borderColor: `${tone}55` }}>
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div className="flex items-start gap-3" style={{ minWidth: 0 }}>
+          <Landmark size={18} color={tone} style={{ marginTop: 3, flexShrink: 0 }} />
+          <div style={{ minWidth: 0 }}>
+            <div style={{ color: "var(--foreground)", fontSize: 17.5, fontWeight: 600 }}>{title}{s?.mode ? <span style={{ color: "var(--muted-foreground)", fontWeight: 400, fontSize: 14 }}> · Stripe {s.mode} mode</span> : null}</div>
+            {s && <div style={{ color: "var(--muted-foreground)", fontSize: 15, marginTop: 4, lineHeight: 1.6, wordBreak: "break-word" }}>
+              {s.state === "on" ? `${s.accounts.total} affiliate/partner bank account${s.accounts.total === 1 ? "" : "s"} connected, ${s.accounts.payoutsOn} with payouts on.` : s.detail}
+              {s.lastFailure && <> (last failed {new Date(s.lastFailure.at).toLocaleString()})</>}
+            </div>}
+            {s && s.state === "off" && (
+              <div style={{ color: "var(--muted-foreground)", fontSize: 14.5, marginTop: 8, lineHeight: 1.6 }}>
+                The Stripe account owner switches it on: Stripe dashboard → <strong>Settings → Connect</strong> → Get started → choose <strong>Platform</strong> and <strong>Express</strong> accounts, then finish the platform profile. Until then affiliates and partners see "Bank payouts are being set up".
+              </div>
+            )}
+          </div>
+        </div>
+        <button onClick={() => refetch()} disabled={loading} className="px-3 py-2 rounded-xl" style={{ background: "var(--secondary)", color: "var(--foreground)", fontSize: 14.5 }}>
+          {loading ? <Loader2 size={13} className="animate-spin" /> : "Check again"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 type PayoutType = "all" | "affiliate" | "partnership";
 type PayoutStatus = "all" | "pending" | "processing" | "paid" | "failed" | "cancelled";
 
@@ -199,6 +245,8 @@ export function PayoutManagement() {
         </button>
         </div>
       </div>
+
+      <ConnectStatusPanel/>
 
       {error && (
         <div className="flex items-center gap-3 px-4 py-3 rounded-xl" style={{ background: "rgba(252,129,129,0.1)", border: "1px solid rgba(252,129,129,0.25)" }}>

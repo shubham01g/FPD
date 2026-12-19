@@ -63,6 +63,8 @@ export function PayoutAccountCard({ returnPath, cardStyle, text = "#E8EDF5", mut
     } catch (err) {
       setBusy("");
       toast.error(err instanceof Error ? err.message : "Couldn't open Stripe");
+      // If Stripe said bank payouts aren't switched on, the card now says so instead of keeping the button.
+      if (err instanceof PayoutAccountError && err.status === 503) void load(false);
     }
   };
 

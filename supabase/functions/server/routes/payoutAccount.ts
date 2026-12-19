@@ -15,9 +15,10 @@ import { Hono } from "npm:hono";
 import type { AuthedUser } from "../middleware/userAuth.ts";
 import { returnOrigin } from "../lib/billingConfig.ts";
 import { stripeMode } from "../lib/stripe.ts";
+import { StripeError } from "../lib/stripe.ts";
 import {
-  connectNotEnabled, ensureConnectAccount, expressDashboardLink, getPayoutAccount, onboardingLink, payoutKindFor,
-  publicStatus, refreshPayoutAccount,
+  clearConnectFailure, connectBlocked, connectNotEnabled, ensureConnectAccount, expressDashboardLink, getPayoutAccount,
+  onboardingLink, payoutKindFor, publicStatus, recordConnectFailure, refreshPayoutAccount,
 } from "../lib/payoutAccounts.ts";
 
 const payoutAccount = new Hono();
@@ -28,9 +29,13 @@ const CONNECT_OFF = "Bank payouts aren't switched on yet. Final Pass Down is fin
 // Only these pages may be returned to after Stripe's onboarding.
 const RETURN_PATHS = /^\/(partner|dashboard\?page=affiliate)$/;
 
-function failure(c: { json: (b: unknown, s: number) => Response }, err: unknown) {
-  if (connectNotEnabled(err)) return c.json({ error: CONNECT_OFF, code: "connect_not_enabled" }, 503);
+async function failure(c: { json: (b: unknown, s: number) => Response }, err: unknown, connecting = false) {
+  // Stripe's own words go to the log and, for a connect attempt, to Admin →
+  // Payouts (lib/payoutAccounts.ts), so the team can see why it failed.
   console.error("payout account:", err);
+  const off = connectNotEnabled(err);
+  if (connecting && err instanceof StripeError) await recordConnectFailure(err.message, off);
+  if (off) return c.json({ error: CONNECT_OFF, code: "connect_not_enabled" }, 503);
   return c.json({ error: err instanceof Error ? err.message : "Stripe request failed" }, 502);
 }
 
@@ -39,7 +44,10 @@ payoutAccount.get("/", async (c) => {
   const kind = await payoutKindFor(user.id);
   if (!kind) return c.json({ error: NOT_ELIGIBLE }, 403);
   try {
-    return c.json({ kind, stripeReady: Boolean(stripeMode()), account: publicStatus(await getPayoutAccount(user.id)) });
+    // Not "ready" while Stripe has just said Connect isn't switched on: the
+    // card then says payouts are being set up instead of a failing button.
+    const ready = Boolean(stripeMode()) && !(await connectBlocked());
+    return c.json({ kind, stripeReady: ready, account: publicStatus(await getPayoutAccount(user.id)) });
   } catch (err) {
     return failure(c, err);
   }
@@ -58,9 +66,10 @@ payoutAccount.post("/connect", async (c) => {
   try {
     const row = await ensureConnectAccount(user.id, kind);
     const url = await onboardingLink(row.stripe_account_id, `${origin}${back}${sep}payouts=return`, `${origin}${back}${sep}payouts=retry`);
+    await clearConnectFailure();
     return c.json({ url });
   } catch (err) {
-    return failure(c, err);
+    return failure(c, err, true);
   }
 });
 
