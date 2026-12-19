@@ -5,7 +5,8 @@
      • Didit setup state (which secrets are set)
      • analytics: checks started, approval rate, time to decision, purposes,
        documents, countries, a per-day chart, contact invitations
-     • every check, with approve / decline / delete (IdentityChecks.tsx)
+     • every check, with approve / decline / delete, and Clear all in the
+       page header (IdentityChecks.tsx, client 12-19 item 21)
    Server: routes/adminIdentity.ts /analytics and /settings. */
 import React, { useState } from "react";
 import { BarChart3, CheckCircle, Clock, Loader2, RefreshCw, ScanFace, ShieldCheck, Users, XCircle } from "lucide-react";
@@ -13,7 +14,8 @@ import { toast } from "sonner";
 import { adminIdentity, type IdentityAnalytics, type IdentitySettings } from "../../services/identityApi";
 import { useAdminFetch } from "../../hooks/useAdminFetch";
 import { useAdminMe } from "../../hooks/useAdminMe";
-import { IdentityChecks, IdentityChecksIntro } from "./IdentityChecks";
+import { ClearAllButton, IdentityChecks, IdentityChecksIntro } from "./IdentityChecks";
+import { ClearAllChecksDialog } from "./IdentityDeleteDialogs";
 
 const CARD: React.CSSProperties = { background: "#101728", border: "1px solid rgba(91,110,225,0.16)", borderRadius: 16 };
 const MUTED = "#8A9AB8";
@@ -25,7 +27,7 @@ const ACCENT = "#8FA0F0";
 
 const PURPOSE_LABEL: Record<string, string> = {
   settings: "Voluntary (Settings)", emergency_recovery: "Emergency Recovery",
-  contact_invite: "Contact invitation", onboarding: "New member",
+  contact_invite: "Contact invitation", onboarding: "New member", periodic: "Monthly face check",
 };
 const WORKFLOW_LABEL: Record<string, string> = { kyc: "ID + face", biometric: "Face match", reuse: "ID on file" };
 const DOC_LABEL: Record<string, string> = {
@@ -122,6 +124,9 @@ function PerDay({ data }: { data: IdentityAnalytics["perDay"] }) {
 export function IdentityCenter() {
   const { can } = useAdminMe();
   const canEdit = can("verification", "edit") || can("legacy_management", "edit");
+  const canDelete = can("verification", "delete") || can("legacy_management", "delete");
+  const [clearAllOpen, setClearAllOpen] = useState(false);
+  const [listKey, setListKey] = useState(0);
   const [days, setDays] = useState(30);
   const stats = useAdminFetch(() => adminIdentity.analytics(days), [days]);
   const settings = useAdminFetch(() => adminIdentity.settings(), []);
@@ -164,6 +169,7 @@ export function IdentityCenter() {
               {d === 365 ? "1 year" : `${d} days`}
             </button>
           ))}
+          {canDelete && <ClearAllButton onClick={() => setClearAllOpen(true)}/>}
           <button onClick={() => { stats.refetch(); settings.refetch(); }} title="Refresh"
             style={{ padding: 8, borderRadius: 10, background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", color: MUTED, cursor: "pointer" }}>
             <RefreshCw size={15}/>
@@ -256,8 +262,9 @@ export function IdentityCenter() {
 
       <div>
         <h2 style={{ fontFamily: "var(--font-display)", fontSize: 22, color: "var(--foreground)", marginBottom: 10 }}>All checks</h2>
-        <IdentityChecks/>
+        <IdentityChecks showClearAll={false} refreshKey={listKey}/>
       </div>
+      {clearAllOpen && <ClearAllChecksDialog onClose={() => setClearAllOpen(false)} onDone={() => { setListKey((k) => k + 1); stats.refetch(); }}/>}
     </div>
   );
 }

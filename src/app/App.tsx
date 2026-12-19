@@ -87,7 +87,6 @@ import { AdminLayout, type AdminPageId } from "./components/admin/AdminLayout";
 import { MasterAdmin } from "./components/admin/MasterAdmin";
 import { AdminSettings } from "./components/admin/AdminSettings";
 import { PaymentProcessors } from "./components/admin/PaymentProcessors";
-import { IDVerification } from "./components/admin/IDVerification";
 import { IdentityCenter } from "./components/admin/IdentityCenter";
 import { PayoutManagement } from "./components/admin/PayoutManagement";
 import { SubscriptionConfig } from "./components/admin/SubscriptionConfig";
@@ -222,7 +221,6 @@ const EMAIL_LINK_ERROR = AUTH_LINK_HASH.get("error_code")
 /* ── Landing ─────────────────────────────────────────────────────── */
 function LandingRoute() {
   const navigate = useNavigate();
-  const platform = usePlatform();
   const { session, loading } = useAuth();
   /* Confirmation links sent before they pointed at /dashboard (and any that
      fall back to the Site URL) land here, already signed in: carry on to the
@@ -240,7 +238,8 @@ function LandingRoute() {
         onPartnerPortal={() => navigate("/partner")}
         onApplyWhiteLabel={tier => navigate(`/partner/onboard?tier=${tier}`)}
       />
-      {platform.flags.aiAssistant && <AIAgent/>}
+      {/* No floating Ask Carlos circle on the website: it was large and in the
+          way, and Carlos belongs in the sidebar after login (client 12-19, item 28). */}
       <DemoBar/>
     </div>
   );
@@ -576,8 +575,7 @@ function UserRoute() {
         )}
         {renderUserPage()}
       </Layout>
-      {/* Not over Vital Clone: its own assistant button sits in the same corner of the frame. */}
-      {userPage !== "fpd-ai" && userPage !== "vital-clone" && platform.flags.aiAssistant && <AIAgent/>}
+      {/* Ask Carlos opens from the sidebar ("fpd-ai"), not a floating circle (client 12-19, item 28). */}
       <DemoBar/>
     </div>
   );
@@ -662,7 +660,8 @@ function AdminRoute() {
       case "master-admin":        return <MasterAdmin onNavigate={setAdminPage}/>;
       case "admin-affiliate":     return <AffiliateAdmin/>;
       case "admin-partnership":   return <PartnershipAdmin/>;
-      case "id-verification":     return <IDVerification/>;
+      // The manual ID Verification screen was removed: Didit does ID checks (client 12-19, item 20).
+      case "id-verification":     return <IdentityCenter/>;
       case "identity-checks":     return <IdentityCenter/>;
       case "payout-management":   return <PayoutManagement/>;
       case "subscription-config": return <SubscriptionConfig/>;
