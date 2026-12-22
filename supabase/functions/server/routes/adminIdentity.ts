@@ -4,7 +4,7 @@
 // GET view, POST edit, DELETE delete) and the auditLog middleware, which
 // records every change under the admin's id.
 //
-//   GET    /?status=&userId=         checks, newest first, with name + email
+//   GET    /?status=&userId=&all=1   checks, newest first, with name + email (latest 200; all=1 for the report)
 //   POST   /:id/override { decision, note }   approve / decline, emails the member, mirrors it at Didit
 //   DELETE /all?note=&confirm=DELETE%20ALL    super admins: erase every check at Didit, then delete them all
 //   DELETE /:id?note=&confirm=1               erase at Didit, then delete (409 confirm_required first)
@@ -15,6 +15,7 @@
 //   PUT    /settings { contactsRequired?, membersRequired? }
 import { Hono } from "npm:hono";
 import { adminClient } from "../lib/supabaseAdmin.ts";
+import { fetchAll } from "../lib/fetchAll.ts";
 import { diditReady, identitySwitches } from "../lib/identitySettings.ts";
 import type { AdminUser } from "../middleware/adminAuth.ts";
 import { DELETE_WARNING_TEXT, deleteWarnings } from "../lib/didit.ts";
@@ -59,21 +60,36 @@ adminIdentity.get("/", async (c) => {
   const status = c.req.query("status");
   const userId = c.req.query("userId");
   const db = adminClient();
-  let q = db.from("identity_verifications").select(LIST_COLS).order("created_at", { ascending: false }).limit(200);
-  if (status && STATUSES.has(status)) q = q.eq("status", status);
-  if (userId) q = q.eq("user_id", userId);
-  const { data, error } = await q;
-  if (error) return c.json({ error: error.message }, 500);
-
-  const ids = [...new Set((data ?? []).map((r) => r.user_id))];
-  const { data: people } = ids.length
-    ? await db.from("users").select("id, full_name, email").in("id", ids)
-    : { data: [] as { id: string; full_name: string | null; email: string | null }[] };
-  const byId = new Map((people ?? []).map((p) => [p.id, p]));
+  const query = (from: number, to: number) => {
+    let q = db.from("identity_verifications").select(LIST_COLS)
+      .order("created_at", { ascending: false }).order("id").range(from, to);
+    if (status && STATUSES.has(status)) q = q.eq("status", status);
+    if (userId) q = q.eq("user_id", userId);
+    return q;
+  };
+  const people = new Map<string, { full_name: string | null; email: string | null }>();
+  let data: { user_id: string }[];
+  try {
+    // The screen shows the latest 200; Reports & Downloads asks for every check.
+    if (c.req.query("all") === "1") data = await fetchAll<{ user_id: string }>(query);
+    else {
+      const res = await query(0, 199);
+      if (res.error) throw new Error(res.error.message);
+      data = res.data ?? [];
+    }
+    // 200 ids at a time keeps the request address short enough.
+    const ids = [...new Set(data.map((r) => r.user_id))];
+    for (let i = 0; i < ids.length; i += 200) {
+      const { data: found } = await db.from("users").select("id, full_name, email").in("id", ids.slice(i, i + 200));
+      for (const p of found ?? []) people.set(p.id, p);
+    }
+  } catch (err) {
+    return c.json({ error: (err as Error).message }, 500);
+  }
 
   const { count: inReview } = await db.from("identity_verifications").select("id", { count: "exact", head: true }).eq("status", "in_review");
   return c.json({
-    rows: (data ?? []).map((r) => ({ ...r, user_name: byId.get(r.user_id)?.full_name ?? null, user_email: byId.get(r.user_id)?.email ?? null })),
+    rows: data.map((r) => ({ ...r, user_name: people.get(r.user_id)?.full_name ?? null, user_email: people.get(r.user_id)?.email ?? null })),
     counts: { in_review: inReview ?? 0 },
   });
 });
