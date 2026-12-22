@@ -18,7 +18,7 @@ const REPORT_MODULES: Record<string, string[]> = {
   payout_history: ["payouts"], continuation_fees: ["continuation"],
   user_roster: ["users"], new_signups: ["users"], manually_onboarded: ["users"], storage_usage: ["users"],
   churn_report: ["users", "analytics", "revenue"], storage_alerts: ["users", "analytics", "storage"],
-  id_verification: ["verification"], affiliate_performance: ["affiliates"], partner_activity: ["partners"],
+  id_verification: ["verification", "legacy_management"], affiliate_performance: ["affiliates"], partner_activity: ["partners"],
   wg_client_status: ["white_glove"], audit_log_export: ["audit"], push_notification_stats: ["notifications"],
   consent_onboarding: ["audit"], consent_vital_clone: ["audit"], consent_billing: ["audit"], consent_waivers: ["audit"],
   gdpr_export: ["users"], email_delivery: ["users"],
@@ -139,9 +139,10 @@ const REPORTS: ReportDef[] = [
     fields:[["sent_at","Date"],["member","Name"],["email","Email"],["threshold","Alert"],["month","Month"],["user_id","User ID"]] },
 
   // Operations
-  { id:"id_verification", name:"ID Verification Report", category:"operations", icon:<UserCheck size={16}/>, color:"#ED8936",
-    description:"All ID submissions (pending, approved, rejected) with contact and account owner.",
-    source: listOf("/verification?status=all", "verifications"), dateField:"submitted_at" },
+  { id:"id_verification", name:"Identity Checks Report (Didit)", category:"operations", icon:<UserCheck size={16}/>, color:"#ED8936",
+    description:"Every Didit identity check: who, what it was for, the document, the result and any manual decision.",
+    source: listOf("/identity?all=1", "rows"), dateField:"created_at",
+    fields:[["created_at","Started"],["user_name","Name"],["user_email","Email"],["purpose","Purpose"],["workflow","Check"],["status","Status"],["doc_type","Document"],["doc_country","Country"],["review_reason","Review Reason"],["decided_at","Decided At"],["override_note","Manual Decision Note"],["didit_session_id","Didit Session"],["id","Check ID"]] },
   { id:"affiliate_performance", name:"Affiliate Performance Report", category:"operations", icon:<TrendingUp size={16}/>, color:"#ED8936",
     description:"Affiliates with tier, referral totals, earnings and status.",
     source: listOf("/affiliates", "affiliates"), dateField:"created_at",

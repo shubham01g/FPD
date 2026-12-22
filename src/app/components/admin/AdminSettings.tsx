@@ -168,7 +168,6 @@ export function AdminSettings({ onNavigate }: { onNavigate?: (page: AdminPageId)
     receiptOCR:           true,
     aiAssistant:          true,
     disasterProtection:   true,
-    idVerification:       true,   // same default as services/platform.ts
     vitalClone:           true,
     plaidConnect:         false,  // off until Plaid approves production (routes/plaid.ts)
     betaFeatures:         false,
@@ -176,9 +175,9 @@ export function AdminSettings({ onNavigate }: { onNavigate?: (page: AdminPageId)
     emailReferrals:       true,
   });
   const resetFlags = () => {
-    if (!window.confirm("Reset every feature flag to its default (all on except ID Verification, Crypto Payments, Plaid Bank Connections and Beta Features)?")) return;
+    if (!window.confirm("Reset every feature flag to its default (all on except Crypto Payments, Plaid Bank Connections and Beta Features)?")) return;
     const defaults = { ...flags };
-    const OFF_BY_DEFAULT: (keyof typeof flags)[] = ["idVerification", "cryptoPayments", "plaidConnect", "betaFeatures"];
+    const OFF_BY_DEFAULT: (keyof typeof flags)[] = ["cryptoPayments", "plaidConnect", "betaFeatures"];
     (Object.keys(defaults) as (keyof typeof flags)[]).forEach(k => { defaults[k] = !OFF_BY_DEFAULT.includes(k); });
     const before = flags;
     setFlags(defaults);
@@ -355,7 +354,6 @@ export function AdminSettings({ onNavigate }: { onNavigate?: (page: AdminPageId)
     planDowngrade:      true,
     affiliatePayout:    true,
     whiteGloveRequest:  true,
-    idVerification:     true,
     securityAlert:      true,
     backupComplete:     false,
     systemError:        true,
@@ -647,7 +645,6 @@ export function AdminSettings({ onNavigate }: { onNavigate?: (page: AdminPageId)
               { key:"cryptoPayments",       label:"Crypto Payments",         desc:"Show cryptocurrency payment option at checkout" },
               { key:"receiptOCR",           label:"Receipts & OCR Scanning", desc:"Enable receipt scanning in the user file cabinet" },
               { key:"disasterProtection",   label:"Disaster Protection",     desc:"Show disaster protection plan upsell and features" },
-              { key:"idVerification",       label:"ID Verification",         desc:"Require identity verification for high-value accounts" },
               { key:"vitalClone",           label:"Vital Clone",             desc:"Show the Vital Clone page and its one-click sign-in" },
               { key:"plaidConnect",         label:"Plaid Bank Connections",  desc:"Let members optionally connect their bank through Plaid in Financial Records (needs the Plaid secrets set)" },
               { key:"emailReferrals",       label:"Email Referrals",         desc:"Allow users to invite contacts via email referral" },
@@ -684,7 +681,7 @@ export function AdminSettings({ onNavigate }: { onNavigate?: (page: AdminPageId)
             style={{ background: "rgba(217,165,94,0.07)", border: "1px solid rgba(217,165,94,0.2)" }}>
             <Info size={14} color="#D9A55E"/>
             <p style={{ color: "#D9A55E", fontSize: 13 }}>
-              Turning a flag off hides that feature for everyone (it can take a page reload) and does not delete any data. ID Verification turns the contact ID-upload step on or off. Email Referrals, Beta Features and Crypto Payments are not connected to any feature yet, so switching them changes nothing.
+              Turning a flag off hides that feature for everyone (it can take a page reload) and does not delete any data. ID checks have their own switches in Operations → Identity Checks (Didit). Email Referrals, Beta Features and Crypto Payments are not connected to any feature yet, so switching them changes nothing.
             </p>
           </div>
         </div>
@@ -1035,7 +1032,6 @@ export function AdminSettings({ onNavigate }: { onNavigate?: (page: AdminPageId)
           <Section title="Operations & System">
             {([
               { k:"whiteGloveRequest", label:"White Glove Request",  desc:"Alert when a user submits a concierge request" },
-              { k:"idVerification",    label:"ID Verification",      desc:"Alert when a new ID is submitted for review" },
               { k:"securityAlert",     label:"Security Alert",       desc:"Alert on suspicious logins, IP changes, or 2FA failures" },
               { k:"backupComplete",    label:"Backup Complete",       desc:"Notify when automated backup finishes" },
               { k:"systemError",       label:"System Error",         desc:"Alert on API errors, service outages, or crashes" },
