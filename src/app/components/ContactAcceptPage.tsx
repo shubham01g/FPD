@@ -50,7 +50,7 @@ const CSS = `
 
 const PROBLEM_TEXT: Record<InviteProblem, { title: string; body: string }> = {
   invalid:      { title: "This invite link isn't valid", body: "It may have been copied incompletely, or a newer invite replaced it. Open the most recent email, or ask the person who named you to send the invite again." },
-  expired:      { title: "This invite has expired", body: "Invite links work for 30 days. Ask the person who named you to send the invite again from their Contacts page." },
+  expired:      { title: "This invite has expired", body: "This link is too old to use. Ask the person who named you to send the invite again from their Contacts page." },
   own_account:  { title: "This is your own account", body: "You're signed in to the account that sent this invite. Sign out, then sign in as the person who was invited (or create their sign-in)." },
   linked_other: { title: "Already accepted on another sign-in", body: "This invitation was accepted by a different Final Pass Down sign-in. If that wasn't you, contact Final Pass Down support." },
   declined:     { title: "You declined this invitation", body: "Your answer was saved and the person who named you was told. If you change your mind, ask them to send the invitation again." },
@@ -92,7 +92,9 @@ export function ContactAcceptPage({ token }: { token: string }) {
     if (!authUser || answer === "no") return;
     void reloadCheck();
   }, [authUser, token, answer]);
-  const mustVerify = !!check && "ok" in check && check.ok && !!check.idRequired && !check.idOnFile && !check.alreadyAccepted;
+  // Someone who accepted before contacts had to verify, and opens a re-sent
+  // invitation, still gets the ID step: only a verified contact is finished.
+  const mustVerify = !!check && "ok" in check && check.ok && !!check.idRequired && !check.idOnFile && !check.verified;
   // Reloaded with every check of the invite, so "in progress" never goes stale.
   useEffect(() => {
     if (!mustVerify) { setIdStatus(null); return; }
@@ -214,7 +216,7 @@ export function ContactAcceptPage({ token }: { token: string }) {
           : <button className="go" onClick={() => navigate("/access")}>Go to Shared with me</button>}
       </>
     );
-  } else if (done || check.alreadyAccepted) {
+  } else if (done || (check.alreadyAccepted && (check.verified || !check.idRequired))) {
     body = (
       <>
         {icon(POS, <CheckCircle size={22} />)}
@@ -244,13 +246,13 @@ export function ContactAcceptPage({ token }: { token: string }) {
         {err && <div className="err">{err}</div>}
         {mustVerify ? (() => {
           const latest = idStatus?.latest;
-          const due = check.identityDueAt ? ` by ${fmtDay(check.identityDueAt)}` : ` within ${check.idDays ?? 7} days of the invitation`;
+          const due = check.identityDueAt ? ` by ${fmtDay(check.identityDueAt)}` : check.alreadyAccepted ? "" : ` within ${check.idDays ?? 7} days of the invitation`;
           return (
             <>
               <div style={{ fontWeight: 700, color: TEXT, margin: "0 0 6px" }}>Step 1 of 2: verify your identity</div>
               <p style={{ margin: "0 0 14px" }}>
                 We put security first. Verify with a photo ID (passport, driving licence or national ID card) and a selfie, then accept.
-                Please do it now: it must be done{due}, or the invitation is cancelled.
+                {due ? `Please do it now: it must be done${due}, or the invitation is cancelled.` : "Please do it now to finish accepting."}
               </p>
               {latest?.status === "in_review" ? (
                 <p style={{ color: "#E6C07B" }}><Clock size={14} style={{ verticalAlign: -2, marginRight: 6 }} />Your identity check is being reviewed by our team. We'll email you when it's decided; then open this invitation again to accept.</p>
