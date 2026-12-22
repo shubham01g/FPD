@@ -1,8 +1,10 @@
 // deno test --no-config supabase/functions/server/lib/plaid.test.ts
 import { exportJWK, generateKeyPair, SignJWT } from "npm:jose@5.9.6";
 import {
+  balanceOptions,
   balanceUpdate,
   formatMoney,
+  isPlaidTester,
   mapAccountToSection,
   maskLabel,
   type PlaidAccount,
@@ -171,4 +173,28 @@ Deno.test("webhook verification accepts Plaid-signed bodies and refuses everythi
   const hs = await new SignJWT({ request_body_sha256: await sha256Hex(body) })
     .setProtectedHeader({ alg: "HS256", kid: "k1" }).setIssuedAt().sign(new TextEncoder().encode("x".repeat(32)));
   ok(!(await verifyPlaidWebhook(body, hs, fetcher)), "wrong alg fails");
+});
+
+Deno.test("only listed accounts are testers", () => {
+  ok(isPlaidTester("Owner@Example.com", "a@example.com, owner@example.com"), "case and spaces ignored");
+  ok(!isPlaidTester("other@example.com", "owner@example.com"), "not listed");
+  ok(!isPlaidTester("owner@example.co", "owner@example.com"), "no partial match");
+  ok(!isPlaidTester("", ""), "an empty email never matches an empty list");
+  ok(!isPlaidTester(null, "a@example.com,"), "no email");
+  ok(!isPlaidTester("a@example.com", undefined), "no list");
+});
+
+Deno.test("stored-balance banks get the oldest acceptable date", () => {
+  const now = new Date("2026-12-22T10:00:00.123Z");
+  eq(balanceOptions("ins_136439", now), { min_last_updated_datetime: "2026-11-22T10:00:00Z" }, "Apple Card");
+  eq(balanceOptions("ins_128026", now), { min_last_updated_datetime: "2026-11-22T10:00:00Z" }, "Capital One");
+  eq(balanceOptions("ins_3", now), undefined, "other banks");
+  eq(balanceOptions(null, now), undefined, "unknown bank");
+});
+
+Deno.test("a stored balance keeps the bank's own date", () => {
+  const now = new Date("2026-12-22T10:00:00Z");
+  const stored = acct({ balances: { current: 5, iso_currency_code: "USD", last_updated_datetime: "2026-12-20T00:00:00Z" } });
+  eq(balanceUpdate(stored, "debts", {}, now).balance_as_of, "2026-12-20T00:00:00Z", "stored");
+  eq(balanceUpdate(acct(), "personal", {}, now).balance_as_of, now.toISOString(), "live");
 });

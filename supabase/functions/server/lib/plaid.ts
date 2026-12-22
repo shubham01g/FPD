@@ -10,6 +10,8 @@
 //   PLAID_REDIRECT_URI             optional, e.g. https://finalpassdown.com/plaid-oauth
 //                                  (must be on the dashboard's allowed list)
 //   PLAID_WEBHOOK_URL              optional override of the derived webhook URL
+//   PLAID_TEST_EMAILS              optional, comma-separated: accounts that see the
+//                                  feature while the plaidConnect flag is still off
 //
 // Owner decision 2026-12-08: snapshot model. Link uses Identity only (a
 // one-time fee per bank); balances are re-read only when the member presses
@@ -38,6 +40,14 @@ export function isPlaidConfigured(): boolean {
 
 export function plaidRedirectUri(): string | null {
   return Deno.env.get("PLAID_REDIRECT_URI")?.trim() || null;
+}
+
+/** True for an account on PLAID_TEST_EMAILS, so a real bank can be tried on
+ *  production before the flag opens the feature to every member. */
+export function isPlaidTester(email: string | null | undefined, list = Deno.env.get("PLAID_TEST_EMAILS")): boolean {
+  const wanted = email?.trim().toLowerCase();
+  if (!wanted) return false;
+  return (list ?? "").split(",").some((e) => e.trim().toLowerCase() === wanted);
 }
 
 /** The webhook URL for the function this request came in on (server or
@@ -115,6 +125,8 @@ export interface PlaidAccount {
     limit?: number | null;
     iso_currency_code?: string | null;
     unofficial_currency_code?: string | null;
+    /** Only sent by institutions that return stored balances (e.g. Apple Card). */
+    last_updated_datetime?: string | null;
   };
   owners?: { names?: string[] }[];
 }
@@ -164,9 +176,23 @@ export async function getAccounts(accessToken: string): Promise<{ accounts: Plai
   return await plaid("/accounts/get", { access_token: accessToken });
 }
 
+// Capital One (credit cards on older connections) and Apple Card return stored
+// balances, and Plaid rejects the call (INVALID_FIELD) unless it is told the
+// oldest balance to accept.
+const STORED_BALANCE_INSTITUTIONS = new Set(["ins_128026", "ins_136439"]);
+const OLDEST_BALANCE_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** The /accounts/balance/get options an institution needs, if any. */
+export function balanceOptions(institutionId: string | null | undefined, now = new Date()): { min_last_updated_datetime: string } | undefined {
+  if (!institutionId || !STORED_BALANCE_INSTITUTIONS.has(institutionId)) return undefined;
+  // Plaid documents YYYY-MM-DDTHH:mm:ssZ, without milliseconds.
+  return { min_last_updated_datetime: new Date(now.getTime() - OLDEST_BALANCE_MS).toISOString().replace(/\.\d{3}Z$/, "Z") };
+}
+
 /** Live balances. Billed per successful call, so only on the member's Refresh. */
-export async function getBalance(accessToken: string): Promise<{ accounts: PlaidAccount[]; item: PlaidItemInfo }> {
-  return await plaid("/accounts/balance/get", { access_token: accessToken });
+export async function getBalance(accessToken: string, institutionId?: string | null): Promise<{ accounts: PlaidAccount[]; item: PlaidItemInfo }> {
+  const options = balanceOptions(institutionId);
+  return await plaid("/accounts/balance/get", { access_token: accessToken, ...(options ? { options } : {}) });
 }
 
 export async function getInstitutionName(institutionId: string): Promise<string | null> {
@@ -329,7 +355,8 @@ export function balanceUpdate(account: PlaidAccount, section: RecordSection, exi
   const prevPlaid = (existingDetails.plaid ?? {}) as Record<string, unknown>;
   return {
     amount: balance || null,
-    balance_as_of: asOf.toISOString(),
+    // A stored balance carries its own date; a live one is as of now.
+    balance_as_of: account.balances.last_updated_datetime ?? asOf.toISOString(),
     details: {
       ...existingDetails,
       [key]: balance,
