@@ -28,9 +28,9 @@ const GLASS: React.CSSProperties = { background:"#101728", border:"1px solid rgb
 
 /* ── Volume-based commission tiers ──────────────────────────────── */
 const VOLUME_TIERS = [
-  { tier:1, label:"Tier 1", range:"1 – 50 active accounts",  rate:20, color:"#6FAE8B", glow:"rgba(91,167,214,0.2)" },
-  { tier:2, label:"Tier 2", range:"51 – 100 active accounts", rate:25, color:"#6E90C9", glow:"rgba(91,110,225,0.2)" },
-  { tier:3, label:"Tier 3", range:"101+ active accounts",     rate:30, color:"#D99A6B", glow:"rgba(72,187,120,0.2)" },
+  { tier:1, label:"Tier 1", range:"1 – 50 active accounts",  rate:10, color:"#6FAE8B", glow:"rgba(91,167,214,0.2)" },
+  { tier:2, label:"Tier 2", range:"51 – 100 active accounts", rate:15, color:"#6E90C9", glow:"rgba(91,110,225,0.2)" },
+  { tier:3, label:"Tier 3", range:"101+ active accounts",     rate:20, color:"#D99A6B", glow:"rgba(72,187,120,0.2)" },
 ];
 
 /* ── Onboarding wizard ──────────────────────────────────────────── */

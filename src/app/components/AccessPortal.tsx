@@ -83,7 +83,7 @@ function statusLine(o: SharedOwner): { text: string; color: string } {
       : { text: "View-only access is open", color: GUARDIAN },
     awaiting_verification: o.identityDueAt
       ? { text: `Verify your identity by ${fmtDate(o.identityDueAt)} to finish accepting`, color: WARN }
-      : { text: "Waiting for Final Pass Down to verify you", color: WARN },
+      : { text: o.identityNeeded ? "Verify your identity to open what they shared" : "Waiting for Final Pass Down to verify you", color: WARN },
     awaiting_claim: { text: "Nothing is shared yet. Opens only after a claim on their passing is approved.", color: MUTED },
     awaiting_activation: o.feePaid
       ? { text: "Claim approved and the Legacy Continuation Fee is paid. Final Pass Down is opening access.", color: WARN }
@@ -110,11 +110,15 @@ export function AccessPortal() {
 
   const loadOwners = () => listSharedOwners().then(setOwners).catch(e => setErr((e as Error).message));
   useEffect(() => { void loadOwners(); }, []);
-  const idDue = (owners ?? []).filter(o => o.identityDueAt).sort((a, b) => a.identityDueAt!.localeCompare(b.identityDueAt!))[0];
+  // The nearest deadline first; someone who accepted before the ID check was
+  // switched on has none, and still gets the button.
+  const idDue = (owners ?? []).filter(o => o.identityDueAt || o.identityNeeded)
+    .sort((a, b) => (a.identityDueAt ?? "9999").localeCompare(b.identityDueAt ?? "9999"))[0];
+  const idDueBy = idDue?.identityDueAt ? fmtDate(idDue.identityDueAt) : "";
   // From the reminder email (?verify=1): open the check straight away.
   useEffect(() => {
     if (idDue && new URLSearchParams(window.location.search).get("verify") === "1") setVerifyOpen(true);
-  }, [idDue?.identityDueAt]);
+  }, [!!idDue, idDue?.identityDueAt]);
 
   // Back from Stripe: the webhook records the fee within seconds.
   const payment = new URLSearchParams(window.location.search).get("payment");
@@ -307,10 +311,10 @@ export function AccessPortal() {
             <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
               <Shield size={20} color={WARN} style={{ flexShrink: 0, marginTop: 2 }} />
               <div style={{ flex: 1 }}>
-                <div style={{ fontSize: 16.5, fontWeight: 650, marginBottom: 4 }}>Verify your identity by {fmtDate(idDue.identityDueAt ?? null)}</div>
+                <div style={{ fontSize: 16.5, fontWeight: 650, marginBottom: 4 }}>Verify your identity{idDueBy ? ` by ${idDueBy}` : ""}</div>
                 <p style={{ margin: "0 0 12px" }}>
                   We put security first. To finish accepting {idDue.ownerName}'s invitation, verify your identity with a photo ID and a selfie.
-                  If it isn't done by {fmtDate(idDue.identityDueAt ?? null)}, the invitation is cancelled.
+                  {idDueBy ? ` If it isn't done by ${idDueBy}, the invitation is cancelled.` : ""}
                 </p>
                 <button className="btn" onClick={() => setVerifyOpen(true)}>Verify my identity</button>
               </div>

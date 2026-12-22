@@ -64,6 +64,10 @@ interface Grant {
   feePaid?: boolean;
   /** Accepted, but the ID check is still to do: the invitation is cancelled after this. */
   identityDueAt: string | null;
+  /** Accepted, but no approved ID check yet, and contacts must have one. Also
+   *  true for someone who accepted before the ID check was switched on: they
+   *  have no deadline, and can verify from "Shared with me". */
+  identityNeeded: boolean;
   /** Legacy only (client 12-19, item 15): this verified contact may start a
    *  claim on the owner's passing — no claim is open or approved yet. */
   canStartClaim?: boolean;
@@ -91,7 +95,7 @@ async function grantsFor(db: DB, userId: string): Promise<Grant[]> {
 
   const legacyIds = contacts.filter((r) => r.contact_type === "legacy").map((r) => r.id);
   const legacyOwners = [...new Set(contacts.filter((r) => r.contact_type === "legacy").map((r) => r.owner_user_id))];
-  const [claims, fees, paidFees] = await Promise.all([
+  const [claims, fees, paidFees, idRequired] = await Promise.all([
     // Every claim on these owners (any contact), to know whether one is open.
     legacyOwners.length
       ? db.from("legacy_claims").select("contact_id, owner_user_id, status, token").in("owner_user_id", legacyOwners)
@@ -106,6 +110,7 @@ async function grantsFor(db: DB, userId: string): Promise<Grant[]> {
     legacyOwners.length
       ? db.from("legacy_continuation_fees").select("user_id").in("user_id", legacyOwners).eq("status", "paid")
       : Promise.resolve({ data: [] as { user_id: string }[] }),
+    contactIdRequired(db),
   ]);
   const ownersWithPaidFee = new Set((paidFees.data ?? []).map((f) => f.user_id));
 
@@ -116,6 +121,7 @@ async function grantsFor(db: DB, userId: string): Promise<Grant[]> {
       ownerName: r.owner?.full_name || r.owner?.email || "A Final Pass Down member",
       folders: r.allowed_folder_ids ?? [], expiresAt: null as string | null,
       identityDueAt: r.verification_status === "pending" ? r.identity_due_at : null,
+      identityNeeded: r.verification_status === "pending" && idRequired && diditReady(),
     };
     if (r.contact_type === "guardian") {
       const status: Status = r.verification_status === "verified" ? "active"
