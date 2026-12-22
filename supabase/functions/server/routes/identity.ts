@@ -19,6 +19,7 @@ import {
 } from "../lib/identity.ts";
 import type { AuthedUser } from "../middleware/userAuth.ts";
 import { diditReady, identitySwitches } from "../lib/identitySettings.ts";
+import { markContactsVerified } from "../lib/contactInvites.ts";
 
 const identity = new Hono();
 
@@ -117,6 +118,9 @@ identity.post("/session", async (c) => {
       return c.json({ error: "There is no Emergency Recovery request waiting for an identity check.", code: "no_pending_grant" }, 409);
     }
   } else if (await isSatisfied(user.id, purpose)) {
+    // Their ID was already on file when they accepted (before contacts had to
+    // verify): no new check would run, so the accepted invitations are marked here.
+    if (purpose === "contact_invite") await markContactsVerified(user.id);
     return c.json({ satisfied: true });
   }
 

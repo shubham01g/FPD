@@ -34,6 +34,8 @@ export interface SharedOwner {
   feePaid?: boolean;
   /** Accepted, ID check still to do: the invitation is cancelled after this date. */
   identityDueAt?: string | null;
+  /** Accepted, but still without an approved ID check (there may be no deadline). */
+  identityNeeded?: boolean;
   /** Legacy only: may start a claim on the owner's passing (client 12-19, item 15). */
   canStartClaim?: boolean;
   /** Legacy only: their own claim waiting for documents (/legacy-claim/:token). */
