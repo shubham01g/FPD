@@ -11,7 +11,7 @@
 // member saw is always what was recorded. Any change to the wording needs a
 // new LEGAL_CONSENT_VERSION, which asks every member to accept again.
 
-export const LEGAL_CONSENT_VERSION = "2026-11-26";
+export const LEGAL_CONSENT_VERSION = "2026-12-23";
 
 export interface LegalPillar {
   n: number;
@@ -42,7 +42,7 @@ const PILLARS: LegalPillar[] = [
     title: "Terms of Service, Privacy & Binding Dispute Resolution",
     text:
       'By initializing an account with Final Pass Down, LLC ("Final Pass Down"), you enter into a legally binding ' +
-      "contract governed by the laws of the State of Delaware, without regard to conflict of law principles. You " +
+      "contract governed by the laws of the State of Virginia, without regard to conflict of law principles. You " +
       "expressly agree that any dispute, claim, or controversy arising out of or relating to this platform, your " +
       "digital vault, or posthumous delivery protocols shall be settled exclusively through confidential, binding " +
       "arbitration administered by the American Arbitration Association (AAA) under its Commercial Arbitration " +
@@ -119,7 +119,7 @@ const CHECKBOXES: LegalCheckbox[] = [
     title: "Master Terms of Service, Privacy Policy & Binding Arbitration Acceptance",
     text:
       "I accept the Master Terms of Service, Privacy Policy, and Binding Arbitration Agreement. I acknowledge and " +
-      "agree to Delaware governing law, class-action waiver, and mandatory binding AAA commercial arbitration. I " +
+      "agree to Virginia governing law, class-action waiver, and mandatory binding AAA commercial arbitration. I " +
       "understand Final Pass Down does not sell user data.",
   },
   {
