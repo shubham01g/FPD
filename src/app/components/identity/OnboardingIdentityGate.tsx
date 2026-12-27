@@ -94,7 +94,7 @@ const CSS = `
 function LatestNote({ latest }: { latest: Latest }) {
   const status = latest?.status;
   const reason = reviewReasonText(latest?.reviewReason);
-  if (status === "declined") return <div className="note">{reason ?? "Your last check didn’t pass."} You can try again.</div>;
+  if (status === "declined") return <div className="note">{reason ?? "Your last check didn’t pass."}{latest?.reviewReason === "under_18" ? "" : " You can try again."}</div>;
   if (status === "abandoned" || status === "expired") return <div className="note">Your last check wasn’t finished. You can start again.</div>;
   if (status === "pending") {
     return <div className="note"><Clock size={14} style={{ verticalAlign: -2, marginRight: 6 }}/>A check is in progress. If you finished it, it updates in a few seconds.</div>;
@@ -108,6 +108,9 @@ export function OnboardingIdentityGate({ state, onDone, onSignOut }: { state: On
   const [open, setOpen] = useState(false);
   // The first ID check comes first; the monthly check only once an ID is on file.
   const monthly = state.satisfied && !!state.periodic?.blocked;
+  const latest = monthly ? state.periodic?.latest : state.latest;
+  // Finished checks update on their own, so "start again" is only a fallback.
+  const pending = latest?.status === "pending";
   return (
     <div className="fpd-onbid">
       <style>{CSS}</style>
@@ -144,9 +147,13 @@ export function OnboardingIdentityGate({ state, onDone, onSignOut }: { state: On
             <LatestNote latest={state.latest}/>
           </>
         )}
-        <button className="go" onClick={() => setOpen(true)}>
-          {monthly ? <><ScanFace size={17}/> Take the selfie</> : <><ShieldCheck size={17}/> Verify my identity</>}
-        </button>
+        {pending ? (
+          <button className="link" onClick={() => setOpen(true)}>I didn’t finish it, start again</button>
+        ) : (monthly || latest?.reviewReason !== "under_18") && (
+          <button className="go" onClick={() => setOpen(true)}>
+            {monthly ? <><ScanFace size={17}/> Take the selfie</> : <><ShieldCheck size={17}/> Verify my identity</>}
+          </button>
+        )}
         <button className="link" onClick={onSignOut}><LogOut size={14}/> Sign out and do it later</button>
       </div>
       <IdentityVerifyDialog open={open} onClose={() => { setOpen(false); onDone(); }} purpose={monthly ? "periodic" : "onboarding"}
@@ -175,7 +182,7 @@ export function PeriodicCheckBanner({ state, onDone }: { state: OnboardingIdenti
         </span>
       </div>
       <div className="a">
-        <button className="v" onClick={() => setOpen(true)}><ScanFace size={14}/> Verify now</button>
+        <button className="v" onClick={() => setOpen(true)}><ScanFace size={14}/> {pending ? "I didn’t finish it" : "Verify now"}</button>
         <button className="x" aria-label="Hide until next time" onClick={() => setHidden(true)}><X size={16}/></button>
       </div>
       <IdentityVerifyDialog open={open} onClose={() => { setOpen(false); onDone(); }} purpose="periodic" returnPath="/dashboard"

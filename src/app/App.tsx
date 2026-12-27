@@ -41,7 +41,7 @@ import { OnboardingConsent, useLegalConsent } from "./components/OnboardingConse
 import { LEGAL_DOCS } from "./legal";
 
 /* User portal */
-import { Layout, type PageId } from "./components/Layout";
+import { Layout, OPEN_WITHOUT_PLAN, type PageId } from "./components/Layout";
 import { LandingPage } from "./components/LandingPage";
 import { UserDashboard } from "./components/UserDashboard";
 import { StorageUsage } from "./components/StorageUsage";
@@ -476,14 +476,15 @@ function UserRoute() {
       });
     };
     // A link straight to a feature (?page=file-cabinet) lands on the dashboard.
-    if (userPage !== "dashboard") return <Navigate to="/dashboard" replace/>;
+    // Account & Profile stays open, so a password can always be changed (client 12-27).
+    if (!OPEN_WITHOUT_PLAN.has(userPage)) return <Navigate to="/dashboard" replace/>;
     // Capture phase, so no button, link, field or drop zone in the page acts.
     const block = (e: React.SyntheticEvent) => { e.preventDefault(); e.stopPropagation(); needPlan(); };
     return (
       <div className="size-full" style={{ fontFamily:"var(--font-body)" }}>
         <Layout
-          currentPage="dashboard"
-          onNavigate={p => { if (p !== "dashboard") needPlan(); }}
+          currentPage={userPage}
+          onNavigate={p => { if (OPEN_WITHOUT_PLAN.has(p)) setUserPage(p); else needPlan(); }}
           onBack={goBack}
           onGoAdmin={isAdmin ? () => navigate("/admin/login") : undefined}
           onSignOut={leave}
@@ -491,12 +492,16 @@ function UserRoute() {
           onLocked={needPlan}
         >
           <LockedPortalBanner reason={reason} onChoose={openPicker}/>
+          {userPage === "account-settings" ? (
+            <ErrorBoundary key={userPage} label={userPage}><AccountSettings/></ErrorBoundary>
+          ) : (
           <div aria-disabled="true"
             onClickCapture={block} onSubmitCapture={block} onDropCapture={block}
             onMouseDownCapture={e => e.preventDefault()} onDragOverCapture={e => e.preventDefault()}
             onKeyDownCapture={e => { if (e.key === "Enter" || e.key === " ") block(e); }}>
             <UserDashboard onNavigate={needPlan}/>
           </div>
+          )}
         </Layout>
         {pickerOpen && (
           <PlanWall reason={reason} starterUsed={Boolean(starter.pass)} onSignOut={leave}

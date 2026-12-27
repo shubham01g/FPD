@@ -131,6 +131,7 @@ export function reviewReasonText(reason: string | null | undefined): string | nu
     case "document_not_accepted": return `This type of document isn't accepted. Please use ${ACCEPTED_DOCUMENTS}.`;
     case "differs_from_id_on_file": return "The details didn't match the ID already on your account, so a member of our team will look at it.";
     case "document_used_by_another": return "This document is already linked to another account, so a member of our team will look at it.";
+    case "under_18": return "Final Pass Down is only for people aged 18 or older.";
     case "face_results_incomplete": return "The face check didn't fully pass, so a member of our team will look at it.";
     default: return null;
   }

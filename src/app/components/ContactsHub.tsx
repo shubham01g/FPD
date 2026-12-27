@@ -203,11 +203,13 @@ function FolderSelector({ selected, onChange }: { selected:string[]; onChange:(i
 }
 
 /* ── Add / Edit Contact Modal ────────────────────────────────────── */
-function AddContactModal({ defaultType, editing, onClose, onAdd, onSave, onSaveFolders, onSaveVerification }: {
+function AddContactModal({ defaultType, editing, onClose, onAdd, onSave, onSaveFolders, onSaveVerification, onInvite }: {
   defaultType: ContactType; editing?: Contact | null; onClose:()=>void;
   onAdd:(c:Omit<Contact,"id">, verification?:ContactVerificationInput)=>Promise<boolean>; onSave?:(id:string, updates:Partial<Contact>)=>Promise<boolean>;
   onSaveFolders?:(id:string, folderIds:string[])=>Promise<void>;
   onSaveVerification?:(id:string, v:ContactVerificationInput)=>Promise<boolean>;
+  /** After the email changed: invites the new address. */
+  onInvite?:(id:string)=>Promise<void>;
 }) {
   const [form, setForm] = useState(() => editing
     ? { name: editing.name, email: editing.email, phone: editing.phone, relationship: editing.relationship, type: editing.type, accessLevel: editing.accessLevel ?? "", notes: editing.notes ?? "", photo: editing.photo ?? "" }
@@ -228,6 +230,10 @@ function AddContactModal({ defaultType, editing, onClose, onAdd, onSave, onSaveF
   const isGuardian = form.type === "guardian";
   const isLegacy   = form.type === "legacy";
   const showVerifications = (isLegacy || isGuardian) && (!editing || stored !== null);
+  // Another address is another person: the database removes the first one's
+  // access, and the new address is invited (client 12-27).
+  const invitedElsewhere = !!editing && (isLegacy || isGuardian) && editing.verificationStatus !== "not_sent"
+    && form.email.trim().toLowerCase() !== editing.email.trim().toLowerCase();
 
   useEffect(() => {
     if (!editing || !(editing.type === "legacy" || editing.type === "guardian")) return;
@@ -271,6 +277,7 @@ function AddContactModal({ defaultType, editing, onClose, onAdd, onSave, onSaveF
     if (needsWord && !keepWord && !securityWord.trim()) { toast.error("Enter your shared secret word"); return; }
     if (needsWord && !keepWord && !wordsMatch) { toast.error("Secret words do not match — please re-enter"); return; }
     if (needsQA && (!securityQ.trim() || (!keepAnswer && !securityA.trim()))) { toast.error("Enter both a security question and its answer"); return; }
+    if (invitedElsewhere && !window.confirm(`Change the email to ${form.email.trim()}?\n\n${editing!.email} loses any access you gave them, and a new invitation is sent to ${form.email.trim()}.`)) return;
     setLoading(true);
     if (editing) {
       if (showVerifications && onSaveVerification && !(await onSaveVerification(editing.id, verification))) {
@@ -288,6 +295,7 @@ function AddContactModal({ defaultType, editing, onClose, onAdd, onSave, onSaveF
       });
       if (saved === false) { setLoading(false); return; }
       if (isGuardian) await onSaveFolders?.(editing.id, guardianFolders);
+      if (invitedElsewhere) await onInvite?.(editing.id);
       onClose();
       return;
     }
@@ -329,6 +337,9 @@ function AddContactModal({ defaultType, editing, onClose, onAdd, onSave, onSaveF
             <div className="field" key={f.key}>
               <label>{f.label}</label>
               <input value={(form as any)[f.key]} onChange={e=>setForm(p=>({...p,[f.key]:e.target.value}))} placeholder={f.ph}/>
+              {f.key === "email" && invitedElsewhere && (
+                <p style={{ color: WARN, fontSize: 14, margin: "6px 0 0" }}>The person at {editing!.email} loses access, and this address gets a new invitation.</p>
+              )}
             </div>
           ))}
 
@@ -1107,6 +1118,7 @@ export function ContactsHub({ initialSection = "legacy" }: { initialSection?: Co
             }}
             onSaveFolders={updateGuardianFolders}
             onSaveVerification={saveContactVerification}
+            onInvite={sendVerificationInvite}
           />
         )}
 

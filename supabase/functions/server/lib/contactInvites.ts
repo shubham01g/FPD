@@ -74,10 +74,10 @@ async function mail(to: string | null | undefined, msg: ReturnType<typeof contac
 
 /** Tells the member their contact answered. `verified`: they passed the Didit
  *  check before accepting (the order since 12-19), so this one message says both. */
-export async function notifyOwnerAnswer(db: DB, contact: InviteContact, accepted: boolean, idRequired: boolean, verified = false) {
+export async function notifyOwnerAnswer(db: DB, contact: InviteContact, accepted: boolean, idRequired: boolean, verified = false, withdrew = false) {
   const o = await owner(db, contact.owner_user_id);
   const link = contactsLink(contact.contact_type);
-  const verb = accepted ? "accepted" : "declined";
+  const verb = accepted ? "accepted" : withdrew ? "withdrew from" : "declined";
   const tail = accepted
     ? (verified ? " They verified their identity with Didit first, so they are now verified."
       : idRequired ? ` They have ${IDENTITY_DAYS} days to verify their identity.` : "")
@@ -87,7 +87,7 @@ export async function notifyOwnerAnswer(db: DB, contact: InviteContact, accepted
     accepted ? "success" : "warning", `/dashboard?page=${contact.contact_type === "legacy" ? "contacts-legacy" : "contacts-guardian"}`);
   const msg = contactResponseEmail({
     ownerName: o?.full_name ?? "", contactName: contact.full_name, contactEmail: contact.email ?? "",
-    type: contact.contact_type, accepted, when: fmtDate(new Date()), idDays: IDENTITY_DAYS, link, idRequired, verified,
+    type: contact.contact_type, accepted, when: fmtDate(new Date()), idDays: IDENTITY_DAYS, link, idRequired, verified, withdrew,
   });
   await mail(o?.email, msg);
 }
@@ -130,7 +130,8 @@ async function reviewExtension(db: DB, c: InviteContact & { contact_user_id?: st
   }
   if (!userId) return null;
   const { data: check } = await db.from("identity_verifications").select("status, decided_at")
-    .eq("user_id", userId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+    .eq("user_id", userId).in("status", ["in_review", "approved"])
+    .order("created_at", { ascending: false }).limit(1).maybeSingle();
   if (check?.status === "in_review") return new Date(now + 86_400_000).toISOString();
   const until = Date.parse(check?.decided_at ?? "") + AFTER_REVIEW_DAYS * 86_400_000;
   return check?.status === "approved" && until > now ? new Date(until).toISOString() : null;

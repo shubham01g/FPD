@@ -15,7 +15,8 @@ import { adminClient } from "../lib/supabaseAdmin.ts";
 import { isTrustedLinkOrigin, defaultOrigin, originOf } from "../lib/origins.ts";
 import { chooseWorkflow, grantAwaitsIdentity, isPurpose, nextCheckAt, periodicState, type IdentityPurpose } from "../lib/didit.ts";
 import {
-  diditConfig, diditFetch, identityEnforced, identitySchedule, identityVerifiedAt, type IdentityRow, kycOnFile, lastVerifiedAt, reconcile,
+  approveIfSamePerson, diditConfig, diditFetch, identityEnforced, identitySchedule, identityVerifiedAt, type IdentityRow, kycOnFile, lastVerifiedAt, reconcile,
+  settledCheck,
 } from "../lib/identity.ts";
 import type { AuthedUser } from "../middleware/userAuth.ts";
 import { diditReady, identitySwitches } from "../lib/identitySettings.ts";
@@ -122,6 +123,19 @@ identity.post("/session", async (c) => {
     // verify): no new check would run, so the accepted invitations are marked here.
     if (purpose === "contact_invite") await markContactsVerified(user.id);
     return c.json({ satisfied: true });
+  }
+
+  // An ID check already waiting for our team: a second one changes nothing and
+  // looked like an endless loop (client 12-27).
+  if (purpose !== "emergency_recovery" && purpose !== "periodic") {
+    const settled = await settledCheck(user.id);
+    if (settled && purpose === "contact_invite" && await approveIfSamePerson(settled)) return c.json({ satisfied: true });
+    if (settled?.status === "declined") {
+      return c.json({ error: "Final Pass Down is only for people aged 18 or older. If your ID was read wrongly, contact Final Pass Down support.", code: "under_18" }, 409);
+    }
+    if (settled) {
+      return c.json({ error: "Your identity check is already with our team. We'll email you as soon as it's decided, so there's no need to do it again.", code: "in_review" }, 409);
+    }
   }
 
   const consentText = String(body.consentText ?? "").trim().slice(0, 4000);
@@ -232,9 +246,15 @@ identity.post("/status", async (c) => {
   else if (isPurpose(body.purpose)) q = q.eq("purpose", body.purpose);
   const { data: found } = await q.order("created_at", { ascending: false }).limit(1).maybeSingle();
 
-  const latest = found ? await reconcile(found as unknown as IdentityRow) : null;
-  const purpose: IdentityPurpose = isPurpose(latest?.purpose) ? latest!.purpose as IdentityPurpose
-    : isPurpose(body.purpose) ? body.purpose : "settings";
+  let latest = found ? await reconcile(found as unknown as IdentityRow) : null;
+  const purpose: IdentityPurpose = isPurpose(body.purpose) ? body.purpose
+    : isPurpose(latest?.purpose) ? latest!.purpose as IdentityPurpose : "settings";
+  // A check in review counts wherever it was started from, and even if another
+  // was opened after it: otherwise the page offers "Verify" again.
+  if (!body.verificationId && purpose !== "emergency_recovery" && purpose !== "periodic") {
+    const settled = await settledCheck(user.id);
+    if (settled && !(purpose === "contact_invite" && await approveIfSamePerson(settled))) latest = settled;
+  }
   const [satisfied, verifiedAt, prior, state, lastAt, applies] = await Promise.all([
     isSatisfied(user.id, purpose), identityVerifiedAt(user.id), kycOnFile(user.id), recoveryState(user.id),
     lastVerifiedAt(user.id), memberChecksApply(user.id),
@@ -272,7 +292,8 @@ identity.get("/onboarding", async (c) => {
   if (verifiedAt) return c.json({ required: true, satisfied: true, latest: null, periodic: await periodicFor(user.id, verifiedAt) });
   const { data: found } = await db.from("identity_verifications").select(STATUS_COLS)
     .eq("user_id", user.id).order("created_at", { ascending: false }).limit(1).maybeSingle();
-  const latest = found ? await reconcile(found as unknown as IdentityRow) : null;
+  const newest = found ? await reconcile(found as unknown as IdentityRow) : null;
+  const latest = newest?.status === "approved" ? newest : (await settledCheck(user.id)) ?? newest;
   const satisfied = latest?.status === "approved" || latest?.status === "in_review";
   return c.json({
     required: true, satisfied, periodic: null,

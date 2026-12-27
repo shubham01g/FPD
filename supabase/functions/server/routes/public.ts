@@ -10,7 +10,7 @@ import plaidWebhook from "./plaidWebhook.ts";
 import diditWebhook from "./diditWebhook.ts";
 import { billingStatus } from "../lib/billingConfig.ts";
 import { openDeliveredMessage } from "../lib/messageDelivery.ts";
-import { safeEqual, sha256Hex } from "../lib/contactLink.ts";
+import { maskEmail, safeEqual, sha256Hex } from "../lib/contactLink.ts";
 import { EMAIL_CONFIGURED, MAILBOX, claimAlertEmail, contactFormEmail, sendEmail } from "../lib/email.ts";
 import { notifyOwnerAnswer, recordInviteEvent } from "../lib/contactInvites.ts";
 import { CLAIM_DOC_TYPES, CLAIM_MAX_FILE_BYTES, storeClaimDocument } from "../lib/legacyClaims.ts";
@@ -55,6 +55,7 @@ pub.get("/contact-invite/:token", async (c) => {
     problem: inviteExpired(r) ? "expired" : r.verification_status === "declined" ? "declined" : null,
     kind: r.contact_type, contactName: r.full_name,
     ownerName: r.owner?.full_name || r.owner?.email || "A Final Pass Down member",
+    invitedEmail: maskEmail(r.email),
   });
 });
 

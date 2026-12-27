@@ -4,7 +4,7 @@
    inside AccountSettings' .fpd-acct styles (card, sec-title, btn-primary). */
 import React, { useCallback, useEffect, useState } from "react";
 import { CheckCircle, Clock, ShieldCheck } from "lucide-react";
-import { getIdentityStatus, type IdentityStatus } from "../../services/identityApi";
+import { getIdentityStatus, reviewReasonText, type IdentityStatus } from "../../services/identityApi";
 import { IdentityVerifyDialog } from "./IdentityVerifyDialog";
 
 const MUTED = "#A3ADC9", POS = "#5FBE91", WARN = "#D9A55E";
@@ -24,7 +24,8 @@ export function IdentityStatusCard() {
   const inReview = status?.latest?.status === "in_review";
   // No ID on file: the full ID check. ID on file and the monthly check due: a selfie.
   const purpose = verifiedAt ? "periodic" : "settings";
-  const showVerify = !inReview && (!verifiedAt || !!status?.periodicDue);
+  const under18 = !verifiedAt && status?.latest?.reviewReason === "under_18";
+  const showVerify = !inReview && !under18 && (!verifiedAt || !!status?.periodicDue);
   const fmt = (d: string) => new Date(d).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
 
   return (
@@ -44,7 +45,7 @@ export function IdentityStatusCard() {
               <span>Last verified on {fmt(lastAt)}</span>
             </p>
           ) : !inReview && (
-            <p style={{ color: MUTED, margin: 0, fontSize: 15.5 }}>Not verified yet.</p>
+            <p style={{ color: MUTED, margin: 0, fontSize: 15.5 }}>{under18 ? reviewReasonText("under_18") : "Not verified yet."}</p>
           )}
           {inReview && (
             <p style={{ margin: 0, fontSize: 15.5, display: "flex", gap: 9, alignItems: "flex-start", color: WARN }}>
