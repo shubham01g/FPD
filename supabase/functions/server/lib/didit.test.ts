@@ -7,6 +7,7 @@ import {
   hmacHex,
   isPurpose,
   isRefusedDocument,
+  isUnderAge,
   mapStatus,
   namesMatch,
   nextCheckAt,
@@ -14,6 +15,7 @@ import {
   PERIODIC_MAX_DAYS,
   PERIODIC_MIN_DAYS,
   recoveryWindowMinutes,
+  samePerson,
   summarizeDecision,
   verifyDiditSignature,
 } from "./didit.ts";
@@ -201,4 +203,23 @@ Deno.test("monthly check: due on the date, blocks the vault after 3 days", () =>
   eq(periodicState(at, t), { due: true, blocked: false, blockAt: "2027-01-13T08:00:00.000Z" }, "on the date");
   eq(periodicState(at, t + 3 * day - 1).blocked, false, "still in the grace period");
   eq(periodicState(at, t + 3 * day).blocked, true, "blocked after 3 days");
+});
+
+Deno.test("18 or older: the birthday itself counts, unknown dates are not refused", () => {
+  const now = new Date("2026-12-27T12:00:00Z");
+  eq(isUnderAge("2008-12-28", now), true, "18 tomorrow");
+  eq(isUnderAge("2008-12-27", now), false, "18 today");
+  eq(isUnderAge("1980-01-01", now), false, "adult");
+  eq(isUnderAge("2008-02-29", new Date("2026-02-28T12:00:00Z")), true, "leap day: not yet");
+  eq(isUnderAge("2008-02-29", new Date("2026-03-01T12:00:00Z")), false, "leap day: 1 March");
+  eq(isUnderAge(null, now), false, "no date");
+  eq(isUnderAge("not a date", now), false, "unreadable");
+});
+
+Deno.test("same document on two accounts: one person only with the same birth date and name", () => {
+  const me = { fullName: "Jane Ann Doe", dateOfBirth: "1980-01-01" };
+  ok(samePerson(me, { fullName: "DOE JANE", dateOfBirth: "1980-01-01" }), "same person");
+  ok(!samePerson(me, { fullName: "Jane Doe", dateOfBirth: "1981-01-01" }), "other birth date");
+  ok(!samePerson(me, { fullName: "Mark Smith", dateOfBirth: "1980-01-01" }), "other name");
+  ok(!samePerson({ ...me, dateOfBirth: null }, { fullName: "Jane Doe", dateOfBirth: null }), "no birth date is never a match");
 });

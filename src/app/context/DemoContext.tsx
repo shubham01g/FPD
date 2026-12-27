@@ -667,8 +667,10 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
 
   const removeContact = useCallback(async (id: string) => {
     const tid = toast.loading("Removing contact...");
-    const { error } = await supabase.from("contacts").delete().eq("id", id);
-    if (error) { toast.error("Could not remove contact", { id: tid }); return; }
+    // Ask for the deleted row back: a delete that matches nothing isn't an error
+    // to the database, and used to say "Contact removed" anyway.
+    const { data, error } = await supabase.from("contacts").delete().eq("id", id).select("id");
+    if (error || !data?.length) { toast.error("Could not remove contact", { id: tid }); return; }
     setContacts(c => c.filter(x => x.id !== id));
     toast.success("Contact removed", { id: tid });
   }, []);
@@ -690,6 +692,9 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
       ...x, name: data.full_name, email: data.email, phone: data.phone ?? "", relationship: data.relationship,
       accessLevel: data.access_level, notes: data.notes, avatar: initials(data.full_name),
       photo: data.photo_url ?? undefined,
+      // A new email address unlinks the contact in the database (migration 20261227120002).
+      verificationStatus: data.verification_status, acceptedAt: data.accepted_at ?? null, declinedAt: data.declined_at ?? null,
+      identityDueAt: data.identity_due_at ?? null, expiredAt: data.expired_at ?? null,
     } : x));
     toast.success("Contact updated", { id: tid });
     return true;

@@ -129,6 +129,25 @@ export function namesMatch(a: string | null | undefined, b: string | null | unde
   return x.some((t) => y.has(t));
 }
 
+/** Accounts are for adults only (client 12-27). */
+export const MIN_AGE = 18;
+
+/** Under 18 on `now`? Unknown or unreadable dates are not called under age. */
+export function isUnderAge(dateOfBirth: string | null | undefined, now = new Date()): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateOfBirth ?? "");
+  if (!m) return false;
+  const turns = `${Number(m[1]) + MIN_AGE}-${m[2]}-${m[3]}`;
+  return turns > now.toISOString().slice(0, 10);
+}
+
+/** The same document on two accounts: clearly one person only when both
+ *  records have the same date of birth and a matching name. */
+export function samePerson(
+  a: { fullName: string | null; dateOfBirth: string | null }, b: { fullName: string | null; dateOfBirth: string | null },
+): boolean {
+  return !!a.dateOfBirth && a.dateOfBirth === b.dateOfBirth && namesMatch(a.fullName, b.fullName);
+}
+
 function num(v: unknown): number | null {
   const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN;
   return Number.isFinite(n) ? n : null;
@@ -190,6 +209,7 @@ export const REVIEW_REASON_TEXT: Record<string, string> = {
   document_not_accepted: "This type of document isn't accepted. Please use a passport, driving licence or national ID card.",
   face_results_incomplete: "Didit approved the session but not every face result passed.",
   differs_from_id_on_file: "The name or date of birth differs from the ID already on file for this member.",
+  under_18: "Final Pass Down is only for people aged 18 or older.",
   document_used_by_another: "The same document was already used by another Final Pass Down account.",
 };
 

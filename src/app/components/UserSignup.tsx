@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Eye, EyeOff, AlertCircle, CheckCircle2, Lock } from "lucide-react";
 import { FpdLogo } from "./FpdLogo";
+import { birthdateProblem } from "../utils/age";
 import {
   signUpWithPassword, signupGate, formatLaunchDate, isSignupRefusedByDatabase, type SignupGate,
 } from "../services/auth";
@@ -90,6 +91,8 @@ export function UserSignup({ onSignedUp, onGoLogin, onBackToSite, afterConfirmPa
     if (gateKnownClosed && !inviteCode.trim()) { setInvitationOnly(true); return; }
     if (!fullName || !email || !password) { setError("Please fill in every field."); return; }
     if (password.length < 8) { setError("Password must be at least 8 characters."); return; }
+    const ageProblem = birthdateProblem(birthdate);
+    if (ageProblem) { setError(ageProblem); return; }
     setLoading(true);
 
     // Whether we know the code is right (or not needed), so a refusal from
@@ -232,6 +235,12 @@ export function UserSignup({ onSignedUp, onGoLogin, onBackToSite, afterConfirmPa
                     </button>
                   </div>
                 </div>
+                <div>
+                  <label htmlFor="fpd-birthdate" style={{ color:"#6B7FA8", fontSize:14, ...MONO, display:"block", marginBottom:6 }}>DATE OF BIRTH</label>
+                  <input id="fpd-birthdate" type="date" value={birthdate} onChange={e=>setBirthdate(e.target.value)} max={new Date().toISOString().slice(0,10)}
+                    aria-describedby="fpd-age-note" className="w-full px-4 py-3.5 rounded-xl" style={fieldStyle}/>
+                  <p id="fpd-age-note" style={{ color:"#8A9AB8", fontSize:14, marginTop:6 }}>You must be 18 years of age or older to join Final Pass Down.</p>
+                </div>
                 <div className="pt-2">
                   <div style={{ color:"#4A5A7A", fontSize:13, ...MONO, marginBottom:10 }}>OPTIONAL — HELPS US IMPROVE THE PRODUCT</div>
                   {/* One column on phones: two per row cut off "Prefer not to say"
@@ -245,11 +254,6 @@ export function UserSignup({ onSignedUp, onGoLogin, onBackToSite, afterConfirmPa
                         <option value="male">Male</option>
                         <option value="nonbinary">Non-binary</option>
                       </select>
-                    </div>
-                    <div>
-                      <label style={{ color:"#6B7FA8", fontSize:14, ...MONO, display:"block", marginBottom:6 }}>DATE OF BIRTH</label>
-                      <input type="date" value={birthdate} onChange={e=>setBirthdate(e.target.value)} max={new Date().toISOString().slice(0,10)}
-                        className="w-full px-4 py-3.5 rounded-xl" style={fieldStyle}/>
                     </div>
                     <div>
                       <label style={{ color:"#6B7FA8", fontSize:14, ...MONO, display:"block", marginBottom:6 }}>COUNTRY</label>

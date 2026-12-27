@@ -18,6 +18,7 @@ import {
 } from "../services/twoFactor";
 import { TwoFactorEnrollModal } from "./twofa/TwoFactorEnrollModal";
 import { IdentityStatusCard } from "./identity/IdentityStatusCard";
+import { birthdateProblem } from "../utils/age";
 import heroAccountPhoto from "../../imports/accountsettings_hero_photo_v2.webp";
 
 /* ── Royal Vault Blue palette (matched to the redesigned dashboard, calendar, AI assistant, file cabinet, legacy vault, folders, final wishes & wills) ── */
@@ -446,6 +447,9 @@ export function AccountSettings() {
   async function saveProfile() {
     const newEmail = email.trim();
     if (!name.trim() || !newEmail) { toast.error("Name and email are required"); return; }
+    // Optional here (older accounts may have none), but never under 18.
+    const ageProblem = birthdate && birthdate !== user.birthdate ? birthdateProblem(birthdate) : null;
+    if (ageProblem) { toast.error(ageProblem); return; }
     setSaving(true);
     await updateUser({
       name: name.trim(), phone: phone.trim(),
@@ -863,7 +867,8 @@ export function AccountSettings() {
             </div>
 
             {/* Identity verification (Didit) — voluntary; Emergency Recovery asks for it */}
-            <IdentityStatusCard/>
+            {/* The ID check comes with a plan (or a contact invitation). */}
+            {user.plan !== "none" && <IdentityStatusCard/>}
 
             {/* Change password */}
             <div className="card pad" style={{ display: "flex", flexDirection: "column", gap: 14 }}>

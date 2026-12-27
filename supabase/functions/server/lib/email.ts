@@ -415,7 +415,7 @@ const T_contact_invite = (v: Vars, r: Vars): Rendered => ({
         <td style="padding-right:10px;"><a href="${v.accept_link}" style="display:inline-block;padding:12px 26px;background:${BRAND};color:#ffffff;text-decoration:none;border-radius:8px;font-weight:700;">Yes, I accept</a></td>
         <td><a href="${v.decline_link}" style="display:inline-block;padding:11px 24px;background:#ffffff;color:#1f2328;text-decoration:none;border-radius:8px;font-weight:600;border:1px solid #c9ced6;">No, I decline</a></td>
       </tr></table>
-      <p style="margin:0 0 16px;padding:14px 16px;background:#f4f5f7;border-radius:8px;line-height:1.6;"><strong>If you accept:</strong> we put security first. After pressing Yes you sign in (or create a free sign-in) and verify your identity with a quick scan of your photo ID (passport, driving licence or national ID card) and a selfie, through our verification partner Didit. Then you confirm that you accept. Please verify right away: you have <strong>${v.id_days} days</strong> from this email to finish, or the invitation is cancelled.</p>
+      <p style="margin:0 0 16px;padding:14px 16px;background:#f4f5f7;border-radius:8px;line-height:1.6;"><strong>If you accept:</strong> we put security first. After pressing Yes you sign in (or create a free sign-in) with this email address and verify your identity with a quick scan of your photo ID (passport, driving licence or national ID card) and a selfie, through our verification partner Didit. Then you confirm that you accept. Please verify right away: you have <strong>${v.id_days} days</strong> from this email to finish, or the invitation is cancelled. You must be 18 or older to accept.</p>
       ${P(`Either way, ${v.owner_name} is told your answer, and it is kept on record.`)}
       ${SMALL(`These buttons work for ${v.days} days. If you don't know ${v.owner_name}, choose "No, I decline" or ignore this email.`)}
       <p style="margin:0;color:#6e7781;font-size:13px;word-break:break-all;">Accept link: ${v.accept_link}</p>`,
@@ -442,7 +442,7 @@ const T_contact_response = (v: Vars, r: Vars): Rendered => ({
       ${P(`Hi ${v.owner_name},`)}
       ${P(`${v.contact_name} (${v.contact_email}) ${v.answer} your invitation to be your ${v.role} on ${v.when}.`)}
       ${P(v.next)}
-      ${buttonHtml(v.link, "Open my contacts")}
+      ${buttonHtml(v.link, `Open ${v.role}s`)}
       <p style="margin:0;color:#6e7781;font-size:13px;">Every answer is kept in your contact's history.</p>`,
 });
 /** To the member: their contact accepted or declined the invitation. */
@@ -450,6 +450,8 @@ export function contactResponseEmail(o: {
   ownerName: string; contactName: string; contactEmail: string; type: "legacy" | "guardian"; accepted: boolean; when: string; idDays: number; link: string; idRequired?: boolean;
   /** Accepted after passing the Didit check (the order since 12-19). */
   verified?: boolean;
+  /** Accepted earlier, and now removed themselves from "Shared with me". */
+  withdrew?: boolean;
 }): Msg {
   const next = o.accepted && o.verified
     ? `They verified their identity with Didit before accepting, so they are now your verified ${roleName(o.type)}.`
@@ -460,7 +462,7 @@ export function contactResponseEmail(o: {
     : "You can name someone else, or send the invitation again if they change their mind.";
   return build("contact_invite_response", {
     owner_name: o.ownerName || "there", contact_name: o.contactName, contact_email: o.contactEmail,
-    role: roleName(o.type), answer: o.accepted ? "accepted" : "declined", when: o.when, next, link: o.link,
+    role: roleName(o.type), answer: o.accepted ? "accepted" : o.withdrew ? "withdrew from" : "declined", when: o.when, next, link: o.link,
   }, T_contact_response);
 }
 
@@ -470,7 +472,7 @@ const T_contact_verified = (v: Vars, r: Vars): Rendered => ({
   body: `
       ${P(`Hi ${v.owner_name},`)}
       ${P(`${v.contact_name} passed the identity check and is now your verified ${v.role}.`)}
-      ${buttonHtml(v.link, "Open my contacts")}`,
+      ${buttonHtml(v.link, `Open ${v.role}s`)}`,
 });
 /** To the member: their contact passed the Didit check. */
 export function contactVerifiedEmail(o: { ownerName: string; contactName: string; type: "legacy" | "guardian"; link: string }): Msg {
@@ -486,7 +488,7 @@ const T_contact_expired = (v: Vars, r: Vars): Rendered => ({
       ${P(`Hi ${v.owner_name},`)}
       ${P(`${v.contact_name} didn't verify their identity and accept your invitation to be your ${v.role} within ${v.id_days} days, so the invitation was cancelled.`)}
       ${P("You can send the invitation again from your contacts, or name someone else.")}
-      ${buttonHtml(v.link, "Open my contacts")}`,
+      ${buttonHtml(v.link, `Open ${v.role}s`)}`,
 });
 /** To the member: the 7-day ID window passed and the invitation was cancelled. */
 export function contactExpiredEmail(o: { ownerName: string; contactName: string; type: "legacy" | "guardian"; idDays: number; link: string }): Msg {

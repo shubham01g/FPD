@@ -176,7 +176,7 @@ export function UserDashboard({ onNavigate }: UserDashboardProps) {
 
   const firstName = user.name.split(" ")[0];
   const used = user.storageUsed, total = user.storageLimit;
-  const pct = Math.min(100, Math.round((used / total) * 100));
+  const pct = Math.min(100, Math.round((used / (total || Infinity)) * 100));
   const freeGb = Math.max(0, total - used);
 
   const docsTotal = docs.length;

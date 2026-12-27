@@ -37,6 +37,7 @@ const REASON: Record<string, string> = {
   document_not_accepted: "Document type not accepted (refused automatically)",
   face_results_incomplete: "Didit approved, but not every face result passed",
   differs_from_id_on_file: "Name or date of birth differs from the ID already on file",
+  under_18: "Under 18 (refused automatically)",
   document_used_by_another: "The same document was used by another account",
 };
 const STATUS_STYLE: Record<string, { bg: string; fg: string }> = {

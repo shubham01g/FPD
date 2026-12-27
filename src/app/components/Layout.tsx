@@ -140,6 +140,10 @@ const ACCENT2  = "#7E6BD8";
 const SUCCESS  = "#48BB78";
 const WARN     = "#F6AD55";
 
+/** Works without a plan: the dashboard to look at, and Account & Profile so
+ *  anyone can change their password (client 12-27). */
+export const OPEN_WITHOUT_PLAN = new Set<PageId>(["dashboard", "account-settings"]);
+
 const PLAN_LABEL: Record<string, string> = {
   none: "No plan", starter: "Starter", foundation: "Foundation", family_archive: "Legacy Archive",
   legacy_pro: "Legacy Pro", legacy_vault: "Legacy Vault",
@@ -200,7 +204,7 @@ interface LayoutProps {
   /** Set when this user is someone's Legacy/Guardian Contact: opens /access. */
   onOpenShared?: () => void;
   /** Set while the account has no plan: every feature shows a lock and opens
-   *  the plan picker instead (App.tsx). Only the dashboard can be looked at. */
+   *  the plan picker instead (App.tsx), except OPEN_WITHOUT_PLAN. */
   onLocked?: () => void;
   children: React.ReactNode;
 }
@@ -242,7 +246,7 @@ export function Layout({ currentPage, onNavigate, onBack, onGoAdmin, onSignOut, 
   /* Navigate + auto-close the drawer on mobile */
   const go = (id: PageId) => { onNavigate(id); if (isMobile) setMobileOpen(false); };
   const meta = pageMeta[currentPage] ?? { group: "Overview", label: "Dashboard" };
-  const storagePct = Math.min(100, Math.round((user.storageUsed / user.storageLimit) * 100));
+  const storagePct = Math.min(100, Math.round((user.storageUsed / (user.storageLimit || Infinity)) * 100));
 
   /* Filter nav by search query */
   // Pages whose feature flag is switched off in System → Settings disappear
@@ -327,7 +331,7 @@ export function Layout({ currentPage, onNavigate, onBack, onGoAdmin, onSignOut, 
         {/* A long name wraps onto a second line rather than being cut off with
             "…"; at 286px none of today's names needs to. */}
         {!collapsed && <span style={{ fontSize: 16, fontWeight: active ? 650 : 500, flex: 1, minWidth: 0, textAlign: "left", lineHeight: 1.3, overflowWrap: "break-word" }}>{item.label}</span>}
-        {!collapsed && onLocked && item.id !== "dashboard" && <Lock size={13} aria-label="Needs a plan" style={{ color: MUTED, flexShrink: 0 }}/>}
+        {!collapsed && onLocked && !OPEN_WITHOUT_PLAN.has(item.id) && <Lock size={13} aria-label="Needs a plan" style={{ color: MUTED, flexShrink: 0 }}/>}
         {!collapsed && !onLocked && item.badge && (
           <span style={{
             fontSize: 11, fontWeight: 700, letterSpacing: "0.02em", flexShrink: 0,

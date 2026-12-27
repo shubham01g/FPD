@@ -49,7 +49,7 @@ export interface IdentityVerifyDialogProps {
   onSatisfied?: () => void;
 }
 
-type Step = "consent" | "starting" | "satisfied" | "error";
+type Step = "consent" | "starting" | "satisfied" | "error" | "blocked";
 
 export function IdentityVerifyDialog({ open, onClose, purpose, returnPath, onSatisfied }: IdentityVerifyDialogProps) {
   const [step, setStep] = useState<Step>("consent");
@@ -79,7 +79,8 @@ export function IdentityVerifyDialog({ open, onClose, purpose, returnPath, onSat
       window.location.href = r.url;
     } catch (e) {
       setError(e instanceof IdentityApiError || e instanceof Error ? e.message : "Couldn't start the identity check.");
-      setStep("error");
+      // Already with our team, or under 18: trying again can't help.
+      setStep(e instanceof IdentityApiError && (e.code === "in_review" || e.code === "under_18") ? "blocked" : "error");
     }
   }
 
@@ -96,6 +97,11 @@ export function IdentityVerifyDialog({ open, onClose, purpose, returnPath, onSat
             <>
               <div className="msg ok"><CheckCircle size={15} style={{ verticalAlign: -2, marginRight: 6 }}/>Your identity is already verified. Nothing else to do.</div>
               <div className="acts"><button className="btn pri" onClick={onClose}>Done</button></div>
+            </>
+          ) : step === "blocked" ? (
+            <>
+              <div>{error}</div>
+              <div className="acts"><button className="btn pri" onClick={onClose}>OK</button></div>
             </>
           ) : (
             <>
