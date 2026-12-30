@@ -20,6 +20,7 @@ const LANGUAGES: { code: string; name: string }[] = [
   { code: "en", name: "English" },
   { code: "es", name: "Español" },
   { code: "zh", name: "简体中文" },
+  { code: "vi", name: "Tiếng Việt" },
 ];
 
 const FILES = import.meta.glob<{ default: Dictionary }>("./lang/*.json");

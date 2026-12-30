@@ -23,6 +23,7 @@ import { EMAIL_CONFIGURED, type EmailLanguageCode, reminderDigestEmail, sendEmai
 import { defaultOrigin } from "./origins.ts";
 import { esDate, ES_ID_TYPES } from "./emailEs.ts";
 import { zhDate, ZH_ID_TYPES } from "./emailZh.ts";
+import { viDate, VI_ID_TYPES } from "./emailVi.ts";
 
 type DB = ReturnType<typeof adminClient>;
 /** A reminder in every language an email can be in. */
@@ -85,6 +86,7 @@ function whenText(days: number) {
 
 const whenTextEs = (days: number) => days === 0 ? "hoy" : days === 1 ? "mañana" : `en ${days} días`;
 const whenTextZh = (days: number) => days === 0 ? "今天" : days === 1 ? "明天" : `${days} 天后`;
+const whenTextVi = (days: number) => days === 0 ? "hôm nay" : days === 1 ? "ngày mai" : `sau ${days} ngày`;
 
 async function dueItems(db: DB, today: Date): Promise<Item[]> {
   const [rem, occ, war, ids, subs] = await Promise.all([
@@ -102,13 +104,17 @@ async function dueItems(db: DB, today: Date): Promise<Item[]> {
     if (days < 0 || days > LEAD[source]) return;
     items.push({
       userId, source, sourceId: id, dueOn: iso(on), line: `${pretty(on)} (${whenText(days)}): ${text}`,
-      said: { es: `${esDate(pretty(on))} (${whenTextEs(days)}): ${said.es}`, zh: `${zhDate(pretty(on))}（${whenTextZh(days)}）：${said.zh}` },
+      said: {
+        es: `${esDate(pretty(on))} (${whenTextEs(days)}): ${said.es}`,
+        zh: `${zhDate(pretty(on))}（${whenTextZh(days)}）：${said.zh}`,
+        vi: `${viDate(pretty(on))} (${whenTextVi(days)}): ${said.vi}`,
+      },
     });
   };
 
   for (const r of rem.data ?? []) {
     const d = parseDay(r.due_date);
-    if (d) push(r.user_id, "reminder", r.id, d, readable(r.title, "A reminder"), { es: readable(r.title, "Un recordatorio"), zh: readable(r.title, "一条提醒") });
+    if (d) push(r.user_id, "reminder", r.id, d, readable(r.title, "A reminder"), { es: readable(r.title, "Un recordatorio"), zh: readable(r.title, "一条提醒"), vi: readable(r.title, "Một lời nhắc") });
   }
   for (const o of occ.data ?? []) {
     const d = parseDay(o.occasion_date);
@@ -118,12 +124,13 @@ async function dueItems(db: DB, today: Date): Promise<Item[]> {
       {
         es: `${readable(o.name, "Una ocasión")}${o.recipient ? ` (para ${o.recipient})` : ""}`,
         zh: `${readable(o.name, "一个纪念日")}${o.recipient ? `（对象：${o.recipient}）` : ""}`,
+        vi: `${readable(o.name, "Một dịp đặc biệt")}${o.recipient ? ` (cho ${o.recipient})` : ""}`,
       });
   }
   for (const w of war.data ?? []) {
     const d = parseDay(w.expiry_date);
     if (d) push(w.user_id, "warranty", w.id, d, `${readable(w.product, "A product")} warranty ends`,
-      { es: `termina la garantía de ${readable(w.product, "un producto")}`, zh: `“${readable(w.product, "一件产品")}”的保修到期` });
+      { es: `termina la garantía de ${readable(w.product, "un producto")}`, zh: `“${readable(w.product, "一件产品")}”的保修到期`, vi: `hết bảo hành: ${readable(w.product, "một sản phẩm")}` });
   }
   for (const r of ids.data ?? []) {
     const d = parseDay(r.expiry_date);
@@ -131,6 +138,7 @@ async function dueItems(db: DB, today: Date): Promise<Item[]> {
       {
         es: `vence el documento «${ES_ID_TYPES[r.id_type] ?? readable(r.id_type, "Identificación")}»${r.holder_name ? ` (${readable(r.holder_name, "")})` : ""}`.replace(" ()", ""),
         zh: `证件“${ZH_ID_TYPES[r.id_type] ?? readable(r.id_type, "身份证件")}”${r.holder_name ? `（${readable(r.holder_name, "")}）` : ""}到期`.replace("（）", ""),
+        vi: `giấy tờ hết hạn: ${VI_ID_TYPES[r.id_type] ?? readable(r.id_type, "Giấy tờ tùy thân")}${r.holder_name ? ` (${readable(r.holder_name, "")})` : ""}`.replace(" ()", ""),
       });
   }
   for (const s of subs.data ?? []) {
@@ -142,6 +150,7 @@ async function dueItems(db: DB, today: Date): Promise<Item[]> {
       {
         es: `se renueva ${readable(s.title, "una suscripción")}${amount.replace(" — ", " por ")}`,
         zh: `“${readable(s.title, "一项订阅")}”续订${amount.replace(" — ", "，金额 ")}`,
+        vi: `gia hạn: ${readable(s.title, "một dịch vụ thuê bao")}${amount}`,
       });
   }
   return items;
@@ -217,7 +226,7 @@ export async function runReminderDelivery(): Promise<{ due: number; emailed: num
     try {
       await sendEmail({
         to: p.email,
-        ...reminderDigestEmail({ name: p.full_name ?? "", lines: mine.map((i) => i.line), translated: { es: mine.map((i) => i.said.es), zh: mine.map((i) => i.said.zh) }, link: `${origin}/dashboard?page=calendar` }),
+        ...reminderDigestEmail({ name: p.full_name ?? "", lines: mine.map((i) => i.line), translated: { es: mine.map((i) => i.said.es), zh: mine.map((i) => i.said.zh), vi: mine.map((i) => i.said.vi) }, link: `${origin}/dashboard?page=calendar` }),
       });
       emailed++;
     } catch (err) {
@@ -260,7 +269,7 @@ export async function runStorageAlerts(): Promise<{ checked: number; emailed: nu
   for (const r of eligible) {
     const p = byId.get(r.user_id);
     if (!p?.email) continue;
-    const mine = await claim(db, [{ userId: r.user_id, source: `storage_${r.level}`, sourceId: r.user_id, dueOn: month, line: "", said: { es: "", zh: "" } }]);
+    const mine = await claim(db, [{ userId: r.user_id, source: `storage_${r.level}`, sourceId: r.user_id, dueOn: month, line: "", said: { es: "", zh: "", vi: "" } }]);
     if (!mine.length) continue;
     try {
       await sendEmail({

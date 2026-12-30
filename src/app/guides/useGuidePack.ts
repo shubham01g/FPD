@@ -8,10 +8,12 @@ const PACKS: Record<"carlos" | "josh", Record<string, () => Promise<GuidePack>>>
   carlos: {
     es: () => import("./carlosGuide.es").then((m) => m.CARLOS_ES),
     zh: () => import("./carlosGuide.zh").then((m) => m.CARLOS_ZH),
+    vi: () => import("./carlosGuide.vi").then((m) => m.CARLOS_VI),
   },
   josh: {
     es: () => import("./joshGuide.es").then((m) => m.JOSH_ES),
     zh: () => import("./joshGuide.zh").then((m) => m.JOSH_ZH),
+    vi: () => import("./joshGuide.vi").then((m) => m.JOSH_VI),
   },
 };
 

@@ -8,6 +8,7 @@ import * as E from "./email.ts";
 import { REVIEW_REASON_TEXT } from "./didit.ts";
 import { esDate } from "./emailEs.ts";
 import { zhDate } from "./emailZh.ts";
+import { viDate } from "./emailVi.ts";
 
 type Msg = Omit<E.EmailMessage, "to">;
 const link = "https://finalpassdown.com/x";
@@ -59,7 +60,8 @@ const ALL: Msg[] = [
   E.recoveryOpenEmail({ name, until, link }),
   ...FOR_WHAT.flatMap((forWhat) => DETAILS.flatMap((detail) => each(["approved", "declined"] as const, (d) => E.identityDecisionEmail({ decision: d, name, forWhat, detail, link })))),
   ...each([1, 2], (n) => E.reminderDigestEmail({ name, link, lines: ['Mon, Jan 4 (today): Pay "rent" & co', "Tue, Jan 5 (tomorrow): Visa expires"].slice(0, n), translated: {
-    es: ["lunes, 4 de enero (hoy): Pay «rent»", "martes, 5 de enero (mañana): vence el documento «Visa»"].slice(0, n), zh: ["1月4日周一（今天）：Pay “rent”", "1月5日周二（明天）：证件“Visa”到期"].slice(0, n) } })),
+    es: ["lunes, 4 de enero (hoy): Pay «rent»", "martes, 5 de enero (mañana): vence el documento «Visa»"].slice(0, n), zh: ["1月4日周一（今天）：Pay “rent”", "1月5日周二（明天）：证件“Visa”到期"].slice(0, n),
+    vi: ["Thứ Hai, ngày 4 tháng 1 (hôm nay): Pay “rent”", "Thứ Ba, ngày 5 tháng 1 (ngày mai): giấy tờ hết hạn: Visa"].slice(0, n) } })),
   E.storageAlertEmail({ name, percent: 92, usedGb: "4.6", limitGb: "5", link }),
   E.announcementEmail({ name: "", title: "Winter hours", message: "We are open." }),
   ...each([true, false], (approved) => E.claimDecisionEmail({ approved, name, ownerName: other, reason: "No se puede leer." })),
@@ -111,6 +113,15 @@ Deno.test("the same in Chinese: names, dates, links and nothing left in English"
   has(plain(E.conciergeMessageEmail({ name: "Reason", title: "Keep my vault", message: 'Add "documents" <now>', specialist: "Open <b>", replyTo: "s@example.com" }), false, "zh").text, "尊敬的 Reason：", 'Add "documents" <now>', "专员 Open <b> 发送");
   has(plain(E.contactInviteEmail({ contactName: name, ownerName: other, type: "legacy", acceptLink: link, declineLink: link, days: 7, idDays: 7 }), true, "zh").text, "English version below.", "是，我接受", "Yes, I accept");
   if (zhDate("soon") !== null || zhDate("Dec 16, 2026") !== "2026年12月16日" || zhDate("Mon, Jan 4") !== "1月4日周一") throw new Error("zhDate");
+});
+
+Deno.test("the same in Vietnamese: names, dates, links and nothing left in English", () => {
+  const m = plain(E.recoveryAccessEmail({ kind: "opened", name, until, link }), false, "vi");
+  has(m.html, `href="${link}"`, ">Mở kho của tôi</a>", "đến Thứ Sáu, ngày 8 tháng 1 năm 2027 lúc 12:00 UTC", "Có câu hỏi?");
+  if (/Questions|Dear|Open/.test(m.text + m.html.replace(/<[^>]+>/g, ""))) throw new Error("English left");
+  has(plain(E.conciergeMessageEmail({ name: "Reason", title: "Keep my vault", message: 'Add "documents" <now>', specialist: "Open <b>", replyTo: "s@example.com" }), false, "vi").text, "Kính gửi Reason,", 'Add "documents" <now>', "Do Open <b>, chuyên viên");
+  has(plain(E.contactInviteEmail({ contactName: name, ownerName: other, type: "legacy", acceptLink: link, declineLink: link, days: 7, idDays: 7 }), true, "vi").text, "English version below.", "Có, tôi chấp nhận", "Yes, I accept");
+  if (viDate("soon") !== null || viDate("Dec 16, 2026") !== "ngày 16 tháng 12 năm 2026" || viDate("Mon, Jan 4") !== "Thứ Hai, ngày 4 tháng 1") throw new Error("viDate");
 });
 
 Deno.test("someone without an account gets both languages", () => {

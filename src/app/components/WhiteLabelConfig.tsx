@@ -323,7 +323,7 @@ export function WhiteLabelConfig() {
         {config.enabled && (
           <div className="status-banner">
             <div className="status-dot" />
-            <span>White label settings saved as <strong>ON</strong> for "<strong>{config.companyName}</strong>"{config.domain ? <> at {config.domain}</> : null}. They are applied when the partner's own site is set up; this site keeps the Final Pass Down branding.</span>
+            <span>White label settings saved as <strong>ON</strong> for "<strong>{config.companyName}{config.domain ? ` (${config.domain})` : ""}</strong>". They are applied when the partner's own site is set up; this site keeps the Final Pass Down branding.</span>
             {config.domain && (
               <a className="btn-ghost" href={/^https?:\/\//.test(config.domain) ? config.domain : `https://${config.domain}`} target="_blank" rel="noreferrer"
                 style={{ marginLeft: "auto", color: "#6FAE8B", background: "rgba(91,110,225,0.14)", borderColor: "rgba(91,110,225,0.3)", padding: "6px 12px", fontSize: 14 }}>

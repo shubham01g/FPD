@@ -6,6 +6,9 @@
   --font-mono:    'Inter', system-ui, sans-serif;
 }
 
+/* Outfit has no Vietnamese letters: one accented letter in another font would stand out in every headline. */
+html:lang(vi) { --font-display: var(--font-body); }
+
 body { font-family: var(--font-body); }
 h1, h2, h3 { font-family: var(--font-display); font-weight: 700; }
 
