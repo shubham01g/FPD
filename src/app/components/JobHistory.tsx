@@ -332,7 +332,7 @@ export function JobHistory() {
                   </div>
                   <div>
                     <div className="flex items-center gap-2 flex-wrap" style={{ marginBottom: 3 }}>
-                      <span className="jtitle">{job.title}</span>
+                      <span translate="no" className="jtitle">{job.title}</span>
                       {job.current && <span className="jbadge" style={{ background: "rgba(95,190,145,0.16)", color: "#D99A6B" }}>CURRENT</span>}
                       <span className="jbadge" style={{ background: "rgba(91,110,225,0.14)", color: "#6FAE8B" }}>{job.type.toUpperCase()}</span>
                     </div>
@@ -385,7 +385,7 @@ export function JobHistory() {
                   {job.notes && (
                     <div className="callout" style={{ background: "rgba(217,165,94,0.06)", border: "1px solid rgba(217,165,94,0.2)" }}>
                       <div className="ck" style={{ color: WARN }}>NOTES</div>
-                      <div className="cv">{job.notes}</div>
+                      <div translate="no" className="cv">{job.notes}</div>
                     </div>
                   )}
 

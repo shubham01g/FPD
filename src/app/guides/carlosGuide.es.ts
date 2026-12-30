@@ -108,6 +108,7 @@ export const CARLOS_ES: GuidePack = {
 
     "2fa": `La **verificación en dos pasos** agrega un código de 6 dígitos al iniciar sesión. Elija un método:\n\n1. **Mensaje de texto SMS** — un código en su teléfono\n2. **Código por correo** — un código en su correo (tan seguro como su cuenta de correo)\n3. **App de autenticación** — Google Authenticator, Authy y similares (la más segura)\n\n**Para activarla:** **Facturación y ganancias → Cuenta y perfil → Seguridad y 2FA**, elija un método y escriba el código que reciba para confirmar.\n\n**Cifrado:** los archivos se cifran en tránsito (TLS) y guardados (AES-256). Los accesos del Gestor de contraseñas y de Pagos automáticos se cifran además en su dispositivo con su frase de acceso (PBKDF2, 600,000 rondas), así que Final Pass Down no puede leerlos.`,
 
+    "language": `**Puede ver todo el sitio en español o en inglés.**\n\n• **En una computadora:** use el menú de idioma (**EN / ES**) en la parte superior de la página\n• **En un teléfono:** abra el menú; ahí se elige el idioma\n\nSu elección se recuerda en ese dispositivo, y yo respondo en el mismo idioma. Lo que usted escribe y sube nunca cambia. Los documentos legales, los textos de consentimiento, los correos y los archivos exportados siguen en inglés.`,
     "account": `**Cuenta y perfil** tiene 4 pestañas:\n\n• **Perfil** — foto, nombre, correo y teléfono\n• **Seguridad y 2FA** — verificación en dos pasos y cambio de contraseña\n• **Cifrado** — cómo se protegen sus archivos y contraseñas\n• **Notificaciones** — por correo, push y alertas de almacenamiento (las notificaciones por mensaje de texto aún no están disponibles; los textos solo se usan para los códigos de acceso)\n\n**¿Olvidó su contraseña de acceso?** Use «¿Olvidó su contraseña?» en la página de inicio de sesión para recibir un correo.\n\nEstá en **Facturación y ganancias → Cuenta y perfil**.`,
 
     "notifications": `La **campana** en la parte superior del portal muestra sus notificaciones: anuncios de Final Pass Down y novedades de su cuenta. Ábrala para leerlas y marcarlas todas como leídas.\n\nPara recibirlas también en su teléfono o computadora, active **Notificaciones push** en **Cuenta y perfil → Notificaciones** y permítalas cuando su navegador lo pida.`,
@@ -148,6 +149,7 @@ export const CARLOS_ES: GuidePack = {
   // First rule that matches wins, in the same order as CARLOS_RULES.
   rules: [
     [/\bpregunt\w+ a carlos\b/, "default"],
+    [/\b(idiomas?|traduc\w+|(en|al) (espanol|ingles))\b/, "language"],
     [/\b(reembolsos?|devol\w+ (el |mi )?dinero|(eliminar|borrar|cerrar) (mi |la )?cuenta)\b/, "cancel"],
     [/\b(terminos( del servicio)?|politica de privacidad|condiciones|arbitraje)\b/, "legal"],
     [/\b(certificado de defuncion|acta de defuncion|forense|sucesion|carta de la funeraria|(prueba|confirm\w+) (de |del )?(la )?(muerte|fallecimiento|defuncion)|reclamacion(es)?( de legado)?|enlace de reclamacion|hacer un reclamo de legado)\b/, "confirmation of passing"],

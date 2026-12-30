@@ -35,13 +35,13 @@ export function LovedOneMessagePage({ token }: { token: string }) {
         {msg && (
           <article style={{ background: "#101728", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 20, padding: "28px 26px" }}>
             <div style={{ color: "#A3ADC9", fontSize: 14, marginBottom: 6 }}>
-              {msg.to ? `For ${msg.to} · ` : ""}from {msg.from || "someone who cares about you"}
+              {msg.to && <><span>For</span> <span translate="no">{msg.to}</span> · </>}<span>Sent by</span> {msg.from ? <span translate="no">{msg.from}</span> : <span>someone who cares about you</span>}
             </div>
-            <h1 style={{ fontFamily: "var(--font-display)", fontSize: 30, margin: "0 0 18px", lineHeight: 1.2 }}>{msg.title || "A message for you"}</h1>
+            <h1 translate={msg.title ? "no" : undefined} style={{ fontFamily: "var(--font-display)", fontSize: 30, margin: "0 0 18px", lineHeight: 1.2 }}>{msg.title || "A message for you"}</h1>
             {msg.mediaUrl && (msg.medium === "video"
               ? <video src={msg.mediaUrl} controls playsInline style={{ width: "100%", borderRadius: 12, background: "#000", marginBottom: 18 }}/>
               : <audio src={msg.mediaUrl} controls style={{ width: "100%", marginBottom: 18 }}/>)}
-            {msg.body && <div style={{ whiteSpace: "pre-wrap", fontSize: 18, lineHeight: 1.75, color: "#DDE3F0" }}>{msg.body}</div>}
+            {msg.body && <div translate="no" style={{ whiteSpace: "pre-wrap", fontSize: 18, lineHeight: 1.75, color: "#DDE3F0" }}>{msg.body}</div>}
             {msg.deliveredAt && (
               <div style={{ color: "#6B7FA8", fontSize: 13, marginTop: 22 }}>
                 Delivered by Final Pass Down on {new Date(msg.deliveredAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}

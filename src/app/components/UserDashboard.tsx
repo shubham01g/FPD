@@ -440,7 +440,7 @@ export function UserDashboard({ onNavigate }: UserDashboardProps) {
                   <button key={doc.id} className="evrow" style={{ borderColor: `${hue}26` }} onClick={() => onNavigate("file-cabinet")}>
                     <span className="evico" style={{ background: `${hue}1C`, color: hue }}><FileText size={16} /></span>
                     <div className="evbody">
-                      <div className="evtop"><span className="evt">{doc.name}</span></div>
+                      <div className="evtop"><span translate="no" className="evt">{doc.name}</span></div>
                       <div className="evmeta" style={{ color: hue }}>
                         {doc.category.charAt(0).toUpperCase() + doc.category.slice(1)} · {doc.size} {doc.sizeUnit} · {doc.uploaded}
                       </div>

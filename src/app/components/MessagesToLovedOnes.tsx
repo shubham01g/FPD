@@ -869,7 +869,7 @@ export function MessagesToLovedOnes() {
                           </div>
                           <div style={{ flex: 1, minWidth: 0 }}>
                             <div className="mrow-title">
-                              <span className="t">{m.title}</span>
+                              <span translate="no" className="t">{m.title}</span>
                               {m.status === "sealed" && <Lock size={11} color="#FFFFFF" />}
                             </div>
                             <div className="mrow-tags">
@@ -877,7 +877,7 @@ export function MessagesToLovedOnes() {
                               <span className="tag" style={{ background: `${tm.color}1A`, color: tm.color }}>{tm.short}{m.triggerDate ? ` · ${fmtTriggerDate(m.triggerDate)}` : ""}</span>
                               <span className="tag" style={{ background: `${sm.color}1A`, color: sm.color }}>{sm.label}</span>
                             </div>
-                            {!open && <div className="mrow-preview">{m.body}</div>}
+                            {!open && <div translate="no" className="mrow-preview">{m.body}</div>}
                           </div>
                           <span className="mrow-date">{m.created}</span>
                           {open ? <ChevronUp size={16} color={MUTED} /> : <ChevronDown size={16} color={MUTED} />}
@@ -908,7 +908,7 @@ export function MessagesToLovedOnes() {
                               </div>
                             )}
 
-                            <div className="mrow-text">{m.body}</div>
+                            <div translate="no" className="mrow-text">{m.body}</div>
 
                             <div className="mrow-foot">
                               <div className="mrow-when">

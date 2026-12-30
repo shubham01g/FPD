@@ -441,7 +441,7 @@ export function TravelPlanner() {
                     {trip.notes && (
                       <div className="callout" style={{ background: "rgba(217,165,94,0.06)", border: "1px solid rgba(217,165,94,0.15)" }}>
                         <div className="ck" style={{ color: WARN }}>NOTES</div>
-                        <div className="cv">{trip.notes}</div>
+                        <div translate="no" className="cv">{trip.notes}</div>
                       </div>
                     )}
 

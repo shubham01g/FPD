@@ -635,7 +635,7 @@ export function AccountSettings() {
                   <input ref={photoRef} type="file" accept="image/*" className="hidden" onChange={handlePhotoUpload}/>
                 </div>
                 <div>
-                  <div className="avatar-name">{user.name}</div>
+                  <div translate="no" className="avatar-name">{user.name}</div>
                   <div className="avatar-email">{user.email}</div>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
                     <button onClick={() => photoRef.current?.click()} disabled={photoBusy} className="btn-ghost">

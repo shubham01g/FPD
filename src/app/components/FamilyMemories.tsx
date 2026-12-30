@@ -709,8 +709,8 @@ export function FamilyMemories() {
                       <StoredImage className="thumb" src={m.mediaUrl} alt=""/>
                     </div>
                   )}
-                  <div className="r-title">{m.title}</div>
-                  <div className="r-desc">{m.description}</div>
+                  <div translate="no" className="r-title">{m.title}</div>
+                  <div translate="no" className="r-desc">{m.description}</div>
                   <div className="chiprow" style={{ marginTop: 12 }}>
                     {m.tags.map(tag => <span key={tag} className="tag">#{tag}</span>)}
                   </div>
@@ -746,9 +746,9 @@ export function FamilyMemories() {
                       <div className="vplay" title="No video file saved"><Video size={22} color="#FFFFFF" /></div>
                     )}
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div className="r-title">{vid.title}</div>
+                      <div translate="no" className="r-title">{vid.title}</div>
                       <div className="r-sub accent" style={{ marginBottom: 4 }}>Filmed: {vid.date}</div>
-                      <div className="r-desc">{vid.description}</div>
+                      <div translate="no" className="r-desc">{vid.description}</div>
                       <div className="r-meta">
                         <span className="txt">{vid.tags[0]}</span>
                         <span className="pill" style={{ background: "rgba(95,190,145,0.14)", color: "#D99A6B", marginLeft: "auto" }}>SECURED</span>
@@ -888,9 +888,9 @@ export function FamilyMemories() {
                       <div style={{ display: "flex", alignItems: "flex-start", gap: 16 }}>
                         <div className="r-icon"><Volume2 size={22}/></div>
                         <div style={{ flex: 1, minWidth: 0 }}>
-                          <div className="r-title">{msg.title}</div>
+                          <div translate="no" className="r-title">{msg.title}</div>
                           <div className="r-sub accent" style={{ marginBottom: 4 }}>For: {msg.recipient}</div>
-                          <div className="r-desc">{msg.description}</div>
+                          <div translate="no" className="r-desc">{msg.description}</div>
                           {msg.mediaUrl && <MemoryMedia value={msg.mediaUrl} video={false} style={{ marginTop:10 }}/>}
                           <div className="r-meta">
                             <span className="txt">Recorded {msg.date}</span>
@@ -960,7 +960,7 @@ export function FamilyMemories() {
                   )}
                   <div className="pad" style={{ padding: 22 }}>
                     <div className="r-top" style={{ marginBottom: 12 }}>
-                      <div style={{ color: TEXT, fontSize: 19, fontWeight: 500 }}>{g.title}</div>
+                      <div translate="no" style={{ color: TEXT, fontSize: 19, fontWeight: 500 }}>{g.title}</div>
                       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                         <span className="pill" style={{ background: s.bg, color: s.color }}>{s.label}</span>
                         <button title="Edit goal" onClick={() => editGoal(g)} style={{ color: MUTED, background: "none", border: "none", cursor: "pointer" }}><Edit2 size={14} /></button>
@@ -973,7 +973,7 @@ export function FamilyMemories() {
                         <div className="tile"><div className="tk">Projected Completion</div><div className="tv">{fmtGoalDate(g.targetDate) || "—"}</div></div>
                       </div>
                     )}
-                    {g.description && <div className="r-sub" style={{ marginTop: 6 }}>{g.description}</div>}
+                    {g.description && <div translate="no" className="r-sub" style={{ marginTop: 6 }}>{g.description}</div>}
                     {steps.length > 0 && (
                       <div style={{ marginTop: 14 }}>
                         <div className="eyebrow" style={{ marginBottom: 8, justifyContent: "space-between" }}>
@@ -1014,12 +1014,12 @@ export function FamilyMemories() {
                   <div style={{ display: "flex", alignItems: "flex-start", gap: 16 }}>
                     <div className="r-icon"><Trophy size={20} /></div>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div className="r-title">{a.title}</div>
+                      <div translate="no" className="r-title">{a.title}</div>
                       <div className="r-sub">{a.issuer} · {a.date}{a.childName ? ` · For ${a.childName}` : ""}</div>
                       <div style={{ marginTop: 8 }}>
                         <span className="tag" style={{ background: "rgba(255,255,255,0.05)", color: MUTED }}>{a.tags[0]}</span>
                       </div>
-                      {a.description && <div className="r-desc" style={{ marginTop: 6 }}>{a.description}</div>}
+                      {a.description && <div translate="no" className="r-desc" style={{ marginTop: 6 }}>{a.description}</div>}
                       <div style={{ marginTop: 12, display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
                         {(a.documents ?? []).map(d => (
                           <button key={d} className="tag" onClick={() => void openStoredFile(d, attachmentDisplayName(d))}

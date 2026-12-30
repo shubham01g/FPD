@@ -434,7 +434,7 @@ export function PetRecords() {
                   <div style={{ display: "flex", alignItems: "center", gap: 16, minWidth: 0 }}>
                     <div className="r-icon" style={{ width: 52, height: 52, borderRadius: 16 }}><PawPrint size={24}/></div>
                     <div>
-                      <div className="petname">{pet.name}</div>
+                      <div translate="no" className="petname">{pet.name}</div>
                       <div className="petmeta">{pet.breed} · {pet.gender} · {pet.colour} · Born {pet.dateOfBirth}{pet.microchip ? ` · Chip ${pet.microchip}` : ""}</div>
                     </div>
                   </div>
@@ -448,7 +448,7 @@ export function PetRecords() {
                     <h3 className="sec-title"><span className="tick"/>Emergency Pet Caretaker</h3>
                     {pet.caretakers.map((c,i) => (
                       <div key={i} className="petrow tile neg">
-                        <span className="nm">{c.name}</span>
+                        <span translate="no" className="nm">{c.name}</span>
                         <span className="ph">{c.phone}</span>
                       </div>
                     ))}
@@ -461,7 +461,7 @@ export function PetRecords() {
                     <h3 className="sec-title"><span className="tick"/>Long Term Pet Provider</h3>
                     {pet.providers.map((p,i) => (
                       <div key={i} className="petrow tile info">
-                        <span className="nm">{p.name}</span>
+                        <span translate="no" className="nm">{p.name}</span>
                         <span className="ph">{p.phone}</span>
                       </div>
                     ))}

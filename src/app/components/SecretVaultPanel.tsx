@@ -248,7 +248,7 @@ export function SecretVaultPanel({ onClose }: { onClose: () => void }) {
                 {docs.map((d) => (
                   <div key={d.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 12, border: `1px solid ${C.border}` }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{d.name}</div>
+                      <div translate="no" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{d.name}</div>
                       <div style={{ color: C.muted, fontSize: 13 }}>
                         {(d.file_size_bytes / 1024 / 1024).toFixed(1)} MB · {new Date(d.uploaded_at).toLocaleDateString()}
                       </div>

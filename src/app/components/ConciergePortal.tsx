@@ -216,7 +216,7 @@ function ClientDocuments({ client }: { client: WgClientRow }) {
           <div key={d.id} className="flex items-center gap-3 p-3 rounded-2xl" style={{ background:"rgba(255,255,255,0.03)", border:"1px solid rgba(255,255,255,0.06)" }}>
             <FileText size={14} color="#9CC7E6"/>
             <div className="flex-1 min-w-0">
-              <div className="truncate" style={{ color:"#E8EDF5", fontSize:14.5 }}>{d.name}</div>
+              <div translate="no" className="truncate" style={{ color:"#E8EDF5", fontSize:14.5 }}>{d.name}</div>
               <div style={{ color:"#8A9AB8", fontSize:12.5, ...MONO }}>{d.category.toUpperCase()} · {new Date(d.uploaded_at).toLocaleDateString("en-US", { month:"short", day:"numeric", year:"numeric" })}</div>
             </div>
             {d.url
@@ -314,7 +314,7 @@ function ClientCard({ client, onChanged }: { client: WgClientRow; onChanged: () 
                     <span style={{ color:"#E8EDF5", fontSize:14.5 }}>{fmtWhen(s.scheduled_at)}</span>
                     <span style={{ color:"#8A9AB8", fontSize:12.5, ...MONO }}>{s.status.toUpperCase()}{s.duration_minutes ? ` · ${s.duration_minutes} MIN` : ""}</span>
                   </div>
-                  {s.notes && <div style={{ color:"#8A9AB8", fontSize:13.5, marginTop:4, whiteSpace:"pre-wrap" }}>{s.notes}</div>}
+                  {s.notes && <div translate="no" style={{ color:"#8A9AB8", fontSize:13.5, marginTop:4, whiteSpace:"pre-wrap" }}>{s.notes}</div>}
                   {s.status === "scheduled" && (
                     <div className="flex gap-2 mt-2 flex-wrap">
                       <StartButton session={s} client={client}/>

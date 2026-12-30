@@ -36,6 +36,9 @@ test("a person's name is never read as a word", () => {
   assert.equal(t("Delete Will?"), "¿Eliminar Will?");
 });
 test("what a member wrote is not half-translated", () => {
+  const caps = createTranslator("es", { "SERVICE": "SERVICIO", "Order of {0}": "Orden de {0}" });
+  assert.equal(caps("Order of service"), "Orden de servicio"); // was "Orden de sERVICIO"
+  assert.equal(caps("SERVICE"), "SERVICIO");
   const w = createTranslator("es", { "Open {0}": "Abrir {0}", "Calendar": "Calendario", "{0} of {1}": "{0} de {1}", "{0} added": "{0} agregado", "{0} plan": "Plan {0}", "Hi {0},": "Hola, {0}:" });
   for (const s of ["Open house", "Open House Friday", "Photo of Grandma", "Money we added"]) assert.equal(w(s, true), null);
   assert.equal(w("Foundation plan", true), "Plan Foundation");

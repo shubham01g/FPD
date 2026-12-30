@@ -389,7 +389,7 @@ export function FavoritePlaces() {
                     <div style={{ display: "flex", alignItems: "flex-start", gap: 12, minWidth: 0 }}>
                       <div className="pico" style={{ background: meta.bg }}>{meta.emoji}</div>
                       <div style={{ minWidth: 0 }}>
-                        <div className="pname">{place.name}</div>
+                        <div translate="no" className="pname">{place.name}</div>
                         <div className="pcat" style={{ color: meta.color }}>{place.category.toUpperCase()}</div>
                         <div className="pstars">
                           {Array.from({ length: 5 }).map((_, i) => (

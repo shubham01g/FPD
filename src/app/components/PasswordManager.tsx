@@ -543,7 +543,7 @@ export function PasswordManager() {
                 <div className="pico"><Globe size={18}/></div>
                 <div style={{ flex:1, minWidth:0 }}>
                   <div className="ptitle-row">
-                    <span className="ptitle">{p.title}</span>
+                    <span translate="no" className="ptitle">{p.title}</span>
                     {p.importance && p.importance !== "normal" && (
                       <span className="pbadge" title={IMPORTANCE_META[p.importance].desc}
                         style={{ background:`${IMPORTANCE_META[p.importance].color}1F`, color:IMPORTANCE_META[p.importance].color }}>
@@ -578,7 +578,7 @@ export function PasswordManager() {
             {selected ? (
               <div className="card pad dpanel">
                 <div className="dhead">
-                  <div className="dname">{selected.title}</div>
+                  <div translate="no" className="dname">{selected.title}</div>
                   <div style={{ display:"flex", gap:2 }}>
                     <button className="icon-btn" onClick={() => openEditPw(selected)}><Edit2 size={13}/></button>
                     <button className="icon-btn" onClick={() => setSelected(null)}><X size={13}/></button>
@@ -636,7 +636,7 @@ export function PasswordManager() {
                 {selected.notes && (
                   <div className="notes-box">
                     <div className="tk">NOTES &amp; SIGN-IN PROCEDURES</div>
-                    <div className="tv">{selected.notes}</div>
+                    <div translate="no" className="tv">{selected.notes}</div>
                   </div>
                 )}
                 <AttachmentChips paths={selected.documents}/>

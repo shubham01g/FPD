@@ -208,6 +208,8 @@ export const CARLOS_TOPICS: Record<string, string> = {
 
   "2fa": `**Two-step verification** adds a 6-digit code at sign-in. Choose one method:\n\n1. **SMS text message** — a code texted to your phone\n2. **Email OTP** — a code emailed to you (only as strong as your email account)\n3. **Authenticator app** — Google Authenticator, Authy and the like (the strongest)\n\n**To turn it on:** **Billing & Earn → Account & Profile → Security & 2FA**, pick a method, then enter the code you receive to confirm.\n\n**Encryption:** files are encrypted in transit (TLS) and at rest (AES-256). Password Manager and Auto Pay logins are also encrypted on your device with your vault passphrase (PBKDF2, 600,000 rounds), so Final Pass Down can't read them.`,
 
+  "language": `**You can read the whole site in English or Spanish.**\n\n• **On a computer:** use the language menu (**EN / ES**) at the top of the page\n• **On a phone:** open the menu; the language choice is inside it\n\nYour choice is remembered on that device, and I answer in the same language. What you type and upload is never changed. Legal documents, consent wording, emails and exported files stay in English.`,
+
   "account": `**Account & Profile** has 4 tabs:\n\n• **Profile** — photo, name, email and phone\n• **Security & 2FA** — two-step verification and changing your password\n• **Encryption** — how your files and passwords are protected\n• **Notifications** — Email, Push and Storage Alerts (text-message notifications aren't available yet; texts are only used for sign-in codes)\n\n**Forgot your sign-in password?** Use "Forgot password" on the sign-in page to get a reset email.\n\nFind it at **Billing & Earn → Account & Profile**.`,
 
   "notifications": `The **bell** at the top of the portal shows your notifications: announcements from Final Pass Down and updates about your account. Open it to read them and mark them all read.\n\nTo get them on your phone or computer too, turn on **Push Notifications** in **Account & Profile → Notifications** and allow them when your browser asks.`,
@@ -256,6 +258,7 @@ export const CARLOS_TOPICS: Record<string, string> = {
 ═══════════════════════════════════════════════════════════════════ */
 export const CARLOS_RULES: [RegExp, string][] = [
   [/\b(ask carlos)\b/, "default"],
+  [/\b(languages?|translat\w+|(in|to) (spanish|english)|spanish)\b/, "language"],
   [/\b(refunds?|money back|(delete|close|remove) (my )?account)\b/, "cancel"],
   [/\b(terms of service|privacy policy|terms|arbitration|clickwrap)\b/, "legal"],
   [/\b(death cert\w*|coroner|probate|funeral home letters?|proof of (death|passing)|confirm\w* (of )?(passing|death)|legacy claims?|claim links?|submit (a )?claim)\b/, "confirmation of passing"],

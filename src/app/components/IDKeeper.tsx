@@ -396,7 +396,7 @@ export function IDKeeper() {
                   ))}
                 </div>
 
-                {r.notes && <div className="inotes">{r.notes}</div>}
+                {r.notes && <div translate="no" className="inotes">{r.notes}</div>}
 
                 {r.documentUrl && (
                   <div className="mt-3" style={{ borderRadius: 10, overflow: "hidden", maxHeight: 180 }}>

@@ -84,6 +84,8 @@ test("every suggestion chip and popular question gets a real answer", () => {
 
 /* Plain-English questions members and visitors really ask. */
 const CARLOS_CASES: [string, string][] = [
+  ["How do I change the language?", "language"],
+  ["Can I use the site in Spanish?", "language"],
   ["How do I replay the tour?", "getting started"],
   ["Where is the getting started guide?", "getting started"],
   ["how do I hide the guide", "getting started"],
@@ -159,6 +161,8 @@ test("Carlos sends plain questions to the right answer", () => {
 });
 
 const JOSH_CASES: [string, string][] = [
+  ["can members use the site in Spanish", "language"],
+  ["how does a claimant verify their ID", "legacy claims"],
   ["How do I activate a vault after someone passes?", "continuation"],
   ["activate the vault", "continuation"],
   ["mark a user as deceased", "legacy claims"],
@@ -262,6 +266,8 @@ test("Spanish: a page's name reaches its topic", () => {
 });
 
 const CARLOS_CASES_ES: [string, string][] = [
+  ["¿Cómo cambio el idioma?", "language"],
+  ["quiero verlo en inglés", "language"],
   ["¿Cómo me oriento en la plataforma?", "navigate"], ["¿Qué es un Contacto de Legado?", "legacy contact"],
   ["¿Cómo funciona la tarifa para Activar el Acceso al Legado?", "199"], ["¿Qué pasa con mi bóveda cuando yo fallezca?", "legacy vault"],
   ["¿Cómo funciona White Glove?", "white glove"], ["¿Qué diferencia hay entre los planes?", "plans"], ["¿Cómo configuro la 2FA?", "2fa"],
@@ -277,6 +283,7 @@ const CARLOS_CASES_ES: [string, string][] = [
   ["what is a legacy contact", "legacy contact"], ["how do I cancel", "cancel"], // English still works
 ];
 const JOSH_CASES_ES: [string, string][] = [
+  ["¿Cómo cambio el idioma?", "language"],
   ["¿Cómo activo una bóveda después de un fallecimiento?", "continuation"], ["marcar a un usuario como fallecido", "legacy claims"], ["¿cómo apruebo una identificación?", "verify id"],
   ["¿se cayó el sistema? el sistema está caído", "system health"], ["cambiar el precio de Foundation", "subscription config"], ["modo de mantenimiento", "settings"],
   ["invitar a un nuevo administrador", "admin team"], ["enviar un anuncio a todos los usuarios", "push notifications"], ["exportar usuarios en csv", "reports"], ["pagar a los afiliados", "payouts"],
