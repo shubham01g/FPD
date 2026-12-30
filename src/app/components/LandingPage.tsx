@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
 import { useLocation, useNavigate } from "react-router";
 import { useWLPackages } from "../context/WLPackagesContext";
 import type { WLPackage } from "../services/wlPackages";
@@ -206,6 +207,8 @@ function TopNav({ onStart, onSignIn, page, onNavigate }: { onStart: () => void; 
           <Mail size={14} /> Contact Us
         </button>
         <div className="hidden lg:block flex-shrink-0"><DownloadAppButton compact /></div>
+        {/* Phones have no room here: the language is at the top of the menu. */}
+        <div className="hidden sm:block flex-shrink-0"><LanguageSwitcher/></div>
         <button onClick={onSignIn} className={`fpd-shine hidden sm:block ${NAV_ITEM}`} style={NAV_ITEM_STYLE}>Sign In</button>
         <div className="flex-shrink-0"><PrimaryBtn onClick={onStart} compact className="fpd-nav-cta">Get Started</PrimaryBtn></div>
         <button className="xl:hidden flex-shrink-0 flex items-center justify-center rounded-xl ml-1" aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open}
@@ -216,6 +219,7 @@ function TopNav({ onStart, onSignIn, page, onNavigate }: { onStart: () => void; 
         /* Scrolls on short phones; Download App comes first so it and its
            instructions are on screen (they opened below the edge before). */
         <div className="xl:hidden px-6 pb-4 flex flex-col gap-1" style={{ background: "rgba(7,10,18,0.98)", borderBottom: "1px solid rgba(91,110,225,0.14)", maxHeight: "calc(100dvh - 84px)", overflowY: "auto", overscrollBehavior: "contain" }}>
+          <div className="sm:hidden px-3 pt-3"><LanguageSwitcher wide/></div>
           <div className="lg:hidden px-3 pt-3 pb-2"><DownloadAppButton menu /></div>
           {NAV_LINKS.map(([l, id]) => (
             <button key={l} onClick={() => go(id)} className="fpd-shine text-left px-3 py-2.5 rounded-lg transition-colors active:bg-[rgba(91,110,225,0.28)]" style={{ color: page === id ? "#FFFFFF" : SOFT, background: page === id ? "rgba(91,110,225,0.2)" : "transparent", fontSize: 17.5, borderLeft: page === id ? "3px solid " + ACCENT : "3px solid transparent" }}>{l}</button>
@@ -367,7 +371,7 @@ function Hero(_props: { onStart: () => void; onNavigate: (id: string) => void })
           <h1 className="fpd-seq" style={{ ...DISPLAY, fontSize: "clamp(2.75rem,6.5vw,5rem)", fontWeight: 800, lineHeight: 1.08, letterSpacing: "-0.03em", color: TEXT, margin: "22px 0 20px", ...seq(1) }}>
             Get Your Life Together
             <br />
-            <span style={{ background: `linear-gradient(120deg,${ACCENT},${HILITE})`, WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent", backgroundClip: "text", whiteSpace: "nowrap" }}>and Keep It</span>
+            <span style={{ background: `linear-gradient(120deg,${ACCENT},${HILITE})`, WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent", backgroundClip: "text" }}>and Keep It</span>
             <br />That Way
           </h1>
           <p className="fpd-seq" style={{ color: SOFT, fontSize: "clamp(1.05rem,3.6vw,1.5rem)", lineHeight: 1.7, maxWidth: 640, marginBottom: 20, ...seq(2) }}>

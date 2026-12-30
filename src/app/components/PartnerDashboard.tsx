@@ -5,6 +5,7 @@
    nothing here is demo data. The referral link lives here — the welcome email
    only links to this page. */
 import React, { useMemo, useState } from "react";
+import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
 import { useNavigate } from "react-router";
 import {
   LayoutDashboard, Users, Wallet, BookOpen, LogOut, ArrowLeft, Copy, Download,
@@ -152,6 +153,7 @@ export function PartnerDashboard({ data, onSignOut, onReload }: { data: PartnerD
               <div style={{ ...MONO, color: MUTED, fontSize: 12.5 }} className="truncate">{p.organization_name} · Tier {p.tier} · {rate}% commission</div>
             </div>
             <div className="flex items-center gap-2 flex-shrink-0">
+              <LanguageSwitcher/>
               <button onClick={onSignOut} className="md:hidden p-2 rounded-xl" aria-label="Sign out" style={{ color: MUTED }}><LogOut size={17}/></button>
               <div className="flex items-center justify-center rounded-full" aria-hidden
                 style={{ width: 38, height: 38, background: "rgba(91,110,225,0.2)", color: "#AEB9F5", fontSize: 14, fontWeight: 700 }}>{initials}</div>

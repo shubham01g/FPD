@@ -34,6 +34,12 @@ export function isTrustedLinkOrigin(origin: string | null | undefined): boolean 
   return false;
 }
 
+/** Where Didit sends someone back: the site they started from, if it's ours. */
+export function returnSite(origin: string | null | undefined): string {
+  const o = originOf(origin);
+  return o && (isTrustedLinkOrigin(o) || /^http:\/\/localhost(:\d+)?$/.test(o)) ? o : defaultOrigin();
+}
+
 /**
  * Origins allowed to call the API from a browser (CORS). Auth is a bearer
  * token, so this is looser: trusted origins plus Vercel previews and local dev.

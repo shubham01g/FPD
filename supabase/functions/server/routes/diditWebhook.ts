@@ -15,6 +15,7 @@
 import { Hono } from "npm:hono";
 import { adminClient } from "../lib/supabaseAdmin.ts";
 import { mapStatus, verifyDiditSignature } from "../lib/didit.ts";
+import { applyClaimDecision, type ClaimIdentityRow } from "../lib/claimIdentity.ts";
 import { applyDecision, diditConfig, fetchDecision, type IdentityRow } from "../lib/identity.ts";
 
 const diditWebhook = new Hono();
@@ -43,7 +44,16 @@ diditWebhook.post("/webhook", async (c) => {
 
   try {
     const { data: row } = await db.from("identity_verifications").select("*").eq("didit_session_id", sessionId).maybeSingle();
-    if (!row) return c.json({ ok: true, ignored: "unknown session" });
+    if (!row) {
+      // A legacy claimant's check (lib/claimIdentity.ts).
+      const { data: claimRow, error: claimErr } = await db.from("legacy_claim_identity").select("*").eq("didit_session_id", sessionId).maybeSingle();
+      if (claimErr) throw new Error(claimErr.message);
+      if (!claimRow) return c.json({ ok: true, ignored: "unknown session" });
+      if (mapStatus(String(evt.status ?? "")) !== "pending") {
+        await applyClaimDecision(claimRow as ClaimIdentityRow, (await fetchDecision(sessionId)) ?? evt.decision ?? { status: evt.status });
+      }
+      return c.json({ ok: true });
+    }
 
     const status = String(evt.status ?? "");
     if (mapStatus(status) === "pending") {

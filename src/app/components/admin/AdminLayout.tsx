@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { LanguageSwitcher } from "../../i18n/LanguageSwitcher";
 import {
   Crown, Users, Handshake, DollarSign, Settings,
   Code, Mail, Layers, LogOut, Bell, BarChart3,
@@ -123,7 +124,7 @@ export function AdminLayout({ currentPage, onNavigate, canOpen = () => true, onS
         onMouseEnter={e => { if (!active) e.currentTarget.style.background = "rgba(91,110,225,0.12)"; }}
         onMouseLeave={e => { if (!active) e.currentTarget.style.background = "transparent"; }}>
         <span style={{ flexShrink: 0, color: "#FFFFFF", display: "flex" }}>{item.icon}</span>
-        {!collapsed && <span style={{ fontSize: 15.5, fontWeight: active ? 650 : 500, flex: 1, minWidth: 0, textAlign: "left", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{item.label}</span>}
+        {!collapsed && <span style={{ fontSize: 15.5, fontWeight: active ? 650 : 500, flex: 1, minWidth: 0, textAlign: "left", lineHeight: 1.25 }}>{item.label}</span>}
         {!collapsed && item.badge && (
           <span style={{
             fontSize: 11, fontWeight: 700, letterSpacing: "0.02em", flexShrink: 0,
@@ -238,7 +239,7 @@ export function AdminLayout({ currentPage, onNavigate, canOpen = () => true, onS
               {collapsed ? <PanelLeft size={16}/> : <PanelLeftClose size={16}/>}
             </button>
             <div style={{ minWidth: 0 }}>
-              <div className="flex items-center gap-1.5" style={{ fontSize: 14, color: FAINT }}>
+              <div className="hidden sm:flex items-center gap-1.5" style={{ fontSize: 14, color: FAINT, whiteSpace: "nowrap" }}>
                 <span>{meta.group}</span><ChevronRight size={10}/><span style={{ color: "#6FAE8B" }}>{meta.label}</span>
               </div>
               <h1 style={{ fontSize: 21, fontWeight: 600, color: TEXT, lineHeight: 1.2, letterSpacing: "-0.01em", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{meta.label}</h1>
@@ -249,6 +250,7 @@ export function AdminLayout({ currentPage, onNavigate, canOpen = () => true, onS
             <div className="hidden md:block" style={{ color: MUTED, fontSize: 14.5, whiteSpace: "nowrap" }}>
               {new Date().toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}
             </div>
+            <LanguageSwitcher/>
             <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full" style={{ background: "rgba(229,62,62,0.1)", border: "1px solid rgba(229,62,62,0.25)" }}>
               <div style={{ width: 5, height: 5, borderRadius: "50%", background: DANGER, boxShadow: `0 0 6px ${DANGER}` }}/>
               <span style={{ color: DANGER, fontSize: 13.5, fontWeight: 600 }}>Restricted Access</span>

@@ -7,6 +7,7 @@
    Renders inside .fpd-fin, so it reuses that page's card, button and modal
    classes; the few extra rules are under .fpd-plaid. */
 import React, { useCallback, useEffect, useState } from "react";
+import { LegalLanguageNote } from "../../i18n/LanguageSwitcher";
 import { Landmark, RefreshCw, Link2, Unlink, X, AlertTriangle, CheckCircle, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { plaidApi, type PlaidItem, type PlaidStatus } from "../../services/plaidApi";
@@ -189,11 +190,12 @@ function ConsentModal({ consent, onClose, onAccepted }: {
   return (
     <div className="backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="card modal">
-        <div className="modal-head"><h3>{consent.title}</h3><button onClick={onClose}><X size={16}/></button></div>
+        <div className="modal-head"><h3 translate="no">{consent.title}</h3><button onClick={onClose}><X size={16}/></button></div>
         <div className="modal-body pc-consent">
-          {consent.paragraphs.map((p, i) => <p key={i}>{p}</p>)}
+          <LegalLanguageNote/>
+          {consent.paragraphs.map((p, i) => <p key={i} translate="no">{p}</p>)}
           <p><a href={consent.plaidPrivacyUrl} target="_blank" rel="noopener noreferrer" style={{ color: "#AEB9F5" }}>Plaid End User Privacy Policy</a></p>
-          <label><input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)}/> {consent.checkbox}</label>
+          <label><input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)}/> <span translate="no">{consent.checkbox}</span></label>
         </div>
         <div className="modal-foot">
           <button className="save" onClick={() => void accept()} disabled={!agreed || saving}>{saving ? "Saving…" : "Agree and continue"}</button>

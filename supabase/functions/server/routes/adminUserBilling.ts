@@ -1,6 +1,7 @@
 // Admin → one account's billing (mounted at /admin/user-billing, module
 // "users"): what the account has and has paid, and the actions that change
-// it — Refund & end, refund a one-time charge, comp (free) plan, change plan.
+// it — Refund & end, refund a one-time charge, comp (free) plan, change plan,
+// add a new card.
 //
 // Every refund is recorded in billing_refunds with the admin's email; the
 // webhook (charge.refunded) then reverses any affiliate commission.
@@ -13,6 +14,8 @@ import { findCustomer } from "../lib/billing/customers.ts";
 import { provisionSubscription, retrieveSubscription } from "../lib/billing/provision.ts";
 import { changePlan, liveSubscriptionRow, PlanChangeError } from "../lib/billing/planChange.ts";
 import { CatalogError } from "../lib/billing/catalog.ts";
+import { applyCardUpdate, type CardOnFile, cardOnFile, startCardUpdate } from "../lib/billing/cardUpdate.ts";
+import { returnSite } from "../lib/origins.ts";
 import { CompPeriodError, compPeriodFields, compUntil } from "../lib/billing/compPeriod.ts";
 import type { AdminUser } from "../middleware/adminAuth.ts";
 
@@ -49,8 +52,15 @@ userBilling.get("/:id", async (c) => {
 
   let invoices: Obj[] = [];
   let invoiceError: string | null = null;
+  let cardShown: CardOnFile | null = null;
+  let cardError: string | null = null;
   const customer = stripeMode() ? await findCustomer(id) : null;
   if (customer) {
+    try {
+      cardShown = await cardOnFile(id);
+    } catch (err) {
+      cardError = err instanceof Error ? err.message : String(err);
+    }
     try {
       const list = await stripe<{ data: Obj[] }>("GET", "/invoices", { customer, limit: 12 });
       invoices = list.data.map((i) => ({
@@ -67,7 +77,7 @@ userBilling.get("/:id", async (c) => {
     account: account.data, customers: customers.data ?? [], subscriptions: subs.data ?? [], consents: consents.data ?? [],
     usagePeriods: periods.data ?? [], closures: closures.data ?? [], refunds: refunds.data ?? [], payments: payments.data ?? [],
     wgCard: card.data ?? null, commissions: commissions.data ?? [], invoices, invoiceError, livemode: isLivemode(),
-    stripeCustomerId: customer,
+    stripeCustomerId: customer, card: cardShown, cardError,
   });
 });
 
@@ -218,6 +228,43 @@ userBilling.post("/:id/change-plan", async (c) => {
   const body = await c.req.json().catch(() => ({}));
   try {
     return c.json(await changePlan(c.req.param("id"), String(body.planId ?? ""), body.interval === "year" ? "year" : "month"));
+  } catch (err) {
+    return fail(c, err);
+  }
+});
+
+// POST /admin/user-billing/:id/card { reason } — a link to Stripe's own card
+// page for this member (lib/billing/cardUpdate.ts). The admin types the card
+// there while on the phone, or sends the link to the member. Nothing is charged.
+userBilling.post("/:id/card", async (c) => {
+  const stop = needsStripe(c);
+  if (stop) return stop;
+  const id = c.req.param("id");
+  const body = await c.req.json().catch(() => ({}));
+  const reason = String(body.reason ?? "").trim().slice(0, 400);
+  if (!reason) return c.json({ error: "A reason is required" }, 400);
+  const { data: user } = await adminClient().from("users").select("id, email, full_name, deceased_at").eq("id", id).maybeSingle();
+  if (!user) return c.json({ error: "User not found" }, 404);
+  if (user.deceased_at) return c.json({ error: "This account is marked deceased, so its card can't be changed." }, 409);
+  try {
+    const started = await startCardUpdate(user, returnSite(c.req.header("origin")), c.get("admin").email);
+    c.set("auditMeta" as never, { memberUserId: id, reason, checkoutSession: started.sessionId } as never);
+    return c.json(started);
+  } catch (err) {
+    return fail(c, err);
+  }
+});
+
+// GET /admin/user-billing/:id/card/:sessionId — is the card saved yet? Puts it
+// to use if the webhook hasn't already.
+userBilling.get("/:id/card/:sessionId", async (c) => {
+  const stop = needsStripe(c);
+  if (stop) return stop;
+  const sessionId = c.req.param("sessionId");
+  if (!/^cs_(test|live)_[A-Za-z0-9]+$/.test(sessionId)) return c.json({ error: "Unknown card request" }, 400);
+  try {
+    const card = await applyCardUpdate(sessionId, c.req.param("id"));
+    return c.json({ saved: Boolean(card), card });
   } catch (err) {
     return fail(c, err);
   }

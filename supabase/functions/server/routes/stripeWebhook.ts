@@ -26,6 +26,7 @@ import { attachOverageToRenewal } from "../lib/billing/usage.ts";
 import { recordCommission, restoreForWonDispute, reverseForDispute, reverseForRefund } from "../lib/billing/commissions.ts";
 import { userForCustomer } from "../lib/billing/customers.ts";
 import { usd } from "../lib/billing/consent.ts";
+import { applyCardUpdate } from "../lib/billing/cardUpdate.ts";
 import { overageDeclinedEmail, paymentFailedEmail, renewalReminderEmail } from "../lib/email.ts";
 import { saveAccountStatus, type StripeAccount } from "../lib/payoutAccounts.ts";
 import { activateInvitedPartner, ensurePartnerLogin, PARTNERSHIPS_MAILBOX, sameEmail, sendPartnerWelcome } from "../lib/partners.ts";
@@ -168,6 +169,8 @@ async function invoiceUser(inv: Obj): Promise<string | null> {
 async function onCheckoutCompleted(sessionId: string) {
   const db = adminClient();
   const session = await stripe<Obj>("GET", `/checkout/sessions/${sessionId}`, {}, { expand: ["payment_intent.payment_method"] });
+  // A card an admin added for a member: nothing was bought.
+  if (session.mode === "setup") { await applyCardUpdate(session.id); return; }
   let userId = (session.metadata?.userId ?? session.client_reference_id) as string | undefined;
   if (session.status !== "complete" || session.payment_status === "unpaid") return;
   const purchase = session.metadata?.purchaseType as string | undefined;

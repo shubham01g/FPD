@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { adminApi } from "../../services/adminApi";
 import { useAdminFetch } from "../../hooks/useAdminFetch";
 import { usePlans } from "../../utils/planCatalog";
+import { AdminUserCard, type CardOnFile } from "./AdminUserCard";
 import { DEFAULT_WAIVER, WaiverLengthPicker, waiverBody, type WaiverLength } from "./WaiverLength";
 
 /* One account's billing for admins (GET /admin/user-billing/:id): what it
@@ -15,6 +16,7 @@ interface Billing {
   account: Row; subscriptions: Row[]; consents: Row[]; usagePeriods: Row[]; closures: Row[];
   refunds: Row[]; payments: Row[]; wgCard: Row | null; commissions: Row[]; invoices: Row[];
   invoiceError: string | null; livemode: boolean; stripeCustomerId: string | null;
+  card?: CardOnFile | null; cardError?: string | null;
 }
 
 const MONO: React.CSSProperties = { fontFamily: "var(--font-mono)" };
@@ -80,6 +82,9 @@ export function AdminUserBillingPanel({ userId, onChanged }: { userId: string; o
         </div>
         <Btn onClick={() => refetch()}><RefreshCw size={12}/> Refresh</Btn>
       </div>
+
+      <AdminUserCard userId={userId} card={data.card ?? null} cardError={data.cardError ?? null} accountName={data.account.full_name}
+        deceased={Boolean(data.account.deceased_at)} onSaved={() => { refetch(); onChanged?.(); }}/>
 
       {/* Actions */}
       <div style={CARD}>

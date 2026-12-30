@@ -24,6 +24,7 @@
  * a click, synchronously, before the token is fetched (sendTab fills it in).
  */
 import React, { useEffect, useState } from "react";
+import { LegalLanguageNote } from "../i18n/LanguageSwitcher";
 import { toast } from "sonner";
 import {
   Activity, ExternalLink, MessageSquare, Mic, Video, ShieldCheck, Loader2, LogIn, RefreshCw, AlertTriangle,
@@ -269,8 +270,9 @@ export function VitalClone() {
 
         {phase.kind === "consent" && consent && (
           <div className="card consent">
-            <h2>{consent.title}</h2>
-            {consent.paragraphs.map((p, i) => <p key={i}>{p}</p>)}
+            <LegalLanguageNote/>
+            <h2 translate="no">{consent.title}</h2>
+            {consent.paragraphs.map((p, i) => <p key={i} translate="no">{p}</p>)}
             <p>
               Read Vital Clone's{" "}
               <a href={consent.termsUrl} target="_blank" rel="noopener noreferrer">Terms of Service</a> and{" "}
@@ -278,7 +280,7 @@ export function VitalClone() {
             </p>
             <label className="consent-box">
               <input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)} />
-              <span>{consent.checkbox}</span>
+              <span translate="no">{consent.checkbox}</span>
             </label>
             <div className="cta-row">
               <button className="btn-primary" onClick={() => void accept()} disabled={!agreed || saving}>

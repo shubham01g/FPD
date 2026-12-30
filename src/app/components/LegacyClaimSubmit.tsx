@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { publicApi } from "../services/publicApi";
 import { useAdminFetch } from "../hooks/useAdminFetch";
 import { FPD_EMAIL } from "../utils/fpdEmails";
+import { ClaimIdentityCheck, NO_IDENTITY, type ClaimIdentityState } from "./identity/ClaimIdentityCheck";
 
 /* The Legacy Claim Portal — the page a legacy contact reaches from the link an
    admin issues in Master Admin → Users → Deceased. No login: the token in the
@@ -28,7 +29,7 @@ interface ClaimSecurity {
 }
 
 interface DocSlot {
-  key: "death_certificate" | "claimant_id" | "will" | "power_of_attorney" | "obituary" | "hospital_records" | "other";
+  key: "death_certificate" | "will" | "power_of_attorney" | "obituary" | "hospital_records" | "other";
   label: string;
   required: boolean;
   hint: string;
@@ -47,7 +48,6 @@ interface ClaimRow {
   claimant_email: string;
   claimant_phone: string | null;
   claimant_relationship: string | null;
-  claimant_id_type: string | null;
   requested_access: string;
   death_cert_override: boolean;
   link_message: string | null;
@@ -57,6 +57,8 @@ interface ClaimRow {
   owner: { full_name: string; plan: string } | null;
   documents: { doc_type: DocSlot["key"]; file_name: string }[];
   security?: ClaimSecurity;
+  /** The claimant's Didit check (client 12-30, item 1). */
+  identity?: ClaimIdentityState;
 }
 
 /* What the form reads — pre-filled from the secure link. */
@@ -68,13 +70,13 @@ interface ClaimToken {
   claimantEmail: string;
   claimantPhone: string;
   relationship: string;
-  idType: string;
   accessRequested: string;
   tokenExpires: string;
   /** Documents already received from an earlier submission (admin asked for more). */
   onFile: Partial<Record<DocSlot["key"], string>>;
   deathCertOverride: boolean;
   security: ClaimSecurity;
+  identity: ClaimIdentityState;
   /** No date of death on the claim yet: the claimant gives it. */
   needDateOfDeath: boolean;
   /** Admin preview from Mark Deceased: nothing can be submitted. */
@@ -97,12 +99,12 @@ function toClaimToken(row: ClaimRow): ClaimToken {
     claimantEmail: row.claimant_email,
     claimantPhone: row.claimant_phone ?? "",
     relationship: row.claimant_relationship ?? "Legacy Contact",
-    idType: row.claimant_id_type ?? "Driver's License",
     accessRequested: row.requested_access,
     tokenExpires: new Date(row.token_expires_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
     onFile: Object.fromEntries(row.documents.map(d => [d.doc_type, d.file_name])),
     deathCertOverride: row.death_cert_override,
     security: row.security ?? NO_SECURITY,
+    identity: row.identity ?? NO_IDENTITY,
     needDateOfDeath: !row.date_of_death,
   };
 }
@@ -113,9 +115,9 @@ function previewToken(): ClaimToken {
   const name = new URLSearchParams(window.location.search).get("name")?.slice(0, 80) || "the account holder";
   return {
     claimId: "CLM-PREVIEW", deceasedName: name, deceasedPlan: "—", claimantName: "Legacy Contact", claimantEmail: "contact@example.com",
-    claimantPhone: "", relationship: "Legacy Contact", idType: "Driver's License", accessRequested: "Full Legacy Access",
+    claimantPhone: "", relationship: "Legacy Contact", accessRequested: "Full Legacy Access",
     tokenExpires: new Date(Date.now() + 30 * 86_400_000).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-    onFile: {}, deathCertOverride: false, security: NO_SECURITY, needDateOfDeath: false, preview: true,
+    onFile: {}, deathCertOverride: false, security: NO_SECURITY, identity: NO_IDENTITY, needDateOfDeath: false, preview: true,
   };
 }
 
@@ -144,8 +146,8 @@ function StepLabel({ step }: { step: Step }) {
   const map: Record<Step, string> = {
     intro: "Step 1 of 4 — Welcome",
     security: "Step 2 of 4 — Security Check",
-    identity: "Step 2 of 4 — Your Identity",
-    documents: "Step 3 of 4 — Upload Documents",
+    identity: "Step 2 of 4 — Your Details",
+    documents: "Step 3 of 4 — Documents & Identity",
     review: "Step 4 of 4 — Review & Submit",
     submitted: "Submitted",
   };
@@ -392,7 +394,6 @@ function SecurityCheck({ t, token, onPassed, onBack }: { t: ClaimToken; token: s
 function ClaimForm({ t, token }: { t: ClaimToken; token: string }) {
   const [step,   setStep]   = useState<Step>("intro");
   const [agreed, setAgreed] = useState(false);
-  const [showId, setShowId] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [securityPassed, setSecurityPassed] = useState(t.security.passed);
 
@@ -400,15 +401,13 @@ function ClaimForm({ t, token }: { t: ClaimToken; token: string }) {
   const [fullName,  setFullName]  = useState(t.claimantName);
   const [email,     setEmail]     = useState(t.claimantEmail);
   const [phone,     setPhone]     = useState(t.claimantPhone);
-  const [idType,    setIdType]    = useState(t.idType);
-  const [idNumber,  setIdNumber]  = useState("");
+  const [identity,  setIdentity]  = useState<ClaimIdentityState>(t.identity);
   const [dateOfDeath, setDateOfDeath] = useState("");
   const today = new Date().toISOString().slice(0, 10);
 
   /* Document slots */
   const [docs, setDocs] = useState<DocSlot[]>([
     { key: "death_certificate", label: "End-of-Life / Incapacitation Documents", required: true, icon: <FileText size={15} />, accepted: ".pdf,.jpg,.jpeg,.png", hint: "Coroner's report, police report, death certificate, or medical documents — official certified copy, PDF or clear photo", file: null },
-    { key: "claimant_id",       label: "Your Government ID",     required: true,  icon: <UserCheck size={15} />,      accepted: ".pdf,.jpg,.jpeg,.png",       hint: "Passport, driver's license, or state ID",                     file: null },
     { key: "will",              label: "Last Will & Testament",  required: false, icon: <FileCheck size={15} />,      accepted: ".pdf,.jpg,.jpeg,.png",       hint: "Notarized copy preferred",                                    file: null },
     { key: "power_of_attorney", label: "Power of Attorney",      required: false, icon: <FilePlus size={15} />,       accepted: ".pdf,.jpg,.jpeg,.png",       hint: "If applicable to your role",                                  file: null },
     { key: "obituary",          label: "Obituary or News Link",  required: false, icon: <Archive size={15} />,        accepted: ".pdf,.txt,.jpg,.png",        hint: "Newspaper, funeral home, or online obituary",                 file: null },
@@ -422,13 +421,15 @@ function ClaimForm({ t, token }: { t: ClaimToken; token: string }) {
 
   const [deathCertOverride, setDeathCertOverride] = useState(t.deathCertOverride);
 
+  const detailsOk = Boolean(fullName && email && phone && (!t.needDateOfDeath || dateOfDeath));
+
   /* A document counts if it is attached now or already on file from an
      earlier submission (the admin asked for more and re-opened the link). */
   const has = (key: DocSlot["key"]) => docs.find(d => d.key === key)?.file != null || Boolean(t.onFile[key]);
 
   /* Death cert is satisfied if uploaded OR override is checked */
   const deathCertOk = has("death_certificate") || deathCertOverride;
-  const requiredDocsOk = deathCertOk && docs.filter(d => d.required && d.key !== "death_certificate").every(d => has(d.key));
+  const readyToReview = deathCertOk && identity.done;
   const submittedCount = docs.filter(d => has(d.key)).length;
 
   async function handleSubmit() {
@@ -439,8 +440,6 @@ function ClaimForm({ t, token }: { t: ClaimToken; token: string }) {
     form.set("fullName", fullName);
     form.set("email", email);
     form.set("phone", phone);
-    form.set("idType", idType);
-    form.set("idLast4", idNumber);
     form.set("deathCertOverride", String(deathCertOverride));
     docs.forEach(d => { if (d.file) form.set(d.key, d.file); });
     try {
@@ -541,11 +540,11 @@ function ClaimForm({ t, token }: { t: ClaimToken; token: string }) {
             {/* What you'll need */}
             <div style={{ background: "#101728", borderRadius: 20, padding: 24,
               border: "1px solid rgba(91,110,225,0.1)", boxShadow: "0 2px 12px rgba(91,110,225,0.05)" }}>
-              <div style={{ fontSize: 10, color: "#8A9AB8", ...MONO, marginBottom: 14 }}>DOCUMENTS YOU'LL NEED</div>
+              <div style={{ fontSize: 10, color: "#8A9AB8", ...MONO, marginBottom: 14 }}>WHAT YOU'LL NEED</div>
               <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                 {[
                   { icon: <FileText size={14} />,       label: "End-of-Life / Incapacitation Documents", req: true, note: "Official certified coroner's report, police report, death certificate, or medical documents" },
-                  { icon: <UserCheck size={14} />,      label: "Your Government ID",          req: true,  note: "Passport, driver's license, or state-issued ID"                },
+                  { icon: <UserCheck size={14} />,      label: "Verify Your Identity",        req: true,  note: "A passport, driver's license or ID card and a short selfie, checked online by Didit" },
                   { icon: <FileCheck size={14} />,      label: "Last Will & Testament",       req: false, note: "Notarized copy if you have one"                                },
                   { icon: <FilePlus size={14} />,       label: "Power of Attorney",           req: false, note: "If applicable to your role"                                    },
                   { icon: <Archive size={14} />,        label: "Obituary",                    req: false, note: "Newspaper, funeral home listing, or news article"              },
@@ -617,7 +616,7 @@ function ClaimForm({ t, token }: { t: ClaimToken; token: string }) {
               border: "1px solid rgba(91,110,225,0.1)", boxShadow: "0 4px 24px rgba(91,110,225,0.07)" }}>
               <h2 style={{ fontFamily: "var(--font-display)", fontSize: 20, color: "#E8EDF5",
                 fontWeight: 800, marginBottom: 6 }}>
-                Confirm Your Identity
+                Your Details
               </h2>
               <p style={{ fontSize: 13, color: "#8A9AB8", marginBottom: 24 }}>
                 Some fields are pre-filled from your invitation. Please review and complete the rest.
@@ -666,40 +665,6 @@ function ClaimForm({ t, token }: { t: ClaimToken; token: string }) {
                       padding: "11px 14px", fontSize: 13, color: "#E8EDF5", outline: "none" }} />
                 </div>
 
-                {/* ID info */}
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-                  <div>
-                    <label style={{ fontSize: 10, color: "#8A9AB8", ...MONO, display: "block", marginBottom: 6 }}>
-                      ID TYPE <span style={{ color: "#FC8181" }}>*</span>
-                    </label>
-                    <select value={idType} onChange={e => setIdType(e.target.value)} className="fpd-select-dark"
-                      style={{ width: "100%", background: "rgba(255,255,255,0.06)", border: "none", borderRadius: 10,
-                        padding: "11px 14px", fontSize: 13, color: "#E8EDF5", outline: "none", appearance: "none" }}>
-                      <option>Passport</option>
-                      <option>{"Driver's License"}</option>
-                      <option>State ID</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label style={{ fontSize: 10, color: "#8A9AB8", ...MONO, display: "block", marginBottom: 6 }}>
-                      ID NUMBER (LAST 4 DIGITS) <span style={{ color: "#FC8181" }}>*</span>
-                    </label>
-                    <div style={{ position: "relative" }}>
-                      <input value={idNumber} onChange={e => setIdNumber(e.target.value)}
-                        maxLength={4}
-                        type={showId ? "text" : "password"}
-                        placeholder="••••"
-                        style={{ width: "100%", background: "rgba(255,255,255,0.06)", border: "none", borderRadius: 10,
-                          padding: "11px 40px 11px 14px", fontSize: 13, color: "#E8EDF5", outline: "none" }} />
-                      <button onClick={() => setShowId(!showId)} type="button"
-                        style={{ position: "absolute", right: 12, top: "50%", transform: "translateY(-50%)",
-                          background: "none", border: "none", cursor: "pointer", color: "#8A9AB8", padding: 2 }}>
-                        {showId ? <EyeOff size={14} /> : <Eye size={14} />}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
                 {/* Relationship (pre-filled, read-only) */}
                 <div>
                   <label style={{ fontSize: 10, color: "#8A9AB8", ...MONO, display: "block", marginBottom: 6 }}>
@@ -722,13 +687,13 @@ function ClaimForm({ t, token }: { t: ClaimToken; token: string }) {
                 Back
               </button>
               <button onClick={() => setStep("documents")}
-                disabled={!fullName || !email || !phone || !idNumber || (t.needDateOfDeath && !dateOfDeath)}
+                disabled={!detailsOk}
                 style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
                   padding: "14px 24px", borderRadius: 14, fontSize: 14, fontWeight: 700,
-                  background: (fullName && email && phone && idNumber && (!t.needDateOfDeath || dateOfDeath)) ? "linear-gradient(135deg,#5B6EE1,#7E6BD8)" : "rgba(91,110,225,0.15)",
-                  color: (fullName && email && phone && idNumber) ? "#fff" : "#8A9AB8",
-                  border: "none", cursor: (fullName && email && phone && idNumber) ? "pointer" : "default",
-                  boxShadow: (fullName && email && phone && idNumber) ? "0 6px 20px rgba(91,110,225,0.3)" : "none" }}>
+                  background: detailsOk ? "linear-gradient(135deg,#5B6EE1,#7E6BD8)" : "rgba(91,110,225,0.15)",
+                  color: detailsOk ? "#fff" : "#8A9AB8",
+                  border: "none", cursor: detailsOk ? "pointer" : "default",
+                  boxShadow: detailsOk ? "0 6px 20px rgba(91,110,225,0.3)" : "none" }}>
                 Continue to Documents <ChevronRight size={15} />
               </button>
             </div>
@@ -742,7 +707,7 @@ function ClaimForm({ t, token }: { t: ClaimToken; token: string }) {
               border: "1px solid rgba(91,110,225,0.1)", boxShadow: "0 4px 24px rgba(91,110,225,0.07)" }}>
               <h2 style={{ fontFamily: "var(--font-display)", fontSize: 20, color: "#E8EDF5",
                 fontWeight: 800, marginBottom: 6 }}>
-                Upload Documents
+                Documents & Identity
               </h2>
               <p style={{ fontSize: 13, color: "#8A9AB8", marginBottom: 6 }}>
                 Required documents are marked. Optional docs strengthen your claim.
@@ -758,7 +723,8 @@ function ClaimForm({ t, token }: { t: ClaimToken; token: string }) {
 
               <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
                 {docs.map(doc => (
-                  <div key={doc.key}>
+                  <React.Fragment key={doc.key}>
+                  <div>
                     <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
                       <span style={{ color: doc.required ? "#AEB9F5" : "#8A9AB8" }}>{doc.icon}</span>
                       <span style={{ fontSize: 14, fontWeight: 600, color: "#E8EDF5" }}>{doc.label}</span>
@@ -818,21 +784,27 @@ function ClaimForm({ t, token }: { t: ClaimToken; token: string }) {
                       </>
                     )}
                   </div>
+                  {doc.key === "death_certificate" && (
+                    <ClaimIdentityCheck token={token} state={identity} onState={setIdentity} preview={t.preview} />
+                  )}
+                  </React.Fragment>
                 ))}
               </div>
             </div>
 
-            {!requiredDocsOk && (
+            {!readyToReview && (
               <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 16px",
                 borderRadius: 12, background: "rgba(217,165,94,0.07)", border: "1px solid rgba(217,165,94,0.2)" }}>
                 <AlertTriangle size={14} color="#D9A55E" style={{ flexShrink: 0 }} />
                 <span style={{ fontSize: 13, color: "#D9A55E" }}>
-                  Please upload your Government ID and either the end-of-life / incapacitation documents or check the override option.
+                  {deathCertOk ? "Verify your identity to continue."
+                    : identity.done ? "Upload the end-of-life / incapacitation documents, or tick the box if you don't have them yet."
+                    : "Verify your identity, and upload the end-of-life / incapacitation documents or tick the box if you don't have them yet."}
                 </span>
               </div>
             )}
 
-            {deathCertOverride && requiredDocsOk && (
+            {deathCertOverride && readyToReview && (
               <div style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "12px 16px",
                 borderRadius: 12, background: "rgba(217,165,94,0.07)", border: "1px solid rgba(217,165,94,0.25)" }}>
                 <AlertTriangle size={14} color="#D9A55E" style={{ flexShrink: 0, marginTop: 1 }} />
@@ -850,13 +822,13 @@ function ClaimForm({ t, token }: { t: ClaimToken; token: string }) {
                   fontWeight: 600, cursor: "pointer" }}>
                 Back
               </button>
-              <button onClick={() => setStep("review")} disabled={!requiredDocsOk}
+              <button onClick={() => setStep("review")} disabled={!readyToReview}
                 style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
                   padding: "14px 24px", borderRadius: 14, fontSize: 14, fontWeight: 700,
-                  background: requiredDocsOk ? "linear-gradient(135deg,#5B6EE1,#7E6BD8)" : "rgba(91,110,225,0.15)",
-                  color: requiredDocsOk ? "#fff" : "#8A9AB8", border: "none",
-                  cursor: requiredDocsOk ? "pointer" : "default",
-                  boxShadow: requiredDocsOk ? "0 6px 20px rgba(91,110,225,0.3)" : "none" }}>
+                  background: readyToReview ? "linear-gradient(135deg,#5B6EE1,#7E6BD8)" : "rgba(91,110,225,0.15)",
+                  color: readyToReview ? "#fff" : "#8A9AB8", border: "none",
+                  cursor: readyToReview ? "pointer" : "default",
+                  boxShadow: readyToReview ? "0 6px 20px rgba(91,110,225,0.3)" : "none" }}>
                 Review Submission ({submittedCount} doc{submittedCount !== 1 ? "s" : ""}) <ChevronRight size={15} />
               </button>
             </div>
@@ -881,7 +853,7 @@ function ClaimForm({ t, token }: { t: ClaimToken; token: string }) {
                     { label: "Full Name",   val: fullName },
                     { label: "Email",       val: email    },
                     { label: "Phone",       val: phone    },
-                    { label: "ID Type",     val: idType   },
+                    { label: "Identity",    val: identity.status === "approved" ? "Verified by Didit" : "With our team for review" },
                     { label: "Relationship", val: t.relationship },
                     { label: "Access Level", val: t.accessRequested },
                   ].map(f => (

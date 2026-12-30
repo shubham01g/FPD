@@ -11,6 +11,8 @@ import { dirname, join } from "node:path";
 import {
   CARLOS_TOPICS, CARLOS_RULES, PAGE_TOPICS, CARLOS_SUGGESTIONS, carlosTopic, carlosAnswer, fillTokens,
 } from "./carlosGuide.ts";
+import { CARLOS_ES } from "./carlosGuide.es.ts";
+import { JOSH_ES } from "./joshGuide.es.ts";
 import { JOSH_TOPICS, JOSH_RULES, ADMIN_PAGE_TOPICS, JOSH_SUGGESTIONS, joshTopic, joshAnswer } from "./joshGuide.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -215,4 +217,93 @@ test("prices come from the live catalog, never typed into an answer", () => {
   assert.ok(!/\{[A-Z_]+\}/.test(carlosAnswer("what is disaster protection")), "a {TOKEN} was left unfilled");
   assert.ok(!/\{[A-Z_]+\}/.test(joshAnswer("white glove billing")), "a {TOKEN} was left unfilled");
   assert.equal(fillTokens("{SUPPORT}", {}), "support@finalpassdown.com");
+});
+
+/* ── Spanish ──────────────────────────────────────────────────────── */
+const es = JSON.parse(read("../i18n/lang/es.json")) as Record<string, string>;
+const tokens = (t: string) => [...new Set(t.match(/\{[A-Z_]+\}|\{\{\w+\}\}/g) ?? [])].sort();
+
+test("Spanish: every topic has an answer with the same live values, links and tables", () => {
+  for (const [name, en, pack] of [["Carlos", CARLOS_TOPICS, CARLOS_ES], ["Josh", JOSH_TOPICS, JOSH_ES]] as const) {
+    assert.deepEqual(Object.keys(pack.topics).sort(), Object.keys(en).sort(), `${name}: topics differ`);
+    for (const [k, v] of Object.entries(en)) {
+      const t = pack.topics[k];
+      assert.deepEqual(tokens(t), tokens(v), `${name} "${k}": {TOKENS} differ`);
+      const rows = (x: string) => x.split("\n").filter((l) => l.startsWith("|")).length;
+      assert.equal(rows(t), rows(v), `${name} "${k}": table rows differ`);
+      assert.equal((t.match(/\*\*/g) ?? []).length % 2, 0, `${name} "${k}": a ** is not closed`);
+      assert.deepEqual((t.match(/\d+%/g) ?? []).sort(), (v.match(/\d+%/g) ?? []).sort(), `${name} "${k}": percentages differ`);
+    }
+    for (const [re, key] of pack.rules) assert.ok(en[key], `${name} rule ${re} → missing "${key}"`);
+  }
+});
+
+test("Spanish: the menu names in the answers are the ones on screen", () => {
+  for (const { id, label } of memberNav) {
+    const shown = es[label] ?? label;
+    assert.ok(CARLOS_ES.topics.navigate.includes(shown), `"${shown}" (${id}) is not in Carlos's list of sections`);
+  }
+  for (const { label } of adminNav) {
+    const shown = es[label] ?? label;
+    assert.ok(Object.values(JOSH_ES.topics).some((t) => t.includes(shown)), `Josh never names "${shown}"`);
+  }
+});
+
+test("Spanish: a page's name reaches its topic", () => {
+  const misses: string[] = [];
+  const ask = (label: string) => [`¿Cómo funciona ${es[label] ?? label}?`, `¿Dónde está ${es[label] ?? label}?`];
+  for (const { id, label } of memberNav) for (const q of ask(label)) if (carlosTopic(q, CARLOS_ES) !== PAGE_TOPICS[id]) misses.push(`Carlos "${q}" → ${carlosTopic(q, CARLOS_ES)} (want ${PAGE_TOPICS[id]})`);
+  for (const { id, label } of [...adminNav, ...commandTabs]) {
+    if (label === "Master Admin") continue;
+    const q = ask(label)[0];
+    if (joshTopic(q, JOSH_ES) !== ADMIN_PAGE_TOPICS[id]) misses.push(`Josh "${q}" → ${joshTopic(q, JOSH_ES)} (want ${ADMIN_PAGE_TOPICS[id]})`);
+  }
+  assert.deepEqual(misses, []);
+});
+
+const CARLOS_CASES_ES: [string, string][] = [
+  ["¿Cómo me oriento en la plataforma?", "navigate"], ["¿Qué es un Contacto de Legado?", "legacy contact"],
+  ["¿Cómo funciona la tarifa para Activar el Acceso al Legado?", "199"], ["¿Qué pasa con mi bóveda cuando yo fallezca?", "legacy vault"],
+  ["¿Cómo funciona White Glove?", "white glove"], ["¿Qué diferencia hay entre los planes?", "plans"], ["¿Cómo configuro la 2FA?", "2fa"],
+  ["¿Cómo envío los recibos a mi contador?", "receipts"], ["¿Qué es la Protección ante desastres?", "disaster"], ["¿Cómo abro Vital Clone?", "vital clone"],
+  ["olvide mi contraseña", "account"], ["olvidé la frase de acceso", "password"], ["¿cómo cancelo mi plan?", "cancel"], ["quiero un reembolso", "cancel"], ["borrar mi cuenta", "cancel"],
+  ["¿quién cuida a mi perro?", "pet emergency contact"], ["vacunas de mi perro", "pet"], ["¿cuánto cuesta?", "plans"], ["hay un plan gratis", "plans"],
+  ["me quedé sin espacio", "storage"], ["actualizar mi tarjeta", "storage"], ["¿cómo subo un documento?", "file cabinet"], ["crear una carpeta nueva", "file cabinet"],
+  ["poliza de vida", "insurance"], ["mi pasaporte", "id keeper"], ["¿qué documentos piden para una reclamación?", "confirmation of passing"], ["certificado de defunción", "confirmation of passing"],
+  ["¿dónde está mi testamento?", "wills"], ["música para el funeral", "final wishes"], ["dejar un video para mi hija", "messages"], ["mi carro", "assets"], ["mis alergias", "medical"],
+  ["recordatorios de cumpleaños", "organize"], ["instalar en mi iphone", "install app"], ["¿mis datos están cifrados?", "2fa"], ["¿es seguro?", "security"], ["hablar con una persona", "support"],
+  ["¿cómo gano dinero refiriendo amigos?", "affiliate"], ["conectar mi banco", "plaid"], ["préstamos e hipoteca", "financial"], ["escanear un documento", "scan"],
+  ["¿cómo me registro?", "signup"], ["viaje a Italia", "travel"], ["horario de fútbol", "kids"], ["restaurante favorito", "favorite places"], ["cuenta de luz", "utilities"], ["¿cómo repito el recorrido?", "getting started"], ["hola", "default"], ["¿quién es Carlos?", "default"],
+  ["what is a legacy contact", "legacy contact"], ["how do I cancel", "cancel"], // English still works
+];
+const JOSH_CASES_ES: [string, string][] = [
+  ["¿Cómo activo una bóveda después de un fallecimiento?", "continuation"], ["marcar a un usuario como fallecido", "legacy claims"], ["¿cómo apruebo una identificación?", "verify id"],
+  ["¿se cayó el sistema? el sistema está caído", "system health"], ["cambiar el precio de Foundation", "subscription config"], ["modo de mantenimiento", "settings"],
+  ["invitar a un nuevo administrador", "admin team"], ["enviar un anuncio a todos los usuarios", "push notifications"], ["exportar usuarios en csv", "reports"], ["pagar a los afiliados", "payouts"],
+  ["tarjeta nueva para un miembro", "users"], ["suspender un usuario", "users"], ["claves de API", "enterprise api"], ["¿quién cambió esta cuenta?", "audit log"], ["MRR de este mes", "revenue"], ["conceder acceso de emergencia", "disaster recovery"], ["hola", "default"],
+  ["mark a user as deceased", "legacy claims"],
+];
+test("Spanish: plain questions reach the right answer", () => {
+  const wrong = CARLOS_CASES_ES.filter(([q, w]) => carlosTopic(q, CARLOS_ES) !== w).map(([q, w]) => `Carlos "${q}" → ${carlosTopic(q, CARLOS_ES)} (want ${w})`)
+    .concat(JOSH_CASES_ES.filter(([q, w]) => joshTopic(q, JOSH_ES) !== w).map(([q, w]) => `Josh "${q}" → ${joshTopic(q, JOSH_ES)} (want ${w})`))
+    .concat(CARLOS_ES.suggestions.filter((q) => !carlosTopic(q, CARLOS_ES)), JOSH_ES.suggestions.filter((q) => !joshTopic(q, JOSH_ES)));
+  assert.deepEqual(wrong, []);
+});
+
+test("Spanish: the translated question buttons reach the same answer, and an answer survives a switch to English", () => {
+  const popular = [...read("../components/AIAgent.tsx").matchAll(/\{ q: "([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(popular.length >= 6);
+  for (const q of popular) assert.equal(carlosTopic(es[q], CARLOS_ES), carlosTopic(q), q);
+  assert.equal(carlosAnswer("quiero un reembolso", {}, null, "cancel"), carlosAnswer("how do I cancel", {}));
+  assert.equal(joshAnswer("tarjeta nueva", {}, null, "users"), joshAnswer("how do I suspend a user", {}));
+});
+
+test("Spanish: live values are worded in Spanish, and nothing is left unfilled", () => {
+  const plans = [{ name: "Starter", price_monthly: 1.99, price_annual: 0, storage_gb: 1, max_contacts: 1, overage_rate: 0, pass_days: 14 }, { name: "Legacy Vault", price_monthly: 129.99, price_annual: 1247.9, storage_gb: 1024, max_contacts: -1, overage_rate: 0.4 }];
+  const table = carlosAnswer("¿cuánto cuesta?", { plans }, CARLOS_ES);
+  assert.match(table, /\| Starter \| \$1\.99 una sola vez por 14 días .*\| Se detiene en 1 GB \|/); assert.match(table, /\| Legacy Vault \| \$129\.99 \| \$1247\.90\/año \| 1 TB \| Ilimitados \| \$0\.40\/GB \|/);
+  assert.match(carlosAnswer("how much does it cost", { plans }), /\| Legacy Vault \| \$129\.99 \| \$1247\.90\/yr \| 1 TB \| Unlimited \| \$0\.40\/GB \|/);
+  assert.match(carlosAnswer("la tarifa de legado", { feeAmount: 199, feeMonths: 24 }, CARLOS_ES), /\$199.*24 meses/s);
+  assert.match(carlosAnswer("xyzzy", {}, CARLOS_ES), /No tengo una respuesta.*support@finalpassdown\.com/s);
+  for (const t of [...Object.values(CARLOS_ES.topics), ...Object.values(JOSH_ES.topics)]) assert.ok(!/(?<!\{)\{[A-Z_]+\}(?!\})/.test(fillTokens(t, {}, CARLOS_ES.words)));
 });

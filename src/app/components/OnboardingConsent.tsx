@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { LegalLanguageNote } from "../i18n/LanguageSwitcher";
 import { AlertCircle, ArrowDown, Check, CheckCircle2, ExternalLink, Loader2, Lock, LogOut, ShieldCheck } from "lucide-react";
 import { FpdLogo } from "./FpdLogo";
 import {
@@ -230,15 +231,16 @@ function Agreement({ disclosure, email, onAccepted, onSignOut }: {
 
   return (
     <Shell email={email} onSignOut={onSignOut}>
-      <h1>{disclosure.title}</h1>
-      <p className="intro">{disclosure.intro}</p>
+      <h1 translate="no">{disclosure.title}</h1>
+      <p className="intro" translate="no">{disclosure.intro}</p>
+      <LegalLanguageNote/>
 
       <div className="reader">
         <div className="bar" style={{ width: `${Math.round(progress * 100)}%` }} aria-hidden/>
         <div ref={scrollRef} className="scroll" onScroll={measure} tabIndex={0} role="region"
           aria-label="Legal disclosures — scroll to the end to unlock the agreement boxes">
           {disclosure.pillars.map(p => (
-            <div className="pillar" key={p.n}>
+            <div className="pillar" key={p.n} translate="no">
               <div className="num" aria-hidden>{p.n}</div>
               <div>
                 <h2>Pillar {p.n}: {p.title}</h2>
@@ -276,7 +278,7 @@ function Agreement({ disclosure, email, onAccepted, onSignOut }: {
               <input type="checkbox" checked={on} disabled={!unlocked || busy} onChange={() => toggle(c.id)}
                 aria-describedby={`consent-${c.id}`}/>
               <span className="tick" aria-hidden>{on ? <Check size={15} strokeWidth={3}/> : unlocked ? null : <Lock size={11} color={MUTED}/>}</span>
-              <div>
+              <div translate="no">
                 <b>{i + 1}. {c.title}</b>
                 <span className="txt" id={`consent-${c.id}`}>{c.text}</span>
               </div>

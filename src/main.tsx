@@ -6,6 +6,7 @@
   import { initGlowCursor } from "./app/glowCursor";
   import { initInstallPrompt, onUpdateReady, registerServiceWorker } from "./app/pwa";
   import { initNetStatus } from "./app/services/netStatus";
+  import { initLanguage } from "./app/i18n/translate";
 
   initGlowCursor();
   // Before render: `beforeinstallprompt` can fire earlier than React mounts.
@@ -24,4 +25,5 @@
     });
   });
   registerServiceWorker();
-  createRoot(document.getElementById("root")!).render(<App />);
+  // The chosen language is loaded first, so the page never flashes in English.
+  void initLanguage().catch(() => {}).then(() => createRoot(document.getElementById("root")!).render(<App />));
