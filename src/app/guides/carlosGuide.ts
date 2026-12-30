@@ -26,12 +26,22 @@ export interface GuideContext {
   drMonthly?: number | null;
   drYearly?: number | null;
   supportEmail?: string | null;
+  /** Languages switched on besides English ("es"); none = English only. */
+  languages?: string[];
 }
 
 export interface GuidePlan { name: string; price_monthly: number; price_annual: number; storage_gb: number; max_contacts: number; overage_rate: number; pass_days?: number | null }
 
+/** "English or Spanish", in the guide's own language. */
+const languageNames = (codes: string[], lang: string) =>
+  new Intl.ListFormat(lang, { type: "disjunction" }).format(["en", ...codes].map((c) => new Intl.DisplayNames(lang, { type: "language" }).of(c) ?? c));
+
+/** The answer about languages while only English is switched on. */
+export const ENGLISH_ONLY = "Final Pass Down is in **English** only for now.";
+
 /** The words around live values, and the answers that are not a topic. */
 export interface GuideWords {
+  lang: string;
   fee: string; feeMonths: (n: number) => string; feeMonthsUnknown: string;
   wgSetup: string; wgSession: (price: string) => string; wgSessionUnknown: string;
   partnerFee: (price: string) => string; partnerFeeUnknown: string;
@@ -52,6 +62,7 @@ export interface GuidePack {
 }
 
 const EN_WORDS: GuideWords = {
+  lang: "en",
   fee: "a one-time fee (the amount is on that page)",
   feeMonths: (n) => `${n} months`, feeMonthsUnknown: "the period shown on that page",
   wgSetup: "a one-time setup fee",
@@ -81,6 +92,7 @@ export function fillTokens(text: string, ctx: GuideContext = {}, w: GuideWords =
     DR_PRICE: has(ctx.drMonthly) && has(ctx.drYearly)
       ? w.drPrice(usd(ctx.drMonthly), usd(ctx.drYearly))
       : w.drPriceUnknown,
+    LANGUAGES: languageNames(ctx.languages ?? [], w.lang),
     SUPPORT: ctx.supportEmail || "support@finalpassdown.com",
   };
   return text.replace(/\{([A-Z_]+)\}/g, (m, k: string) => map[k] ?? m);
@@ -208,7 +220,7 @@ export const CARLOS_TOPICS: Record<string, string> = {
 
   "2fa": `**Two-step verification** adds a 6-digit code at sign-in. Choose one method:\n\n1. **SMS text message** — a code texted to your phone\n2. **Email OTP** — a code emailed to you (only as strong as your email account)\n3. **Authenticator app** — Google Authenticator, Authy and the like (the strongest)\n\n**To turn it on:** **Billing & Earn → Account & Profile → Security & 2FA**, pick a method, then enter the code you receive to confirm.\n\n**Encryption:** files are encrypted in transit (TLS) and at rest (AES-256). Password Manager and Auto Pay logins are also encrypted on your device with your vault passphrase (PBKDF2, 600,000 rounds), so Final Pass Down can't read them.`,
 
-  "language": `**You can read the whole site in English or Spanish.**\n\n• **On a computer:** use the language menu (**EN / ES**) at the top of the page\n• **On a phone:** open the menu; the language choice is inside it\n\nYour choice is remembered on that device, and I answer in the same language. What you type and upload is never changed. Legal documents, consent wording, emails and exported files stay in English.`,
+  "language": `**You can read the whole site in {LANGUAGES}.**\n\n• **On a computer:** use the language menu (the globe) at the top of the page\n• **On a phone:** open the menu; the language choice is inside it\n\nYour choice is saved on your account, so it follows you to other devices, and I answer in the same language. The emails we send you follow it too. What you type and upload is never changed. Legal documents, consent wording and exported files stay in English.`,
 
   "account": `**Account & Profile** has 4 tabs:\n\n• **Profile** — photo, name, email and phone\n• **Security & 2FA** — two-step verification and changing your password\n• **Encryption** — how your files and passwords are protected\n• **Notifications** — Email, Push and Storage Alerts (text-message notifications aren't available yet; texts are only used for sign-in codes)\n\n**Forgot your sign-in password?** Use "Forgot password" on the sign-in page to get a reset email.\n\nFind it at **Billing & Earn → Account & Profile**.`,
 
@@ -375,6 +387,7 @@ export const carlosTopic = (query: string, pack?: GuidePack | null) => findTopic
 export function carlosAnswer(query: string, ctx: GuideContext = {}, pack?: GuidePack | null, known?: string | null): string {
   const topic = carlosTopic(query, pack) ?? known, w = pack?.words ?? EN_WORDS;
   if (topic === "plans" && ctx.plans?.length) return fillTokens(`**${w.plansTitle}**\n\n${plansTable(ctx.plans, w)}\n\n${w.plansAfter}`, ctx, w);
+  if (topic === "language" && !ctx.languages?.length) return ENGLISH_ONLY;
   if (topic) return fillTokens(pack?.topics[topic] ?? CARLOS_TOPICS[topic], ctx, w);
   return fillTokens(w.notFound(query), ctx, w);
 }

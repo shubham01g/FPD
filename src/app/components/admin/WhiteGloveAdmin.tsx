@@ -458,7 +458,7 @@ export function WhiteGloveAdmin() {
         ].map(s => (
           <div key={s.label} className="p-5 rounded-2xl" style={CARD}>
             <div style={{ fontFamily:"var(--font-display)", fontSize:35.5, color:s.color }}>{s.value}</div>
-            <div style={{ color:"#8A9AB8", fontSize:15, marginTop:2 }}>{s.label}</div>
+            <div data-i18n="people" style={{ color:"#8A9AB8", fontSize:15, marginTop:2 }}>{s.label}</div>
           </div>
         ))}
       </div>
@@ -492,7 +492,7 @@ export function WhiteGloveAdmin() {
       </div>
 
       {/* Filter + client list */}
-      <div className="flex gap-1 p-1 rounded-2xl w-fit" style={{ background:"#0A0F1A", border:"1px solid rgba(91,167,214,0.3)" }}>
+      <div data-i18n="people" className="flex gap-1 p-1 rounded-2xl w-fit" style={{ background:"#0A0F1A", border:"1px solid rgba(91,167,214,0.3)" }}>
         {([["all","All"],["intake","Intake"],["active","Active"],["completed","Completed"],["paused","Paused"]] as [ClientStatus|"all",string][]).map(([id,label]) => (
           <button key={id} onClick={() => setFilter(id)}
             className="px-4 py-2 rounded-xl text-sm font-semibold transition-all"

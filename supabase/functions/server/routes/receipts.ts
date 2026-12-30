@@ -91,7 +91,7 @@ receipts.post("/email-package", async (c) => {
 
   try {
     await sendEmail({
-      to,
+      to, onBehalfOf: user.id,
       ...receiptPackageEmail({
         ownerName: owner?.full_name ?? "", ownerEmail: user.email, period, count: rows.length,
         total: `$${total.toFixed(2)}`, images, linkDays: LINK_DAYS, csvAttached: includeCSV,

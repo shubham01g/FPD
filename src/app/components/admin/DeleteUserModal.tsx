@@ -66,7 +66,7 @@ export function DeleteUserModal({ user, onClose, onDeleted }: Props) {
             </div>
           </div>
           <div>
-            <label style={{ fontSize: 10, color: "#8A9AB8", fontFamily: "var(--font-mono)", display: "block", marginBottom: 6 }}>
+            <label style={{ fontSize: 10, color: "#8A9AB8", fontFamily: "var(--font-mono)", display: "block", marginBottom: 6 }} data-i18n="confirm">
               TYPE <span style={{ color: "#E8EDF5" }}>{user.email}</span> TO CONFIRM
             </label>
             <input value={typed} onChange={e => setTyped(e.target.value)} autoFocus disabled={deleting}

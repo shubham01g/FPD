@@ -4,6 +4,7 @@ import { usePlatform } from "../services/platform";
 import { JOSH_TOPICS, JOSH_SUGGESTIONS, joshAnswer, joshTopic } from "../guides/joshGuide";
 import { fillTokens, type GuideContext } from "../guides/carlosGuide";
 import { useGuidePack } from "../guides/useGuidePack";
+import { useOfferedLanguages } from "../i18n/LanguageSwitcher";
 
 const MONO: React.CSSProperties = { fontFamily:"var(--font-mono)" };
 interface Message { id:string; role:"user"|"agent"; text:string; time:string; topic?:string|null; }
@@ -59,6 +60,7 @@ export function AdminAIAgent({ inline = false, open: openProp, onClose }: { inli
     wgSetup: platform.prices.whiteGloveSetup, wgSession: platform.prices.whiteGloveSession,
     partnerFee: platform.prices.partnerSetup, drMonthly: platform.prices.drMonthly, drYearly: platform.prices.drYearly,
     supportEmail: platform.support.email || null,
+    languages: useOfferedLanguages().map(l => l.code).filter(c => c !== "en"),
   };
   const pack = useGuidePack("josh");
   const answer = (question: string, topic?: string | null) => question ? joshAnswer(question, ctx, pack, topic) : fillTokens((pack?.topics ?? JOSH_TOPICS)["default"], ctx, pack?.words);

@@ -1,3 +1,4 @@
+import { currentLanguage, offeredLanguages } from "../i18n/translate";
 import { storedReferral } from "../utils/referral";
 import { AuthError } from "@supabase/supabase-js";
 import { supabase, isSupabaseConfigured } from "./supabase";
@@ -85,6 +86,9 @@ export async function signUpWithPassword(
       emailRedirectTo: `${window.location.origin}${afterConfirmPath}`,
       data: {
         full_name: fullName,
+        // The first emails are written in it. Not sent while there is only
+        // English: nobody chose it, and it would stick once others go live.
+        language: offeredLanguages().length > 1 ? currentLanguage() : undefined,
         gender: demographics?.gender || undefined,
         birthdate: demographics?.birthdate || undefined,
         country: demographics?.country || undefined,

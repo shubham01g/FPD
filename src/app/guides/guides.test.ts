@@ -314,3 +314,12 @@ test("Spanish: live values are worded in Spanish, and nothing is left unfilled",
   assert.match(carlosAnswer("xyzzy", {}, CARLOS_ES), /No tengo una respuesta.*support@finalpassdown\.com/s);
   for (const t of [...Object.values(CARLOS_ES.topics), ...Object.values(JOSH_ES.topics)]) assert.ok(!/(?<!\{)\{[A-Z_]+\}(?!\})/.test(fillTokens(t, {}, CARLOS_ES.words)));
 });
+
+test("the answer about languages names only the ones switched on", () => {
+  for (const ask of [carlosAnswer, joshAnswer]) {
+    assert.match(ask("Can I use the site in Spanish?", {}), /English\*\* only/);
+    assert.match(ask("Can I use the site in Spanish?", { languages: ["es"] }), /in English or Spanish\./);
+    assert.match(ask("Can I use the site in Spanish?", { languages: ["es", "zh"] }), /in English, Spanish, or Chinese\./);
+  }
+  assert.match(carlosAnswer("¿Cómo cambio el idioma?", { languages: ["es"] }, CARLOS_ES), /en inglés o español\./);
+});

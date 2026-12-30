@@ -727,7 +727,7 @@ function FamilyStory({ onStart }: { onStart: () => void }) {
         </div>
         <div className="order-1 lg:order-2">
           <Kicker className="fpd-seq" style={seq(0)}>When You're Gone</Kicker>
-          <h2 className="fpd-seq" style={{ ...DISPLAY, fontSize: "clamp(2.5rem,5vw,3.8rem)", fontWeight: 700, color: TEXT, lineHeight: 1.15, margin: "18px 0 20px", letterSpacing: "-0.02em", ...seq(1) }}>
+          <h2 className="fpd-seq" style={{ ...DISPLAY, fontSize: "clamp(2.5rem,5vw,3.8rem)", fontWeight: 700, color: TEXT, lineHeight: 1.15, margin: "18px 0 20px", letterSpacing: "-0.02em", ...seq(1) }} data-i18n="family">
             What Happens to Your<br />
             <span style={{ color: "#6FAE8B" }}>Family When You're Gone?</span>
           </h2>
@@ -867,7 +867,7 @@ function Pricing({ onStart }: { onStart: () => void }) {
                   {rows.map(r => (
                     <div key={r.label} className="flex items-center justify-between gap-3 py-2.5" style={{ borderBottom: "1px solid rgba(91,110,225,0.08)" }}>
                       <dt style={{ color: MUTED, fontSize: 14 }}>{r.label}</dt>
-                      <dd className="text-right" style={{ color: r.accent ? plan.color : TEXT, fontSize: 14.5, fontWeight: 600, margin: 0 }}>{r.value}</dd>
+                      <dd className="text-right" data-i18n={r.label === "Contacts" ? "contacts" : undefined} style={{ color: r.accent ? plan.color : TEXT, fontSize: 14.5, fontWeight: 600, margin: 0 }}>{r.value}</dd>
                     </div>
                   ))}
                 </dl>
@@ -1043,7 +1043,7 @@ function Partnerships({ onStart }: { onStart: () => void }) {
   return (
     <>
     <PageBanner poster="/media/partners-bg.jpg" tone="blue" overlay={0.6}
-      kicker="Strategic partnerships" title={<>Recurring <span style={{ color: "#6FAE8B" }}>Lifetime</span> Commissions</>}
+      kicker="Strategic partnerships" title={<span data-i18n="commissions">Recurring <span style={{ color: "#6FAE8B" }}>Lifetime</span> Commissions</span>}
       sub="Built for professionals who serve clients going through major life transitions. Refer once, earn forever." />
     <SiteAdBanner placement="site-partners" />
     <section id="partners" className="relative py-16 sm:py-28 px-6">

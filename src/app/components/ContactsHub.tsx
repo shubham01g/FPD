@@ -95,7 +95,7 @@ function InviteHistory({ contactId }: { contactId: string }) {
             : rows.length === 0 ? <div style={{ color: MUTED, fontSize: 13.5 }}>No answers recorded yet.</div>
             : rows.map(r => (
               <div key={r.id} style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13.5, color: SOFT, padding: "3px 0" }}>
-                <span>{EVENT_TEXT[r.event] ?? r.event}</span>
+                <span data-i18n="invitation">{EVENT_TEXT[r.event] ?? r.event}</span>
                 <span style={{ color: MUTED, fontFamily: "var(--font-mono)", fontSize: 12.5 }}>{new Date(r.created_at).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}</span>
               </div>
             ))}

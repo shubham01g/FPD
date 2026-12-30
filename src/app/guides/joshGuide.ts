@@ -13,7 +13,7 @@
 
    Pure TypeScript so node --test can load it. */
 
-import { fillTokens, findTopic, type GuideContext, type GuidePack } from "./carlosGuide.ts";
+import { ENGLISH_ONLY, fillTokens, findTopic, type GuideContext, type GuidePack } from "./carlosGuide.ts";
 
 export const JOSH_TOPICS: Record<string, string> = {
 
@@ -80,7 +80,7 @@ export const JOSH_TOPICS: Record<string, string> = {
   "payment processors": `**Payment Processors** stores credentials for card processors (encrypted on the server, masked when shown), with tabs for Processors, Transactions, Webhooks and Settings (currency, retrying failed payments, receipt emails, statement descriptor).\n\n**Checkout runs on Stripe.** Saving another processor's credentials records them, but no checkout is wired to it, so nothing is charged through it.\n\nWhere: **Developer → Payment Processors**.`,
 
   // ── System ─────────────────────────────────────────────────────────
-  "language": `**The site and this portal can be read in English or Spanish.** Use the language menu (**EN / ES**) at the top of the page. Each person chooses for their own device; there is no setting that changes it for everyone.\n\nCarlos and I answer in the chosen language. What members type and upload is never changed. Legal documents, consent wording, emails and exports stay in English.`,
+  "language": `**The site and this portal can be read in {LANGUAGES}.** Use the language menu (the globe) at the top of the page. Each person chooses for their own account; there is no setting that changes it for everyone.\n\nCarlos and I answer in the chosen language. What members type and upload is never changed. Members' emails follow their choice; emails to the team stay in English, like legal documents, consent wording and exports.`,
 
   "settings": `**Settings** has 8 tabs:\n\n• **General** — support email and phone (shown to members and used by Carlos), default timezone, **maintenance mode** and its message (members see the message; the admin portal keeps working), and the **Vital Clone partner link**\n• **Feature Flags** — switch on or off: Public Signup, AI Assistant (Carlos), White Glove Concierge, Affiliate Program, Partner Portal, Crypto Payments, Receipts & OCR, Disaster Protection, Vital Clone, Plaid Bank Connections (off until Plaid approves the account and its secrets are set), Email Referrals, Beta Features\n• **Admin Users** · **Security** (which admins have two-step on) · **Audit Log**\n• **Notifications** — which admin alerts you want (alert emails aren't sent yet; choices are saved)\n• **Email** — sending provider and delivery numbers\n• **Backup & Data** — exports (users, transactions, affiliate and partner data, payouts, audit log, flag history, or everything as one JSON). Super admins also get the **Danger Zone**: remove test accounts, purge inactive users (paid accounts and admins are never removed), rotate the encryption key\n\nWhere: **System → Settings**.`,
 
@@ -174,6 +174,7 @@ export const joshTopic = (query: string, pack?: GuidePack | null) => findTopic(q
 
 export function joshAnswer(query: string, ctx: GuideContext = {}, pack?: GuidePack | null, known?: string | null): string {
   const topic = joshTopic(query, pack) ?? known;
+  if (topic === "language" && !ctx.languages?.length) return ENGLISH_ONLY;
   if (topic) return fillTokens(pack?.topics[topic] ?? JOSH_TOPICS[topic], ctx, pack?.words);
   if (pack) return fillTokens(pack.words.notFound(query), ctx, pack.words);
   return `I don't have an answer for "${query}" in my guide.\n\nTry asking about:\n• A screen (e.g. "How does Legacy Claims work?")\n• A task (e.g. "How do I activate a vault after someone passes?")\n• Your role (e.g. "I'm a new Finance Manager — where do I start?")\n\nFor anything about a specific account, ask a Super Admin.`;

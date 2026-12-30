@@ -332,7 +332,7 @@ export function ConciergeStaffAdmin() {
         ].map(s => (
           <div key={s.label} className="p-4 rounded-2xl" style={{ background:"#101728", border:"1.5px solid rgba(91,167,214,0.35)" }}>
             <div style={{ fontFamily:"var(--font-display)", fontSize:30, color:s.color }}>{s.value}</div>
-            <div style={{ color:"#8A9AB8", fontSize:15, marginTop:2 }}>{s.label}</div>
+            <div data-i18n="people" style={{ color:"#8A9AB8", fontSize:15, marginTop:2 }}>{s.label}</div>
           </div>
         ))}
       </div>

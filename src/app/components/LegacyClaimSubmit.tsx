@@ -512,7 +512,7 @@ function ClaimForm({ t, token }: { t: ClaimToken; token: string }) {
               </h1>
               <p style={{ fontSize: 15, color: "#A3ADC9", lineHeight: 1.7, maxWidth: 440, margin: "0 auto" }}>
                 We're sorry for your loss. This secure form lets you submit the documents
-                needed to access <strong style={{ color: "#E8EDF5" }}>{t.deceasedName}'s</strong> Legacy Vault on Final Pass Down.
+                needed to access the Legacy Vault of <strong style={{ color: "#E8EDF5" }}>{t.deceasedName}</strong> on Final Pass Down.
               </p>
             </div>
 

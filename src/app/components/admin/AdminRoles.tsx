@@ -623,7 +623,7 @@ export function AdminRoles() {
         {stats.map(s => (
           <div key={s.label} className="p-4 rounded-2xl text-center" style={CARD}>
             <div style={{ fontFamily:"var(--font-display)", fontSize:35.5, color:s.color, fontWeight:700 }}>{s.value}</div>
-            <div style={{ color:"#8A9AB8", fontSize:14, ...MONO }}>{s.label.toUpperCase()}</div>
+            <div data-i18n="people" style={{ color:"#8A9AB8", fontSize:14, ...MONO }}>{s.label.toUpperCase()}</div>
           </div>
         ))}
       </div>

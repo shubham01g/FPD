@@ -1,3 +1,4 @@
+import { tr } from "../i18n/translate";
 import React, { useState, useEffect, useCallback } from "react";
 import {
   Camera, FolderOpen, ChevronRight, Download, Mail, CheckCircle, AlertCircle, X,
@@ -102,7 +103,7 @@ async function shareReceipt(r: Receipt) {
         const f = new File([blob], receiptFileName(r), { type: blob.type || "image/jpeg" });
         if (navigator.canShare?.({ files: [f] })) files = [f];
       }
-      await navigator.share({ title: `Receipt — ${r.merchant}`, text, ...(files ? { files } : {}) });
+      await navigator.share({ title: tr(`Receipt — ${r.merchant}`), text, ...(files ? { files } : {}) });
       return;
     }
     await navigator.clipboard.writeText(text);

@@ -23,6 +23,13 @@ export async function readPlatformSection(section: string): Promise<Record<strin
   }
 }
 
+/** The languages that are switched on besides English: the admin_settings row
+ *  "languages_live" ("es,zh"). No row = English only (src/app/i18n/README.md). */
+export async function liveLanguages(): Promise<string[]> {
+  const { data } = await adminClient().from("admin_settings").select("value").eq("key", "languages_live").maybeSingle();
+  return String(data?.value ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+}
+
 /** The caller's address as the gateway reports it (first hop of x-forwarded-for). */
 export function clientIp(header: string | undefined): string | null {
   const first = header?.split(",")[0]?.trim();

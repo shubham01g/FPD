@@ -4,7 +4,7 @@
 import { Hono } from "npm:hono";
 import { adminClient } from "../lib/supabaseAdmin.ts";
 import { launchGateMetadata } from "../lib/launchGate.ts";
-import { readPlatformSection } from "../lib/platformSettings.ts";
+import { liveLanguages, readPlatformSection } from "../lib/platformSettings.ts";
 import stripeWebhook from "./stripeWebhook.ts";
 import plaidWebhook from "./plaidWebhook.ts";
 import diditWebhook from "./diditWebhook.ts";
@@ -148,9 +148,10 @@ pub.get("/billing/status", (c) => c.json(billingStatus()));
 // GET /public/platform — maintenance mode and feature flags from System →
 // Settings, for the customer-facing app to enforce (services/platform.ts).
 pub.get("/platform", async (c) => {
-  const [general, flags, { data: rows }, { data: products }] = await Promise.all([
+  const [general, flags, languages, { data: rows }, { data: products }] = await Promise.all([
     readPlatformSection("general"),
     readPlatformSection("flags"),
+    liveLanguages(),
     adminClient().from("admin_settings").select("key, value")
       .in("key", ["continuation_fee_amount", "continuation_fee_period_months"]),
     adminClient().from("billing_products").select("slug, amount_cents")
@@ -169,6 +170,7 @@ pub.get("/platform", async (c) => {
     maintenance: general.maintenance === true,
     maintenanceMsg: typeof general.maintenanceMsg === "string" ? general.maintenanceMsg : "",
     flags,
+    languages,
     // The Legacy Continuation Fee as set on the admin "$199 Legacy Fee" page,
     // so the customer page quotes what checkout will actually charge.
     continuationFee: { amount: feeAmount > 0 ? feeAmount : 199, months: feeMonths > 0 ? feeMonths : 24 },

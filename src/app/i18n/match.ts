@@ -1,8 +1,18 @@
 /* Finds the translation of one piece of on-screen text (client 12-30, item 2).
 
    A language file maps the English text to the translation. {0}, {1}… stand
-   for values: "Expires {0}" matches "Expires May 1, 2027". Pure TypeScript,
-   covered by match.test.ts. */
+   for values: "Expires {0}" matches "Expires May 1, 2027".
+
+   Where the wording depends on a number, the translation gives every form the
+   language has (ICU style, Intl.PluralRules decides):
+     "{0} file{1}": "{0} {0, plural, one {archivo} other {archivos}}"
+
+   An English word that needs different translations is told apart by a place:
+   "Approved@@claim" is used inside an element with data-i18n="claim", and
+   "Approved" everywhere else.
+
+   Pure TypeScript, covered by match.test.ts. The server translates emails with
+   a copy of this file (npm run i18n:sync). */
 
 export type Dictionary = Record<string, string>;
 
@@ -22,11 +32,19 @@ const MONTH_YEAR = new RegExp(`^${MON} (\\d{4}|'?\\d{2})$`);
 /* Short notices of ours that carry a person's name. */
 const NOTICES = new Set(["{0} is verified"]);
 
+const PLURAL = /\{(\d+), plural,((?:\s*[a-z]+ \{[^{}]*\})+)\s*\}/g;
+/** The plural blocks of a translation: which value decides, and the wording per form. */
+export function pluralsIn(out: string): { value: number; forms: Record<string, string> }[] {
+  return [...out.matchAll(PLURAL)].map((m) => ({
+    value: Number(m[1]), forms: Object.fromEntries([...m[2].matchAll(/([a-z]+) \{([^{}]*)\}/g)].map((f) => [f[1], f[2]])),
+  }));
+}
+
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const isUpper = (s: string) => s === s.toUpperCase() && s !== s.toLowerCase();
 
 /* weak: so little fixed text ("Open {0}") that a member's own words could match. */
-interface Pattern { re: RegExp; order: number[]; out: string; weight: number; weak: boolean }
+interface Pattern { re: RegExp; order: number[]; out: string; counts: number[]; weight: number; weak: boolean }
 
 export function createTranslator(lang: string, dict: Dictionary) {
   const exact = new Map<string, string>();
@@ -40,6 +58,7 @@ export function createTranslator(lang: string, dict: Dictionary) {
   const push = (m: Map<string, Pattern[]>, k: string, p: Pattern) => { const l = m.get(k); if (l) l.push(p); else m.set(k, [p]); };
 
   for (const [en, out] of Object.entries(dict)) {
+    if (en.includes("@@")) { exact.set(en, out); continue; }
     if (!/\{\d+\}/.test(en)) {
       if (NAMES.has(en)) continue;
       exact.set(en, out);
@@ -52,28 +71,46 @@ export function createTranslator(lang: string, dict: Dictionary) {
     const order: number[] = [];
     const parts = en.split(/\{(\d+)\}/);
     let src = "^";
-    parts.forEach((p, i) => { if (i % 2) { order.push(Number(p)); src += "([\\s\\S]*?)"; } else src += escapeRe(p); });
+    parts.forEach((p, i) => {
+      if (i % 2 === 0) { src += escapeRe(p); return; }
+      order.push(Number(p));
+      // "{0}s ago" and "{0}mo left" follow a number: "3 weeks ago" is not "3 week" + "s ago".
+      src += /^(s|d|mo)\b/.test(parts[i + 1]) && !/[A-Za-z]s$/.test(en) && !/s (added|·)/.test(en) ? "([\\d.,]+)" : "([\\s\\S]*?)";
+    });
     const fixed = parts.filter((_, i) => i % 2 === 0).join("");
-    const p: Pattern = { re: new RegExp(src + "$"), order, out, weight: fixed.length, weak: !NOTICES.has(en) && fixed.replace(/[^A-Za-z]/g, "").length <= 12 && !/["?:;,($%·—→#]/.test(fixed) };
+    const p: Pattern = { re: new RegExp(src + "$"), order, out, counts: pluralsIn(out).map((x) => x.value), weight: fixed.length, weak: !NOTICES.has(en) && fixed.replace(/[^A-Za-z]/g, "").length <= 12 && !/["?:;,($%·—→#]/.test(fixed) };
     const a = firstWord(en), z = lastWord(en);
     if (a) push(byStart, a, p); else if (z) push(byEnd, z, p); else loose.push(p);
   }
   // The most specific wording wins.
   for (const l of [...byStart.values(), ...byEnd.values(), loose]) l.sort((x, y) => y.weight - x.weight);
 
+  const rules = new Intl.PluralRules(lang);
+  const formFor = (x: string) => { const n = /\d/.test(x) ? Number(x.replace(/[,\s]/g, "")) : NaN; return Number.isFinite(n) ? rules.select(n) : "other"; };
+  /** Puts the values into a translation. `raw` holds them as they were in English. */
+  const write = (out: string, v: Record<number, string>, raw: Record<number, string>) => out
+    .replace(PLURAL, (block) => { const { value, forms } = pluralsIn(block)[0]; return forms[formFor(raw[value] ?? "")] ?? forms.other ?? ""; })
+    .replace(/\{(\d+)\}/g, (_, n) => v[Number(n)] ?? "");
+
   const names = (o: Intl.DateTimeFormatOptions, d: Date) => new Intl.DateTimeFormat(lang, o).format(d);
+  const calendar = new Map<string, string>(); // months and weekdays as written inside a sentence
   MONTHS.forEach((m, i) => {
     const d = new Date(2026, i, 1);
+    calendar.set(m, names({ month: "long" }, d));
+    if (m !== "May") calendar.set(m.slice(0, 3), names({ month: "long" }, d));
     if (!exact.has(m)) exact.set(m, names({ month: "long" }, d));
     if (m !== "May" && !exact.has(m.slice(0, 3))) exact.set(m.slice(0, 3), names({ month: "short" }, d));
   });
   DAYS.forEach((w, i) => {
     const d = new Date(2026, 1, 1 + i); // 1 Feb 2026 is a Sunday
+    calendar.set(w, names({ weekday: "long" }, d));
     if (!exact.has(w)) exact.set(w, names({ weekday: "long" }, d));
     if (!exact.has(w.slice(0, 3))) exact.set(w.slice(0, 3), names({ weekday: "short" }, d));
   });
 
   function date(s: string): string | null {
+    const range = /^(\S+ \d{1,2}(?:, \d{4})?) – (\S+ \d{1,2}(?:, \d{4})?)$/.exec(s); // "Nov 29 – Dec 5"
+    if (range) { const a = date(range[1]), b = date(range[2]); return a && b ? `${a} – ${b}` : null; }
     let m = DATE.exec(s);
     if (m) {
       const i = MONTHS.findIndex((x) => x.startsWith(m![2].slice(0, 3)));
@@ -102,43 +139,78 @@ export function createTranslator(lang: string, dict: Dictionary) {
     return date(s);
   }
 
-  function pattern(s: string, own: boolean): string | null {
+  /** The most specific sentence that fits, however it starts or ends. */
+  function pattern(s: string, own: boolean, depth = 0): string | null {
+    let best: { weight: number; text: string } | null = null;
     const lists = [byStart.get(firstWord(s) ?? ""), byEnd.get(lastWord(s) ?? ""), loose];
     for (const list of lists) for (const p of list ?? []) {
+      if (best && p.weight <= best.weight) break;
       const m = p.re.exec(s);
       if (!m) continue;
-      const v: Record<number, string> = {};
+      const v: Record<number, string> = {}, raw: Record<number, string> = {};
       let words = false; // a value that isn't a number, a date or one of our words
       p.order.forEach((n, i) => {
-        const x = m[i + 1], known = x.trim() ? direct(x.trim()) : null;
+        const x = m[i + 1], word = x.trim();
+        let known = word ? direct(word) : null;
+        // An ending the code adds (" by May 1") is ours, not a member's words.
+        if (known === null && depth < 2 && (/^[\s,.;:(·—]/.test(x) || /^\d+ \w+ ago$/.test(word)) && /[A-Za-z]{2}/.test(x)) known = phrase(word, true, depth + 1);
         if (known === null && !OURS.has(x.trim()) && /[A-Za-z]{2}/.test(x.replace(/\d\s?(KB|MB|GB|TB)\b/g, ""))) words = true;
-        v[n] = known || x;
+        // Spanish says "cada lunes", but "Lunes" on its own in a list.
+        if (known === null && lang !== "en" && /^\d{1,2}(st|nd|rd|th)$/.test(word)) known = word.replace(/\D/g, ""); // "the 15th"
+        if (known && !p.out.startsWith(`{${n}}`)) known = calendar.get(word) ?? known;
+        v[n] = known ? (/^\s/.test(x) ? " " : "") + known + (/\s$/.test(x) ? " " : "") : x;
+        raw[n] = x;
       });
-      if (own && p.weak && words) continue;
-      return p.out.replace(/\{(\d+)\}/g, (_, n) => v[Number(n)] ?? "");
+      // A number decides the wording, so it must be one: not "Updated 3" in "Updated 3 weeks ago".
+      if (p.counts.some((n) => /[A-Za-z]{3}/.test(raw[n] ?? ""))) continue;
+      // "{0} by {1}" is for names: never let it cut a whole sentence in two.
+      if (p.weak && words && (own || Object.values(raw).some((x) => x.trim().split(" ").length > 8))) continue;
+      best = { weight: p.weight, text: write(p.out, v, raw) };
+      break;
     }
-    return null;
+    return best?.text ?? null;
   }
+
+  /** "Approved" (or "APPROVED") where the page says which meaning it has. */
+  function inPlace(s: string, place: string): string | null {
+    const hit = exact.get(`${s}@@${place}`);
+    if (hit !== undefined) return hit;
+    if (!isUpper(s) && s !== s.toLowerCase()) return null;
+    const up = exact.get(`${s.charAt(0).toUpperCase()}${s.slice(1).toLowerCase()}@@${place}`);
+    return up === undefined ? null : isUpper(s) ? up.toUpperCase() : up.toLowerCase();
+  }
+
+  /** "Label:", "✓ Label", "Label →", "6. Label" are the label with signs around it. */
+  function phrase(core: string, own: boolean, depth = 0): string | null {
+    const m = /^((?:\d+[.)] )?[^A-Za-z0-9]*)([\s\S]*?)([^A-Za-z0-9)%!?.]*)$/.exec(core);
+    const inside = m && (m[1] || m[3]) && m[2] ? m : null;
+    const around = (s: string | null) => (s === null ? null : inside![1] + s + inside![3]);
+    return direct(core) ?? (inside && around(direct(inside[2]))) ?? pattern(core, own, depth) ?? (inside && around(pattern(inside[2], own, depth)));
+  }
+
+  /** Keeps the spaces around the text, but never one before a comma or a full stop. */
+  const spaced = (text: string, out: string) => (/^\s/.test(text) && !/^[.,;:!?)]/.test(out) ? " " : "") + out + (/\s$/.test(text) ? " " : "");
 
   const memo = new Map<string, string | null>();
   /** The translation, or null when there is none. Spaces around the text are
       kept. `own`: this may be something a member wrote (a note called "Open
-      house"), so a short pattern like "Open {0}" must not touch it. */
-  return function translate(text: string, own = false): string | null {
+      house"), so a short pattern like "Open {0}" must not touch it.
+      `place`: the data-i18n the text stands in, for words with two meanings. */
+  return function translate(text: string, own = false, place = ""): string | null {
     const core = text.replace(/\s+/g, " ").trim();
     if (core.length < 2 || core.length > 4000 || !/[A-Za-z]{2}/.test(core)) return null;
+    if (place) {
+      const there = inPlace(core, place);
+      if (there !== null) return spaced(text, there);
+    }
     const key = (own ? "1" : "0") + core;
     let out = memo.get(key);
     if (out === undefined) {
-      // "Label:", "✓ Label", "Label →", "6. Label"
-      const m = /^((?:\d+[.)] )?[^A-Za-z0-9]*)([\s\S]*?)([^A-Za-z0-9)%!?.]*)$/.exec(core);
-      const inside = m && (m[1] || m[3]) && m[2] ? m : null;
-      const around = (s: string | null) => (s === null ? null : inside![1] + s + inside![3]);
-      out = direct(core) ?? (inside && around(direct(inside[2]))) ?? pattern(core, own) ?? (inside && around(pattern(inside[2], own)));
+      out = phrase(core, own);
       if (memo.size > 5000) memo.clear();
       memo.set(key, out);
     }
     if (out === null) return null;
-    return (/^\s/.test(text) ? " " : "") + out + (/\s$/.test(text) ? " " : "");
+    return spaced(text, out);
   };
 }

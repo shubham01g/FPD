@@ -11,6 +11,7 @@ import { usePlatform } from "../services/platform";
 import { publicApi } from "../services/publicApi";
 import { CARLOS_TOPICS, CARLOS_SUGGESTIONS, carlosAnswer, carlosTopic, fillTokens, type GuideContext, type GuidePlan } from "../guides/carlosGuide";
 import { useGuidePack } from "../guides/useGuidePack";
+import { useOfferedLanguages } from "../i18n/LanguageSwitcher";
 
 /* ── Royal Vault Blue palette (matched to the redesigned dashboard & calendar) ── */
 const TEXT    = "#EFF2F9";
@@ -352,7 +353,8 @@ export function AIAgent({ pageMode = false }: { pageMode?: boolean }) {
   useEffect(() => { void loadLiveContext(); }, []);
   const { support: platformSupport } = usePlatform();
   const pack = useGuidePack("carlos");
-  const answer = (question: string, topic?: string | null) => question ? carlosAnswer(question, liveCtx, pack, topic) : fillTokens((pack?.topics ?? KB)["default"], liveCtx, pack?.words);
+  const languages = useOfferedLanguages().map(l => l.code).filter(c => c !== "en");
+  const answer = (question: string, topic?: string | null) => question ? carlosAnswer(question, { ...liveCtx, languages }, pack, topic) : fillTokens((pack?.topics ?? KB)["default"], liveCtx, pack?.words);
   const [open, setOpen] = useState(pageMode);
   const [minimized, setMinimized] = useState(false);
   const [messages, setMessages] = useState<Message[]>([{

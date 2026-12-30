@@ -22,8 +22,9 @@ import { adminClient, anonClient } from "../lib/supabaseAdmin.ts";
 import { secondFactorState } from "../lib/twoFactorGate.ts";
 import { readPlatformSection } from "../lib/platformSettings.ts";
 import {
-  EMAIL_CONFIGURED, EMAIL_NOT_CONFIGURED_MESSAGE, conciergeMessageEmail, conciergeSessionEmail, sendEmail, waiverRequestEmail,
+  EMAIL_CONFIGURED, EMAIL_NOT_CONFIGURED_MESSAGE, conciergeMessageEmail, conciergeSessionEmail, emailLanguageOf, sendEmail, waiverRequestEmail,
 } from "../lib/email.ts";
+import { ES_CALENDAR } from "../lib/emailEs.ts";
 import { defaultOrigin } from "../lib/origins.ts";
 import { chargeWgSession } from "../lib/wgBilling.ts";
 
@@ -157,6 +158,7 @@ async function emailSession(c: Context, client: NonNullable<Awaited<ReturnType<t
   const whenText = when.toUTCString().replace("GMT", "UTC");
   const how = s.session_type === "phone" ? "a phone call" : s.session_type === "in_person" ? "an in-person visit" : "a video call";
   const e = me(c);
+  const es = (await emailLanguageOf({ email: client.users.email })).code === "es" ? ES_CALENDAR : null; // the calendar file
   await sendEmail({
     to: client.users.email,
     ...conciergeSessionEmail({
@@ -165,8 +167,8 @@ async function emailSession(c: Context, client: NonNullable<Awaited<ReturnType<t
     }),
     attachments: kind === "cancelled" ? undefined : [{
       filename: "white-glove-session.ics", type: "text/calendar",
-      content: b64(ics({ uid: s.id, start: when, minutes: s.duration_minutes ?? 30, title: "Final Pass Down — White Glove session",
-        description: `With ${e.name}.${s.meeting_url ? ` Join: ${s.meeting_url}` : ""}`, location: s.meeting_url ?? (s.session_type === "phone" ? "Phone" : "") })),
+      content: b64(ics({ uid: s.id, start: when, minutes: s.duration_minutes ?? 30, title: es?.title ?? "Final Pass Down — White Glove session",
+        description: `${es?.with ?? "With"} ${e.name}.${s.meeting_url ? ` ${es?.join ?? "Join"}: ${s.meeting_url}` : ""}`, location: s.meeting_url ?? (s.session_type === "phone" ? (es?.phone ?? "Phone") : "") })),
     }],
   });
   return true;

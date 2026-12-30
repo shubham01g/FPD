@@ -1,3 +1,4 @@
+import { tr } from "../../i18n/translate";
 import React, { useEffect, useState } from "react";
 import {
   Globe, Shield, Bell, Mail, Database, Users, ToggleLeft, ToggleRight, RefreshCw, Plus, Trash2, AlertCircle, Download, Lock, Activity, Zap, Save, Info, AlertTriangle, CheckCircle, X, Key, UserX,
@@ -424,7 +425,7 @@ export function AdminSettings({ onNavigate }: { onNavigate?: (page: AdminPageId)
       a.download = `fpd-platform-snapshot-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(url);
-      if (failed.length) toast.warning(`Snapshot downloaded without: ${failed.join(", ")}`, { id: tid });
+      if (failed.length) toast.warning(`Snapshot downloaded without: ${failed.map(tr).join(", ")}`, { id: tid });
       else toast.success("Platform snapshot downloaded", { id: tid });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not build the snapshot", { id: tid });

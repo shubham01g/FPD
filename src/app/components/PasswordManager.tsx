@@ -228,7 +228,7 @@ function PasswordStrengthBar({ strength }: { strength: PasswordEntry["strength"]
           <i key={n} style={{ background: n <= levels[strength] ? strengthColor[strength] : undefined }} />
         ))}
       </div>
-      <span className="slabel" style={{ color:strengthColor[strength] }}>{strengthLabel[strength]}</span>
+      <span className="slabel" data-i18n="strength" style={{ color:strengthColor[strength] }}>{strengthLabel[strength]}</span>
     </div>
   );
 }

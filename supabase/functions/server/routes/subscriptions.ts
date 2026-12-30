@@ -102,7 +102,7 @@ async function emailAccessLive(
       const needsAccept = !contact?.contact_user_id;
       const link = needsAccept ? `${base}${contactAcceptPath(await issueContactLink(db, claim.contact_id))}` : `${base}/access`;
       await sendEmail({
-        to: claim.claimant_email,
+        to: claim.claimant_email, onBehalfOf: ownerId,
         ...accessLiveEmail({ contactName: claim.claimant_name, ownerName, link, needsAccept, until }),
       });
       emailed++;

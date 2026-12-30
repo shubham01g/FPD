@@ -415,8 +415,8 @@ export function PaymentProcessors() {
               <h3 style={{ fontFamily: "var(--font-display)", fontSize: 17, color: "#E8EDF5" }}>Switch Active Processor?</h3>
             </div>
             <p style={{ color: "#A3ADC9", fontSize: 13, lineHeight: 1.6, marginBottom: 20 }}>
-              You are switching {activeProcessor ? <>from <strong>{activeProcessor.name}</strong> </> : null}to{" "}
-              <strong>{processors.find(p => p.id === confirmSwitch)?.name}</strong> as the active payment processor.
+              {activeProcessor ? <>Current processor: <strong>{activeProcessor.name}</strong>. </> : null}New active processor:{" "}
+              <strong>{processors.find(p => p.id === confirmSwitch)?.name}</strong>.
             </p>
             <div className="flex gap-3">
               <button onClick={() => setConfirmSwitch(null)} className="flex-1 py-2.5 rounded-xl text-sm font-semibold"
