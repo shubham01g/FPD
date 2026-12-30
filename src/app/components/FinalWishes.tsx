@@ -427,7 +427,7 @@ export function FinalWishes() {
                       <span className="wcat">{wish.category.toUpperCase()}</span>
                       <div className="witem">{wish.item}</div>
                       <div className="wrec"><ArrowRight size={12} color="#FFFFFF" /> {wish.recipient}</div>
-                      {wish.notes && <div className="wnotes">"{wish.notes}"</div>}
+                      {wish.notes && <div translate="no" className="wnotes">"{wish.notes}"</div>}
                     </div>
                     <div className="wacts">
                       <button title="Edit wish" onClick={() => { setEditingWish(wish); setWishModal(true); }}><Edit2 size={14} /></button>

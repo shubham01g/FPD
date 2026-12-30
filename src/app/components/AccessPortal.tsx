@@ -308,7 +308,7 @@ export function AccessPortal() {
                 <div className="doc" key={d.id}>
                   <FileText size={18} color={ACCENT} style={{ flexShrink: 0 }} />
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 15.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{d.name}</div>
+                    <div translate="no" style={{ fontSize: 15.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{d.name}</div>
                     <div style={{ color: MUTED, fontSize: 13.5 }}>{d.folder} · {fmtSize(d.sizeBytes)} · {fmtDate(d.uploadedAt)}</div>
                   </div>
                   <button className="btn" onClick={() => openDoc(d, false)}><Eye size={14} /> View</button>

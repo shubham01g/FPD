@@ -28,6 +28,7 @@ interface Pattern { re: RegExp; order: number[]; out: string; weight: number; we
 export function createTranslator(lang: string, dict: Dictionary) {
   const exact = new Map<string, string>();
   const lower = new Map<string, string>();
+  const mixed = new Set<string>(); // keys of `lower` not taken from a label in capitals
   const byStart = new Map<string, Pattern[]>();
   const byEnd = new Map<string, Pattern[]>();
   const loose: Pattern[] = [];
@@ -40,7 +41,9 @@ export function createTranslator(lang: string, dict: Dictionary) {
       if (NAMES.has(en)) continue;
       exact.set(en, out);
       const k = en.toLowerCase();
-      if (!lower.has(k)) lower.set(k, out);
+      // A label we only have in capitals must not give capitals to "service".
+      if (!isUpper(en)) { if (!mixed.has(k)) lower.set(k, out); mixed.add(k); }
+      else if (!lower.has(k)) lower.set(k, out);
       continue;
     }
     const order: number[] = [];
@@ -91,7 +94,7 @@ export function createTranslator(lang: string, dict: Dictionary) {
     // Labels the code upper- or lower-cases itself.
     if (s.length > 2 && (isUpper(s) || s === s.toLowerCase())) {
       const l = lower.get(s.toLowerCase());
-      if (l !== undefined) return isUpper(s) ? l.toUpperCase() : l.charAt(0).toLowerCase() + l.slice(1);
+      if (l !== undefined) return isUpper(s) ? l.toUpperCase() : mixed.has(s) ? l.charAt(0).toLowerCase() + l.slice(1) : l.toLowerCase();
     }
     return date(s);
   }

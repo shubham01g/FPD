@@ -601,7 +601,7 @@ function BulkImportModal({ defaultType, onClose, onImport }: {
                       {r.name.split(" ").map(w=>w[0]).filter(Boolean).join("").slice(0,2).toUpperCase() || "?"}
                     </div>
                     <div className="flex-1" style={{ minWidth:0 }}>
-                      <div style={{ color:TEXT, fontSize:15, fontWeight:600 }}>{r.name}</div>
+                      <div translate="no" style={{ color:TEXT, fontSize:15, fontWeight:600 }}>{r.name}</div>
                       <div style={{ color:MUTED, fontSize:13, marginTop:1 }}>{[r.phone, r.email].filter(Boolean).join(" · ") || "No phone or email"}</div>
                     </div>
                     <div className="flex-shrink-0">
@@ -712,7 +712,7 @@ function ContactSection({
 
                 <div className="flex-1" style={{ minWidth: 0 }}>
                   <div className="flex items-center gap-2 flex-wrap" style={{ marginBottom: 4 }}>
-                    <span style={{ color:TEXT, fontSize:17.5, fontWeight:600 }}>{c.name}</span>
+                    <span translate="no" style={{ color:TEXT, fontSize:17.5, fontWeight:600 }}>{c.name}</span>
                     {isLegacy && i === 0 && (
                       <span className="rank-badge" style={{ background:"rgba(91,110,225,0.14)", color:"#6FAE8B" }}>
                         <Crown size={9}/> PRIMARY
@@ -1062,7 +1062,7 @@ export function ContactsHub({ initialSection = "legacy" }: { initialSection?: Co
                     {i===0 ? <Crown size={12}/> : `${i+1}`}
                   </div>
                   <div className="flex-1" style={{ fontSize: 16, color: TEXT }}>
-                    <strong>{c.name}</strong>
+                    <strong translate="no">{c.name}</strong>
                     <span style={{ color:MUTED, marginLeft:8 }}>
                       {i===0 ? "Primary — notified first, assumes full vault authority" : `Contingent #${i+1} — activates only if contacts above cannot act`}
                     </span>

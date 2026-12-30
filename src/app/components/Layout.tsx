@@ -480,7 +480,7 @@ export function Layout({ currentPage, onNavigate, onBack, onGoAdmin, onSignOut, 
                 {user.photoUrl ? <StoredImage src={user.photoUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }}/> : user.avatar}
               </div>
               <div style={{ flex: 1, minWidth: 0, lineHeight: 1.25 }}>
-                <div style={{ fontSize: 15.5, fontWeight: 650, color: TEXT, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{user.name}</div>
+                <div translate="no" style={{ fontSize: 15.5, fontWeight: 650, color: TEXT, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{user.name}</div>
                 <div style={{ fontSize: 14, color: "#6FAE8B" }}>{PLAN_LABEL[user.plan] ?? user.plan}</div>
               </div>
               <button onClick={onSignOut} title="Sign out" style={{ color: MUTED, display: "flex", flexShrink: 0 }}

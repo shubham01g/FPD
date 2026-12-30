@@ -371,7 +371,7 @@ function BulkImportModal({ onClose, onImport }: {
                       {r.name.split(" ").map(w=>w[0]).filter(Boolean).join("").slice(0,2).toUpperCase() || "?"}
                     </div>
                     <div className="flex-1" style={{ minWidth:0 }}>
-                      <div style={{ color:TEXT, fontSize:15, fontWeight:600 }}>{r.name}</div>
+                      <div translate="no" style={{ color:TEXT, fontSize:15, fontWeight:600 }}>{r.name}</div>
                       <div style={{ color:MUTED, fontSize:13, marginTop:1 }}>{[r.phone, r.email].filter(Boolean).join(" · ") || "No phone or email"}</div>
                     </div>
                     <div className="flex-shrink-0">
@@ -879,14 +879,14 @@ export function FamilyFriends() {
                   </div>
                   <div className="flex-1" style={{ minWidth: 0 }}>
                     <div className="flex items-center gap-2">
-                      <span className="cname">{contact.name}</span>
+                      <span translate="no" className="cname">{contact.name}</span>
                       <span className="crel" style={{ background:`${cfg.color}1C`, color:cfg.color }}>{contact.relationship}</span>
                     </div>
                     <div className="cmeta">
                       {contact.phone && <span>{contact.phone}</span>}
                       {contact.birthday && <span>🎂 {contact.birthday}</span>}
                     </div>
-                    {contact.notes && <div className="cnote truncate">"{contact.notes}"</div>}
+                    {contact.notes && <div translate="no" className="cnote truncate">"{contact.notes}"</div>}
                   </div>
                   <div className="cacts">
                     <button onClick={e => { e.stopPropagation(); toggleStar(contact.id); }} style={{ color: contact.starred ? WARN : MUTED }}>
@@ -915,7 +915,7 @@ export function FamilyFriends() {
                   </button>
                 </div>
                 <div className="card pad" style={{ border: "none", background: "transparent", boxShadow: "none" }}>
-                  <div className="dname">{selected.name}</div>
+                  <div translate="no" className="dname">{selected.name}</div>
                   <div className="drel" style={{ color: groupConfig[selected.group].color }}>{selected.relationship}</div>
                   <div>
                     {selected.phone && <div className="dfield"><Phone size={13} color={MUTED}/>{selected.phone}</div>}
@@ -926,7 +926,7 @@ export function FamilyFriends() {
                   {selected.notes && (
                     <div className="dnotes">
                       <div className="dnotes-lbl">NOTES</div>
-                      <div className="dnotes-val">{selected.notes}</div>
+                      <div translate="no" className="dnotes-val">{selected.notes}</div>
                     </div>
                   )}
                   <div className="flex gap-2" style={{ marginTop: 16 }}>

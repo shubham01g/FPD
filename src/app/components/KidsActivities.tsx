@@ -484,7 +484,7 @@ export function KidsActivities() {
                     {act.notes && (
                       <div className="notebox">
                         <div className="nk">NOTES</div>
-                        <div className="nv">{act.notes}</div>
+                        <div translate="no" className="nv">{act.notes}</div>
                       </div>
                     )}
 

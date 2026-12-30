@@ -334,7 +334,7 @@ function Referrals({ data, link, onCopy }: { data: PartnerData; link: string; on
               {data.referrals.map((r, i) => (
                 <tr key={i} style={{ borderBottom: "1px solid rgba(255,255,255,0.04)" }}>
                   <td className="px-5 py-3" style={{ ...MONO, color: MUTED, fontSize: 13 }}>{String(data.referrals.length - i).padStart(3, "0")}</td>
-                  <td className="px-5 py-3" style={{ color: TEXT, fontSize: 15 }}>{r.name}</td>
+                  <td translate="no" className="px-5 py-3" style={{ color: TEXT, fontSize: 15 }}>{r.name}</td>
                   <td className="px-5 py-3" style={{ color: MUTED, fontSize: 14.5 }}>{planLabel(r.plan)}</td>
                   <td className="px-5 py-3" style={{ color: MUTED, fontSize: 14.5 }}>{fmtDate(r.referredAt)}</td>
                   <td className="px-5 py-3" style={{ ...MONO, color: TEXT, fontSize: 14 }}>{usd(r.commission)}</td>

@@ -1031,7 +1031,7 @@ export function DigitalFileCabinet() {
                       onClick={e => { e.stopPropagation(); void removeFile(file); }}><Trash2 size={13}/></button>
                   </div>
                   <div className="fbody">
-                    <div className="fname">{file.name}</div>
+                    <div translate="no" className="fname">{file.name}</div>
                     <div className="fmeta">{file.count?`${file.count} files`:file.size} · {file.modified}</div>
                   </div>
                 </div>
@@ -1057,7 +1057,7 @@ export function DigitalFileCabinet() {
                       : <span style={{ transform:"scale(0.7)" }}>{getIcon(file.type, current.color, 26)}</span>}
                   </div>
                   <div style={{ flex:1, minWidth:0 }}>
-                    <div className="fname">{file.name}</div>
+                    <div translate="no" className="fname">{file.name}</div>
                     <div style={{ display:"flex", alignItems:"center", gap:8, flexWrap:"wrap" }}>
                       <span className="fmeta">{file.count?`${file.count} files`:file.size}</span>
                       {file.sourceSection && <span className="synced">🔗 {file.sourceSection}</span>}
@@ -1093,7 +1093,7 @@ export function DigitalFileCabinet() {
       {selected && (
         <div className="card detail">
           <div className="dhead">
-            <div className="dname">{selected.name}</div>
+            <div translate="no" className="dname">{selected.name}</div>
             <button className="dclose" onClick={() => setSelected(null)}><X size={14}/></button>
           </div>
           {selected.thumbnail && <img src={selected.thumbnail} alt=""/>}

@@ -703,7 +703,7 @@ export function DigitalDiary() {
                         <TypeBadge type={entry.type}/>
                         {entry.private && <span className="private-badge">🔒 PRIVATE</span>}
                       </div>
-                      <div className="etitle">{entry.title}</div>
+                      <div translate="no" className="etitle">{entry.title}</div>
                     </div>
                     {mood && (
                       <div className="emood" style={{ background: `${mood.color}1C`, color: mood.color }}>
@@ -712,7 +712,7 @@ export function DigitalDiary() {
                       </div>
                     )}
                   </div>
-                  {entry.body && <p className="ebody line-clamp-2">{entry.body}</p>}
+                  {entry.body && <p translate="no" className="ebody line-clamp-2">{entry.body}</p>}
                   {entry.type === "audio" && entry.duration && (
                     <div className="eaudio">
                       <Mic size={14}/>
@@ -750,8 +750,8 @@ export function DigitalDiary() {
                   )}
                   {selected.private && <span className="private-badge">🔒 Private</span>}
                 </div>
-                <div className="dtitle">{selected.title}</div>
-                {selected.body && <div className="dbody">{selected.body}</div>}
+                <div translate="no" className="dtitle">{selected.title}</div>
+                {selected.body && <div translate="no" className="dbody">{selected.body}</div>}
                 {selected.type === "audio" && (
                   <div className="daudio">
                     <Mic size={24} color="#FFFFFF" style={{ margin:"0 auto 8px" }}/>
