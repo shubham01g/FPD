@@ -19,6 +19,7 @@ import { createTranslator, type Dictionary } from "./match";
 const LANGUAGES: { code: string; name: string }[] = [
   { code: "en", name: "English" },
   { code: "es", name: "Español" },
+  { code: "zh", name: "简体中文" },
 ];
 
 const FILES = import.meta.glob<{ default: Dictionary }>("./lang/*.json");
@@ -27,6 +28,8 @@ const LIVE_KEY = "fpd_langs_live"; // the switch as last seen, so a page can ope
 const store = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private window */ } };
 const stored = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const ATTRS = ["placeholder", "title", "aria-label", "alt"];
+/** Our own words, even where a member's could stand: pop-up messages, and what is marked data-i18n="ours". */
+const OURS = "[data-sonner-toaster],[data-i18n=ours]";
 const SKIP = "[translate=no],[contenteditable=true],script,style,textarea,noscript";
 
 let lang = "en";
@@ -53,9 +56,9 @@ function show(t: Text, src: string, out: string) {
 
 /* React splits "3 files left" into neighbouring text nodes. They are read as
    one sentence so the translation can use its own word order. A text on its
-   own may be a member's words; the pop-up messages are always ours. */
+   own may be a member's words, unless it is marked as ours. */
 function doTexts(el: Element) {
-  const ours = el.closest("[data-sonner-toaster]") !== null;
+  const ours = el.closest(OURS) !== null;
   const place = el.closest<HTMLElement>("[data-i18n]")?.dataset.i18n;
   let run: Text[] = [];
   const flush = () => {
@@ -63,7 +66,8 @@ function doTexts(el: Element) {
     const src = run.map(sourceOf);
     const whole = translate && run.length > 1 ? translate(src.join(""), false, place) : null;
     if (whole !== null) run.forEach((t, i) => show(t, src[i], i ? "" : whole));
-    else run.forEach((t, i) => show(t, src[i], translate?.(src[i], !ours, place) ?? src[i]));
+    // The dot in "3.5" is not a full stop: signs are only read on their own.
+    else run.forEach((t, i) => show(t, src[i], (run.length > 1 && src[i].trim().length < 2 ? null : translate?.(src[i], !ours, place)) ?? src[i]));
     run = [];
   };
   if (el.tagName === "OPTION") keepOptionValue(el as HTMLOptionElement);
@@ -88,7 +92,7 @@ function doAttrs(el: Element) {
     const kept = attrs.get(el) ?? {}, s = kept[a];
     const src = s && s.out === now ? s.src : now;
     // aria-labels are ours; a tooltip may be a member's own title.
-    const out = translate?.(src, a !== "aria-label") ?? src;
+    const out = translate?.(src, a !== "aria-label" && !el.matches("[data-i18n=ours]")) ?? src;
     if (out === src) delete kept[a]; else kept[a] = { src, out };
     attrs.set(el, kept);
     if (out !== now) el.setAttribute(a, out);
@@ -158,7 +162,7 @@ export async function setLanguage(code: string, remember = true): Promise<boolea
     return false; // offline before the language was ever loaded
   }
   lang = code;
-  document.documentElement.lang = code;
+  document.documentElement.lang = code === "zh" ? "zh-Hans" : code; // picks the right Chinese letter shapes
   if (remember) store(KEY, code);
   if (translate) start();
   walk(document.body);

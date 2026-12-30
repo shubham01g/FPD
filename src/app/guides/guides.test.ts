@@ -13,6 +13,8 @@ import {
 } from "./carlosGuide.ts";
 import { CARLOS_ES } from "./carlosGuide.es.ts";
 import { JOSH_ES } from "./joshGuide.es.ts";
+import { CARLOS_ZH } from "./carlosGuide.zh.ts";
+import { JOSH_ZH } from "./joshGuide.zh.ts";
 import { JOSH_TOPICS, JOSH_RULES, ADMIN_PAGE_TOPICS, JOSH_SUGGESTIONS, joshTopic, joshAnswer } from "./joshGuide.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -223,12 +225,17 @@ test("prices come from the live catalog, never typed into an answer", () => {
   assert.equal(fillTokens("{SUPPORT}", {}), "support@finalpassdown.com");
 });
 
-/* ── Spanish ──────────────────────────────────────────────────────── */
-const es = JSON.parse(read("../i18n/lang/es.json")) as Record<string, string>;
+/* ── Every language ───────────────────────────────────────────────── */
+const dict = (code: string) => JSON.parse(read(`../i18n/lang/${code}.json`)) as Record<string, string>;
+const es = dict("es"), zh = dict("zh");
+const PACKS = [
+  { lang: "Spanish", words: es, carlos: CARLOS_ES, josh: JOSH_ES, ask: (l: string) => [`¿Cómo funciona ${l}?`, `¿Dónde está ${l}?`] },
+  { lang: "Chinese", words: zh, carlos: CARLOS_ZH, josh: JOSH_ZH, ask: (l: string) => [`${l}怎么用？`, `${l}在哪里？`] },
+];
 const tokens = (t: string) => [...new Set(t.match(/\{[A-Z_]+\}|\{\{\w+\}\}/g) ?? [])].sort();
 
-test("Spanish: every topic has an answer with the same live values, links and tables", () => {
-  for (const [name, en, pack] of [["Carlos", CARLOS_TOPICS, CARLOS_ES], ["Josh", JOSH_TOPICS, JOSH_ES]] as const) {
+for (const p of PACKS) test(`${p.lang}: every topic has an answer with the same live values, links and tables`, () => {
+  for (const [name, en, pack] of [["Carlos", CARLOS_TOPICS, p.carlos], ["Josh", JOSH_TOPICS, p.josh]] as const) {
     assert.deepEqual(Object.keys(pack.topics).sort(), Object.keys(en).sort(), `${name}: topics differ`);
     for (const [k, v] of Object.entries(en)) {
       const t = pack.topics[k];
@@ -236,31 +243,32 @@ test("Spanish: every topic has an answer with the same live values, links and ta
       const rows = (x: string) => x.split("\n").filter((l) => l.startsWith("|")).length;
       assert.equal(rows(t), rows(v), `${name} "${k}": table rows differ`);
       assert.equal((t.match(/\*\*/g) ?? []).length % 2, 0, `${name} "${k}": a ** is not closed`);
+      assert.ok(!t.includes("****"), `${name} "${k}": two bold texts touch`);
       assert.deepEqual((t.match(/\d+%/g) ?? []).sort(), (v.match(/\d+%/g) ?? []).sort(), `${name} "${k}": percentages differ`);
     }
     for (const [re, key] of pack.rules) assert.ok(en[key], `${name} rule ${re} → missing "${key}"`);
   }
 });
 
-test("Spanish: the menu names in the answers are the ones on screen", () => {
+for (const p of PACKS) test(`${p.lang}: the menu names in the answers are the ones on screen`, () => {
   for (const { id, label } of memberNav) {
-    const shown = es[label] ?? label;
-    assert.ok(CARLOS_ES.topics.navigate.includes(shown), `"${shown}" (${id}) is not in Carlos's list of sections`);
+    const shown = p.words[label] ?? label;
+    assert.ok(p.carlos.topics.navigate.includes(shown), `"${shown}" (${id}) is not in Carlos's list of sections`);
   }
   for (const { label } of adminNav) {
-    const shown = es[label] ?? label;
-    assert.ok(Object.values(JOSH_ES.topics).some((t) => t.includes(shown)), `Josh never names "${shown}"`);
+    const shown = p.words[label] ?? label;
+    assert.ok(Object.values(p.josh.topics).some((t) => t.includes(shown)), `Josh never names "${shown}"`);
   }
 });
 
-test("Spanish: a page's name reaches its topic", () => {
+for (const p of PACKS) test(`${p.lang}: a page's name reaches its topic`, () => {
   const misses: string[] = [];
-  const ask = (label: string) => [`¿Cómo funciona ${es[label] ?? label}?`, `¿Dónde está ${es[label] ?? label}?`];
-  for (const { id, label } of memberNav) for (const q of ask(label)) if (carlosTopic(q, CARLOS_ES) !== PAGE_TOPICS[id]) misses.push(`Carlos "${q}" → ${carlosTopic(q, CARLOS_ES)} (want ${PAGE_TOPICS[id]})`);
+  const ask = (label: string) => p.ask(p.words[label] ?? label);
+  for (const { id, label } of memberNav) for (const q of ask(label)) if (carlosTopic(q, p.carlos) !== PAGE_TOPICS[id]) misses.push(`Carlos "${q}" → ${carlosTopic(q, p.carlos)} (want ${PAGE_TOPICS[id]})`);
   for (const { id, label } of [...adminNav, ...commandTabs]) {
     if (label === "Master Admin") continue;
     const q = ask(label)[0];
-    if (joshTopic(q, JOSH_ES) !== ADMIN_PAGE_TOPICS[id]) misses.push(`Josh "${q}" → ${joshTopic(q, JOSH_ES)} (want ${ADMIN_PAGE_TOPICS[id]})`);
+    if (joshTopic(q, p.josh) !== ADMIN_PAGE_TOPICS[id]) misses.push(`Josh "${q}" → ${joshTopic(q, p.josh)} (want ${ADMIN_PAGE_TOPICS[id]})`);
   }
   assert.deepEqual(misses, []);
 });
@@ -313,6 +321,41 @@ test("Spanish: live values are worded in Spanish, and nothing is left unfilled",
   assert.match(carlosAnswer("la tarifa de legado", { feeAmount: 199, feeMonths: 24 }, CARLOS_ES), /\$199.*24 meses/s);
   assert.match(carlosAnswer("xyzzy", {}, CARLOS_ES), /No tengo una respuesta.*support@finalpassdown\.com/s);
   for (const t of [...Object.values(CARLOS_ES.topics), ...Object.values(JOSH_ES.topics)]) assert.ok(!/(?<!\{)\{[A-Z_]+\}(?!\})/.test(fillTokens(t, {}, CARLOS_ES.words)));
+});
+
+const CARLOS_CASES_ZH: [string, string][] = [
+  ["怎么更改语言？", "language"], ["我想看英文版", "language"], ["怎么找到各个栏目？", "navigate"], ["忘记密码了", "account"], ["忘记口令怎么办", "password"],
+  ["怎么取消套餐？", "cancel"], ["我要退款", "cancel"], ["删除我的账户", "cancel"], ["谁来照顾我的狗？", "pet emergency contact"], ["我家狗的疫苗", "pet"],
+  ["多少钱？", "plans"], ["有免费套餐吗", "plans"], ["空间满了", "storage"], ["更新我的银行卡", "storage"], ["怎么上传文档？", "file cabinet"], ["新建一个文件夹", "file cabinet"],
+  ["人寿保险", "insurance"], ["我的护照", "id keeper"], ["申领需要哪些文件？", "confirmation of passing"], ["死亡证明", "confirmation of passing"], ["我的遗嘱在哪里？", "wills"],
+  ["葬礼的音乐", "final wishes"], ["给女儿留一段视频", "messages"], ["我的车", "assets"], ["我的过敏信息", "medical"], ["生日提醒", "organize"], ["装到 iPhone 上", "install app"],
+  ["我的数据加密了吗？", "2fa"], ["这个网站安全吗？", "security"], ["我想找真人客服", "support"], ["推荐朋友怎么赚钱？", "affiliate"], ["连接我的银行", "plaid"], ["房贷和贷款", "financial"],
+  ["扫描一份文档", "scan"], ["怎么注册？", "signup"], ["去意大利旅行", "travel"], ["足球训练时间", "kids"], ["喜欢的餐厅", "favorite places"], ["电费账户", "utilities"], ["怎么重新看导览？", "getting started"],
+  ["如果我去世了会怎样？", "legacy vault"], ["保险库怎么导出", "legacy vault"], ["你好", "default"], ["Carlos 是谁？", "default"], ["what is a legacy contact", "legacy contact"],
+];
+const JOSH_CASES_ZH: [string, string][] = [
+  ["怎么更改语言？", "language"], ["会员离世后如何激活保险库？", "continuation"], ["把用户标记为已故", "legacy claims"], ["如何批准身份验证？", "verify id"], ["系统宕机了吗？", "system health"],
+  ["更改 Foundation 的价格", "subscription config"], ["维护模式", "settings"], ["邀请新管理员", "admin team"], ["给所有用户发公告", "push notifications"], ["把用户导出为 csv", "reports"], ["给推广联盟成员付款", "payouts"],
+  ["给会员换一张新银行卡", "users"], ["停用一个用户", "users"], ["API 密钥", "enterprise api"], ["谁修改了这个账户？", "audit log"], ["这个月的 MRR", "revenue"], ["授予紧急访问", "disaster recovery"], ["你好", "default"],
+  ["mark a user as deceased", "legacy claims"],
+];
+test("Chinese: plain questions and the question buttons reach the right answer", () => {
+  const wrong = CARLOS_CASES_ZH.filter(([q, w]) => carlosTopic(q, CARLOS_ZH) !== w).map(([q, w]) => `Carlos "${q}" → ${carlosTopic(q, CARLOS_ZH)} (want ${w})`)
+    .concat(JOSH_CASES_ZH.filter(([q, w]) => joshTopic(q, JOSH_ZH) !== w).map(([q, w]) => `Josh "${q}" → ${joshTopic(q, JOSH_ZH)} (want ${w})`))
+    // The suggestions are the Spanish ones, in the same order.
+    .concat(CARLOS_ZH.suggestions.filter((q, i) => carlosTopic(q, CARLOS_ZH) !== carlosTopic(CARLOS_ES.suggestions[i], CARLOS_ES)), JOSH_ZH.suggestions.filter((q, i) => joshTopic(q, JOSH_ZH) !== joshTopic(JOSH_ES.suggestions[i], JOSH_ES)));
+  for (const [, q] of read("../components/AIAgent.tsx").matchAll(/\{ q: "([^"]+)"/g)) if (carlosTopic(zh[q], CARLOS_ZH) !== carlosTopic(q)) wrong.push(q);
+  assert.deepEqual(wrong, []);
+});
+
+test("Chinese: live values are worded in Chinese, and nothing is left unfilled", () => {
+  const plans = [{ name: "Starter", price_monthly: 1.99, price_annual: 0, storage_gb: 1, max_contacts: 1, overage_rate: 0, pass_days: 14 }, { name: "Legacy Vault", price_monthly: 129.99, price_annual: 1247.9, storage_gb: 1024, max_contacts: -1, overage_rate: 0.4 }];
+  const table = carlosAnswer("多少钱？", { plans }, CARLOS_ZH);
+  assert.match(table, /\| Starter \| \$1\.99 一次性，14 天.*\| 达到 1 GB 后停止 \|/); assert.match(table, /\| Legacy Vault \| \$129\.99 \| \$1247\.90\/年 \| 1 TB \| 不限 \| \$0\.40\/GB \|/);
+  assert.match(carlosAnswer("传承延续费", { feeAmount: 199, feeMonths: 24 }, CARLOS_ZH), /\$199.*24 个月/s);
+  assert.match(carlosAnswer("xyzzy", {}, CARLOS_ZH), /没有关于“xyzzy”的答案.*support@finalpassdown\.com/s);
+  assert.match(carlosAnswer("怎么更改语言？", { languages: ["es", "zh"] }, CARLOS_ZH), /使用英语、西班牙语或中文阅读/);
+  for (const t of [...Object.values(CARLOS_ZH.topics), ...Object.values(JOSH_ZH.topics)]) assert.ok(!/(?<!\{)\{[A-Z_]+\}(?!\})/.test(fillTokens(t, {}, CARLOS_ZH.words)));
 });
 
 test("the answer about languages names only the ones switched on", () => {

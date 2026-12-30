@@ -1,6 +1,7 @@
 // SendGrid v3 sender — the one place the edge function sends email from.
 import { defaultOrigin, isTrustedLinkOrigin, originOf } from "./origins.ts";
-import { ES_EMAIL, ES_EMAIL_FRAME } from "./emailEs.ts";
+import { ES_CALENDAR, ES_EMAIL, ES_EMAIL_FRAME } from "./emailEs.ts";
+import { ZH_CALENDAR, ZH_EMAIL, ZH_EMAIL_FRAME } from "./emailZh.ts";
 import { createEmailTranslator } from "./emailLanguage.ts";
 //
 // The key is an Edge Function secret, never in the repo:
@@ -207,8 +208,14 @@ export function applyTemplateRow(msg: EmailMessage, t: { subject: string; html: 
 
 /* ── The reader's language ───────────────────────────────────────────────── */
 
-const EMAIL_LANGUAGES = { es: { translate: createEmailTranslator(ES_EMAIL), ...ES_EMAIL_FRAME } };
+const EMAIL_LANGUAGES = {
+  es: { translate: createEmailTranslator(ES_EMAIL), ...ES_EMAIL_FRAME, calendar: ES_CALENDAR },
+  zh: { translate: createEmailTranslator(ZH_EMAIL), ...ZH_EMAIL_FRAME, calendar: ZH_CALENDAR },
+};
 export type EmailLanguageCode = keyof typeof EMAIL_LANGUAGES;
+export const EMAIL_LANGUAGE_CODES = Object.keys(EMAIL_LANGUAGES) as EmailLanguageCode[];
+/** The words of a White Glove calendar file. Null = English. */
+export const calendarWords = (code: EmailLanguageCode | null) => code && EMAIL_LANGUAGES[code].calendar;
 const spoken = (code: unknown): EmailLanguageCode | null =>
   typeof code === "string" && Object.hasOwn(EMAIL_LANGUAGES, code) ? code as EmailLanguageCode : null;
 
@@ -1092,12 +1099,12 @@ const T_reminders = (v: Vars, r: Vars): Rendered => ({
       ${buttonHtml(v.link, "Open your calendar")}
       ${NOTE("You get these because Email notifications are on. Turn them off in Account Settings → Notifications.")}`,
 });
-export function reminderDigestEmail(o: { name: string; lines: string[]; linesEs?: string[]; link: string }): Msg {
+export function reminderDigestEmail(o: { name: string; lines: string[]; translated?: Record<EmailLanguageCode, string[]>; link: string }): Msg {
   const summary = o.lines.length === 1 ? "A reminder from your vault" : `${o.lines.length} reminders from your vault`;
   const items = `<ul style="margin:0 0 20px;padding-left:20px;line-height:1.7;">${o.lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>`;
   return {
     ...build("reminder_digest", { name: o.name || "there", summary, items_html: items, link: o.link }, T_reminders),
-    known: o.linesEs && { es: Object.fromEntries(o.lines.map((l, i) => [esc(l).trim(), esc(o.linesEs![i])])) },
+    known: o.translated && Object.fromEntries(Object.entries(o.translated).map(([code, said]) => [code, Object.fromEntries(o.lines.map((l, i) => [esc(l).trim(), esc(said[i])]))])),
   };
 }
 

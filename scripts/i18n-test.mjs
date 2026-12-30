@@ -1,6 +1,6 @@
 /* The language tests, for the build (npm run test:i18n): the website's
    translations (src/app/i18n/match.test.ts) and the emails'
-   (supabase/functions/server/lib/emailSpanish.test.ts). They are bundled to
+   (supabase/functions/server/lib/emailTranslations.test.ts). They are bundled to
    plain JavaScript first, so any Node the host uses can run them; the email
    test is written for Deno, so Node gets the few Deno calls it makes. */
 import { build } from "esbuild";
@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const TESTS = ["src/app/i18n/match.test.ts", "supabase/functions/server/lib/emailSpanish.test.ts"];
+const TESTS = ["src/app/i18n/match.test.ts", "supabase/functions/server/lib/emailTranslations.test.ts"];
 const DENO = `import { test as __test } from "node:test"; import { readFileSync as __read } from "node:fs";
 globalThis.Deno ??= { test: __test, readTextFileSync: (p) => __read(p, "utf8"), env: { get: (k) => process.env[k] } };`;
 

@@ -95,6 +95,14 @@ input:-webkit-autofill:focus {
 .glow-orange { --glow-base: 30;  --glow-spread: 40; }
 .glow-teal   { --glow-base: 176; --glow-spread: 40; }
 
+/* ── Chinese headings ──
+   The tight letter spacing made for Latin letters lets Chinese characters
+   touch, and a line may break after any of them: even lines leave no single
+   character on its own. The home page headline has to fit a phone in one line. */
+html:lang(zh) :is(h1, h2, h3) { letter-spacing: 0 !important; text-wrap: balance; }
+html:lang(zh) p { text-wrap: pretty; }
+@media (max-width: 640px) { html:lang(zh) .fpd-hero h1 { font-size: 12.2vw !important; } }
+
 /* ── Form fields — shared Royal Vault Blue input language ──
    Used by the FormControls primitives (TextField/SelectField/TextAreaField)
    and any raw input that opts in. Palette-aligned to --input-background with

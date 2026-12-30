@@ -19,12 +19,15 @@
 //   Storage Alerts off → no storage emails
 // Deceased (frozen) accounts get nothing. Dates are calendar days in UTC.
 import { adminClient } from "./supabaseAdmin.ts";
-import { EMAIL_CONFIGURED, reminderDigestEmail, sendEmail, storageAlertEmail } from "./email.ts";
+import { EMAIL_CONFIGURED, type EmailLanguageCode, reminderDigestEmail, sendEmail, storageAlertEmail } from "./email.ts";
 import { defaultOrigin } from "./origins.ts";
 import { esDate, ES_ID_TYPES } from "./emailEs.ts";
+import { zhDate, ZH_ID_TYPES } from "./emailZh.ts";
 
 type DB = ReturnType<typeof adminClient>;
-interface Item { userId: string; source: string; sourceId: string; dueOn: string; line: string; lineEs: string }
+/** A reminder in every language an email can be in. */
+type Said = Record<EmailLanguageCode, string>;
+interface Item { userId: string; source: string; sourceId: string; dueOn: string; line: string; said: Said }
 
 const DAY = 86_400_000;
 const LEAD: Record<string, number> = { reminder: 0, occasion: 7, subscription: 3, warranty: 30, id: 60 };
@@ -81,6 +84,7 @@ function whenText(days: number) {
 }
 
 const whenTextEs = (days: number) => days === 0 ? "hoy" : days === 1 ? "mañana" : `en ${days} días`;
+const whenTextZh = (days: number) => days === 0 ? "今天" : days === 1 ? "明天" : `${days} 天后`;
 
 async function dueItems(db: DB, today: Date): Promise<Item[]> {
   const [rem, occ, war, ids, subs] = await Promise.all([
@@ -93,31 +97,41 @@ async function dueItems(db: DB, today: Date): Promise<Item[]> {
   for (const r of [rem, occ, war, ids, subs]) if (r.error) throw new Error(r.error.message);
 
   const items: Item[] = [];
-  const push = (userId: string, source: string, id: string, on: Date, text: string, textEs: string) => {
+  const push = (userId: string, source: string, id: string, on: Date, text: string, said: Said) => {
     const days = daysBetween(today, on);
     if (days < 0 || days > LEAD[source]) return;
-    items.push({ userId, source, sourceId: id, dueOn: iso(on), line: `${pretty(on)} (${whenText(days)}): ${text}`, lineEs: `${esDate(pretty(on))} (${whenTextEs(days)}): ${textEs}` });
+    items.push({
+      userId, source, sourceId: id, dueOn: iso(on), line: `${pretty(on)} (${whenText(days)}): ${text}`,
+      said: { es: `${esDate(pretty(on))} (${whenTextEs(days)}): ${said.es}`, zh: `${zhDate(pretty(on))}（${whenTextZh(days)}）：${said.zh}` },
+    });
   };
 
   for (const r of rem.data ?? []) {
     const d = parseDay(r.due_date);
-    if (d) push(r.user_id, "reminder", r.id, d, readable(r.title, "A reminder"), readable(r.title, "Un recordatorio"));
+    if (d) push(r.user_id, "reminder", r.id, d, readable(r.title, "A reminder"), { es: readable(r.title, "Un recordatorio"), zh: readable(r.title, "一条提醒") });
   }
   for (const o of occ.data ?? []) {
     const d = parseDay(o.occasion_date);
     if (!d) continue;
     const on = o.recurring === false ? d : nextYearly(d, today);
     push(o.user_id, "occasion", o.id, on, [readable(o.name, "An occasion"), o.recipient ? `for ${o.recipient}` : ""].filter(Boolean).join(" "),
-      `${readable(o.name, "Una ocasión")}${o.recipient ? ` (para ${o.recipient})` : ""}`);
+      {
+        es: `${readable(o.name, "Una ocasión")}${o.recipient ? ` (para ${o.recipient})` : ""}`,
+        zh: `${readable(o.name, "一个纪念日")}${o.recipient ? `（对象：${o.recipient}）` : ""}`,
+      });
   }
   for (const w of war.data ?? []) {
     const d = parseDay(w.expiry_date);
-    if (d) push(w.user_id, "warranty", w.id, d, `${readable(w.product, "A product")} warranty ends`, `termina la garantía de ${readable(w.product, "un producto")}`);
+    if (d) push(w.user_id, "warranty", w.id, d, `${readable(w.product, "A product")} warranty ends`,
+      { es: `termina la garantía de ${readable(w.product, "un producto")}`, zh: `“${readable(w.product, "一件产品")}”的保修到期` });
   }
   for (const r of ids.data ?? []) {
     const d = parseDay(r.expiry_date);
     if (d) push(r.user_id, "id", r.id, d, `${readable(r.id_type, "An ID")}${r.holder_name ? ` (${readable(r.holder_name, "")})` : ""} expires`.replace(" ()", ""),
-      `vence el documento «${ES_ID_TYPES[r.id_type] ?? readable(r.id_type, "Identificación")}»${r.holder_name ? ` (${readable(r.holder_name, "")})` : ""}`.replace(" ()", ""));
+      {
+        es: `vence el documento «${ES_ID_TYPES[r.id_type] ?? readable(r.id_type, "Identificación")}»${r.holder_name ? ` (${readable(r.holder_name, "")})` : ""}`.replace(" ()", ""),
+        zh: `证件“${ZH_ID_TYPES[r.id_type] ?? readable(r.id_type, "身份证件")}”${r.holder_name ? `（${readable(r.holder_name, "")}）` : ""}到期`.replace("（）", ""),
+      });
   }
   for (const s of subs.data ?? []) {
     if (s.status && s.status !== "active") continue;
@@ -125,7 +139,10 @@ async function dueItems(db: DB, today: Date): Promise<Item[]> {
     if (!d) continue;
     const amount = s.amount_usd == null ? "" : ` — $${Number(s.amount_usd).toFixed(2)}`;
     push(s.user_id, "subscription", s.id, nextBilling(d, String(s.billing_frequency ?? ""), today), `${readable(s.title, "A subscription")} renews${amount}`,
-      `se renueva ${readable(s.title, "una suscripción")}${amount.replace(" — ", " por ")}`);
+      {
+        es: `se renueva ${readable(s.title, "una suscripción")}${amount.replace(" — ", " por ")}`,
+        zh: `“${readable(s.title, "一项订阅")}”续订${amount.replace(" — ", "，金额 ")}`,
+      });
   }
   return items;
 }
@@ -200,7 +217,7 @@ export async function runReminderDelivery(): Promise<{ due: number; emailed: num
     try {
       await sendEmail({
         to: p.email,
-        ...reminderDigestEmail({ name: p.full_name ?? "", lines: mine.map((i) => i.line), linesEs: mine.map((i) => i.lineEs), link: `${origin}/dashboard?page=calendar` }),
+        ...reminderDigestEmail({ name: p.full_name ?? "", lines: mine.map((i) => i.line), translated: { es: mine.map((i) => i.said.es), zh: mine.map((i) => i.said.zh) }, link: `${origin}/dashboard?page=calendar` }),
       });
       emailed++;
     } catch (err) {
@@ -243,7 +260,7 @@ export async function runStorageAlerts(): Promise<{ checked: number; emailed: nu
   for (const r of eligible) {
     const p = byId.get(r.user_id);
     if (!p?.email) continue;
-    const mine = await claim(db, [{ userId: r.user_id, source: `storage_${r.level}`, sourceId: r.user_id, dueOn: month, line: "", lineEs: "" }]);
+    const mine = await claim(db, [{ userId: r.user_id, source: `storage_${r.level}`, sourceId: r.user_id, dueOn: month, line: "", said: { es: "", zh: "" } }]);
     if (!mine.length) continue;
     try {
       await sendEmail({

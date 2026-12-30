@@ -1440,7 +1440,7 @@ function Help() {
           </div>
         </div>
 
-        <div className="grid lg:grid-cols-[1.15fr_1fr] gap-10 mb-20">
+        <div data-i18n="departments" className="grid lg:grid-cols-[1.15fr_1fr] gap-10 mb-20">
           <div>
             <div style={{ ...DISPLAY, fontSize: 27, fontWeight: 700, color: TEXT, marginBottom: 20 }}>Send Us a Message</div>
             <div className="p-6 sm:p-7 rounded-2xl glow-surface" style={{ background: CARD, border: "1px solid rgba(91,110,225,0.16)" }}>
@@ -1457,7 +1457,7 @@ function Help() {
                     <div style={{ color: TEXT, fontSize: 17, fontWeight: 600 }}>{d.label}</div>
                     <div style={{ color: MUTED, fontSize: 14.5, marginBottom: 2 }}>{d.note}</div>
                     {/* Break only after the "@" (break-all split "…finalpassdown.co / m"). */}
-                    <a href={`mailto:${d.email}`} className="transition-colors hover:text-white" style={{ color: HILITE, fontSize: 14.5, overflowWrap: "anywhere" }}>{d.email.split("@")[0]}@<wbr />{d.email.split("@")[1]}</a>
+                    <a translate="no" href={`mailto:${d.email}`} className="transition-colors hover:text-white" style={{ color: HILITE, fontSize: 14.5, overflowWrap: "anywhere" }}>{d.email.split("@")[0]}@<wbr />{d.email.split("@")[1]}</a>
                   </div>
                 </div>
               ))}
@@ -1532,7 +1532,7 @@ function Footer({ onStart, onNavigate, onAdminLogin, onPartnerPortal, onConcierg
           {FOOTER_COLS.map(([title, links]) => (
             <div key={title}>
               <div style={{ color: FAINT, fontSize: 14, letterSpacing: "0.1em", textTransform: "uppercase", ...MONO, marginBottom: 14 }}>{title}</div>
-              <div className="flex flex-col gap-2.5">
+              <div data-i18n="footer" className="flex flex-col gap-2.5">
                 {links.map((l, i) => FOOTER_PAGES[l] ? (
                   <a key={`${l}-${i}`} href={FOOTER_PAGES[l]} className="text-left transition-colors hover:text-white" style={{ color: MUTED, fontSize: 17.5 }}>{l}</a>
                 ) : (

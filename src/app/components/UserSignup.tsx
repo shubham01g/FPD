@@ -257,7 +257,7 @@ export function UserSignup({ onSignedUp, onGoLogin, onBackToSite, afterConfirmPa
                     </div>
                     <div>
                       <label style={{ color:"#6B7FA8", fontSize:14, ...MONO, display:"block", marginBottom:6 }}>COUNTRY</label>
-                      <select value={country} onChange={e=>setCountry(e.target.value)} className="w-full px-4 py-3.5 rounded-xl fpd-select-dark" style={fieldStyle}>
+                      <select data-i18n="address" value={country} onChange={e=>setCountry(e.target.value)} className="w-full px-4 py-3.5 rounded-xl fpd-select-dark" style={fieldStyle}>
                         <option value="">Select...</option>
                         {COUNTRIES.map(c => <option key={c} value={c}>{c}</option>)}
                       </select>
