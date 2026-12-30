@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
+import { FloatingLanguage } from "./i18n/LanguageSwitcher";
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation, useParams } from "react-router";
 import { Toaster, toast } from "sonner";
 import { supabase } from "./services/supabase";
@@ -108,6 +109,7 @@ import { ConciergeLogin } from "./components/ConciergeLogin";
 import { ConciergePortal } from "./components/ConciergePortal";
 import { PlaidOAuthReturn } from "./components/plaid/PlaidOAuthReturn";
 import { VerifyReturn } from "./components/identity/VerifyReturn";
+import { CardSavedPage } from "./components/billing/CardSavedPage";
 import { getMyConciergeProfile, type ConciergeEmployee } from "./services/conciergeStaff";
 import {
   isAdminAuthed, setAdminAuthed, clearAdminAuthed,
@@ -974,6 +976,7 @@ function AppShell() {
       <Route path="/access" element={<AccessRoute/>}/>
       <Route path="/plaid-oauth" element={<PlaidOAuthRoute/>}/>
       <Route path="/verify/return" element={<VerifyReturnRoute/>}/>
+      <Route path="/card-saved" element={<CardSavedPage/>}/>
       {/* Terms, Privacy, Refund & Cancellation, Security & Trust. Public. */}
       {LEGAL_DOCS.map(doc => (
         <Route key={doc.path} path={doc.path} element={<div className="size-full overflow-y-auto"><LegalPage doc={doc}/></div>}/>
@@ -994,6 +997,7 @@ export default function App() {
               <Toaster position="bottom-right" toastOptions={{ style: TOASTER_STYLE }} theme="dark"/>
               {/* Signs out after 15 minutes without activity, on every signed-in page. */}
               <IdleSignOut/>
+              <FloatingLanguage/>
               <AppShell/>
             </BrowserRouter>
           </DemoProvider>

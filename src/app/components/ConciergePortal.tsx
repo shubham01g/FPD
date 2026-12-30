@@ -16,6 +16,7 @@
  *   - documents go straight into the client's vault once it is signed.
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
 import {
   Star, LogOut, Phone, Video, Calendar, CheckCircle, Plus, X, ChevronDown, ChevronUp, Send, Clock,
   FileText, Users, Shield, Upload, AlertCircle, ExternalLink, RefreshCw,
@@ -520,7 +521,7 @@ export function ConciergePortal({ employee, onSignOut }: { employee: ConciergeEm
             <h1 style={{ ...DISPLAY, fontSize:22.5, color:"#E8EDF5" }}>{tab === "clients" ? "My Assigned Clients" : tab === "schedule" ? "Upcoming Sessions" : "Authorization Waivers"}</h1>
             <div style={{ color:"#6B7FA8", fontSize:12.5, ...MONO }}>{employee.name} · {ROLE_LABELS[employee.role]}</div>
           </div>
-          <button onClick={() => void load()} style={{ ...BTN, background:"rgba(91,167,214,0.08)", color:"#9CC7E6" }}><RefreshCw size={13}/> Refresh</button>
+          <div className="flex items-center gap-2"><LanguageSwitcher/><button onClick={() => void load()} style={{ ...BTN, background:"rgba(91,167,214,0.08)", color:"#9CC7E6" }}><RefreshCw size={13}/> Refresh</button></div>
         </header>
 
         <main className="flex-1 overflow-y-auto p-5 space-y-4" style={{ background:"#070A12" }}>

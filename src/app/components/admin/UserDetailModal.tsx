@@ -763,6 +763,7 @@ const BILLING_ACTIONS: Record<string, string> = {
   "POST comp":           "Comped a plan",
   "DELETE comp":         "Removed the comped plan",
   "POST change-plan":    "Changed the plan",
+  "POST card":           "Opened a page to save a new card",
 };
 
 function describeAction(row: AuditRow): string {

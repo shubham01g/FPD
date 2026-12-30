@@ -107,6 +107,9 @@ adminIdentity.get("/analytics", async (c) => {
     db.from("contact_invite_events").select("event, created_at").gte("created_at", since.toISOString()).limit(20000),
   ]);
   if (error) return c.json({ error: error.message }, 500);
+  // Claimants' checks are kept with their claim, but Didit bills them too.
+  const { count: claimChecks } = await db.from("legacy_claim_identity").select("id", { count: "exact", head: true })
+    .gte("created_at", since.toISOString()).not("didit_session_id", "is", null);
   type R = { status: string; purpose: string; workflow: string; doc_type: string | null; doc_country: string | null; created_at: string; decided_at: string | null; override_at: string | null };
   const list = (rows ?? []) as R[];
   const tally = (key: (r: R) => string | null) => {
@@ -149,7 +152,7 @@ adminIdentity.get("/analytics", async (c) => {
       manualDecisions: list.filter((r) => r.override_at).length,
       allTime: allTime ?? 0, approvedAllTime: approvedAllTime ?? 0,
       // Every started session is one Didit check on the account's usage.
-      diditSessions: list.filter((r) => r.workflow !== "reuse").length,
+      diditSessions: list.filter((r) => r.workflow !== "reuse").length + (claimChecks ?? 0),
     },
     byPurpose: tally((r) => r.purpose),
     byWorkflow: tally((r) => r.workflow),

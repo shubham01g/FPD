@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { LegalLanguageNote } from "../../i18n/LanguageSwitcher";
 import { CheckCircle, Lock, X } from "lucide-react";
 import { toast } from "sonner";
 import { billing, BillingError, formatUsd, notifyBillingChanged, type Consent, type Interval } from "../../services/billing";
@@ -142,7 +143,7 @@ export function CheckoutConsentModal({ purchase, page, onClose, onChanged }: {
               </div>
               <label className="fpd-pay-consent">
                 <input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)} />
-                <p>{consent.text}</p>
+                <div><LegalLanguageNote/><p translate="no">{consent.text}</p></div>
               </label>
               <button className="fpd-pay-btn" disabled={!agreed || busy} onClick={() => void confirm()}>
                 {busy ? "Opening secure checkout…" : "Continue to secure checkout"}

@@ -9,7 +9,8 @@ import heroQAPhoto from "../../imports/ai_hero_qa.webp";
 import { FPD_EMAIL } from "../utils/fpdEmails";
 import { usePlatform } from "../services/platform";
 import { publicApi } from "../services/publicApi";
-import { CARLOS_TOPICS, CARLOS_SUGGESTIONS, carlosAnswer, type GuideContext } from "../guides/carlosGuide";
+import { CARLOS_TOPICS, CARLOS_SUGGESTIONS, carlosAnswer, carlosTopic, fillTokens, type GuideContext, type GuidePlan } from "../guides/carlosGuide";
+import { useGuidePack } from "../guides/useGuidePack";
 
 /* ── Royal Vault Blue palette (matched to the redesigned dashboard & calendar) ── */
 const TEXT    = "#EFF2F9";
@@ -30,7 +31,9 @@ const KPI_TONES: Record<string, { bg: string; fg: string }> = {
   violet: { bg: "linear-gradient(150deg, rgba(126,107,216,0.34), rgba(126,107,216,0.08))",  fg: "#C9BFF0" },
 };
 
-interface Message { id: string; role: "user"|"agent"; text: string; time: string; }
+/* An answer keeps the question and the topic it reached, not its text, so it
+   follows the language when that changes mid-chat. */
+interface Message { id: string; role: "user"|"agent"; text: string; time: string; topic?: string | null; }
 
 /* ═══════════════════════════════════════════════════════════════════
    The answers and the keyword rules live in guides/carlosGuide.ts (plain
@@ -42,7 +45,7 @@ const KB = CARLOS_TOPICS;
    fees, add-on prices and support email (GET /public/platform), so Carlos
    can't drift from what checkout charges. Until they load, the answers use
    wording that needs no number. */
-interface LivePlan { id: string; name: string; price_monthly: number; price_annual: number; storage_gb: number; max_contacts: number; overage_rate: number; billable: boolean; pass_days?: number | null }
+interface LivePlan extends GuidePlan { id: string; billable: boolean }
 const liveCtx: GuideContext = { supportEmail: FPD_EMAIL.support };
 let liveLoaded = false;
 async function loadLiveContext() {
@@ -53,13 +56,8 @@ async function loadLiveContext() {
       publicApi.get<{ continuationFee?: { amount: number; months: number }; prices?: { whiteGloveSetup: number | null; whiteGloveSession: number | null; partnerSetup: number | null; drMonthly: number | null; drYearly: number | null }; support?: { email: string } }>("/platform"),
     ]);
     if (platform.support?.email) liveCtx.supportEmail = platform.support.email;
-    const gb = (n: number) => (n >= 1024 ? `${n / 1024} TB` : `${n} GB`);
     // Only plans that are sold: there is no free plan (migration 059).
-    // Starter (pass_days) is paid once for 14 days and never renews.
-    const rows = (plans ?? []).filter(pl => pl.billable && pl.price_monthly > 0).map(pl => pl.pass_days
-      ? `| ${pl.name} | $${Number(pl.price_monthly).toFixed(2)} once for ${pl.pass_days} days (no renewal, then choose a plan) | — | ${gb(pl.storage_gb)} | ${pl.max_contacts < 0 ? "Unlimited" : pl.max_contacts} | Stops at ${gb(pl.storage_gb)} |`
-      : `| ${pl.name} | $${pl.price_monthly.toFixed(2)} | $${pl.price_annual.toFixed(2)}/yr | ${gb(pl.storage_gb)} | ${pl.max_contacts < 0 ? "Unlimited" : pl.max_contacts} | $${pl.overage_rate.toFixed(2)}/GB |`);
-    if (rows.length) liveCtx.plansTable = `| Plan | Monthly | Yearly | Storage | Contacts | Overage |\n|------|---------|--------|---------|----------|---------|\n${rows.join("\n")}`;
+    liveCtx.plans = (plans ?? []).filter(pl => pl.billable && pl.price_monthly > 0);
     const fee = platform.continuationFee;
     if (fee && fee.amount > 0) { liveCtx.feeAmount = fee.amount; liveCtx.feeMonths = fee.months; }
     const p = platform.prices;
@@ -70,13 +68,6 @@ async function loadLiveContext() {
     liveLoaded = true;
   } catch { /* keep the wording that needs no live value */ }
 }
-
-function getResponse(query: string): string {
-  return carlosAnswer(query, liveCtx);
-}
-
-/* ── Suggestion chips ───────────────────────────────────────────── */
-const SUGGESTIONS = CARLOS_SUGGESTIONS;
 
 /* ── Page-mode side rail: popular questions (each fires the matcher) ─── */
 type IconCmp = React.ComponentType<{ size?: number; className?: string }>;
@@ -360,11 +351,13 @@ const AI_CSS = `
 export function AIAgent({ pageMode = false }: { pageMode?: boolean }) {
   useEffect(() => { void loadLiveContext(); }, []);
   const { support: platformSupport } = usePlatform();
+  const pack = useGuidePack("carlos");
+  const answer = (question: string, topic?: string | null) => question ? carlosAnswer(question, liveCtx, pack, topic) : fillTokens((pack?.topics ?? KB)["default"], liveCtx, pack?.words);
   const [open, setOpen] = useState(pageMode);
   const [minimized, setMinimized] = useState(false);
   const [messages, setMessages] = useState<Message[]>([{
     id:"init", role:"agent",
-    text: KB["default"],
+    text: "",
     time: new Date().toLocaleTimeString("en-US",{hour:"2-digit",minute:"2-digit"}),
   }]);
   const [input, setInput] = useState("");
@@ -376,7 +369,7 @@ export function AIAgent({ pageMode = false }: { pageMode?: boolean }) {
   useEffect(() => { endRef.current?.scrollIntoView({ behavior:"smooth" }); }, [messages, typing]);
 
   const reset = () => {
-    setMessages([{ id:"init", role:"agent", text:KB["default"], time:new Date().toLocaleTimeString("en-US",{hour:"2-digit",minute:"2-digit"}) }]);
+    setMessages([{ id:"init", role:"agent", text:"", time:new Date().toLocaleTimeString("en-US",{hour:"2-digit",minute:"2-digit"}) }]);
   };
 
   const send = (text: string) => {
@@ -385,7 +378,7 @@ export function AIAgent({ pageMode = false }: { pageMode?: boolean }) {
     setMessages(prev => [...prev, { id:Date.now().toString(), role:"user", text, time }]);
     setInput("");
     // Answers come from the built-in guide, so they're shown straight away.
-    setMessages(prev => [...prev, { id:(Date.now()+1).toString(), role:"agent", text:getResponse(text), time }]);
+    setMessages(prev => [...prev, { id:(Date.now()+1).toString(), role:"agent", text, time, topic: carlosTopic(text, pack) }]);
   };
 
   /* ── Shared conversation pieces (used by both page and floating modes) ── */
@@ -395,7 +388,7 @@ export function AIAgent({ pageMode = false }: { pageMode?: boolean }) {
         <div key={msg.id} className={`row ${msg.role}`}>
           <div className={`bubble ${msg.role}`}>
             {msg.role==="agent"
-              ? <div>{renderMarkdown(msg.text)}</div>
+              ? <div translate={pack ? "no" : undefined}>{renderMarkdown(answer(msg.text, msg.topic))}</div>
               : <p>{msg.text}</p>}
             <div className="btime">{msg.time}</div>
           </div>
@@ -561,7 +554,7 @@ export function AIAgent({ pageMode = false }: { pageMode?: boolean }) {
             {messagesEl}
             <div className="sugg">
               <span className="flabel">Try</span>
-              {SUGGESTIONS.map(s => (
+              {(pack?.suggestions ?? CARLOS_SUGGESTIONS).map(s => (
                 <button key={s} className="chip" onClick={() => send(s)}>{s}</button>
               ))}
             </div>

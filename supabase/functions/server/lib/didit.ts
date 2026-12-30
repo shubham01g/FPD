@@ -204,6 +204,23 @@ export function summarizeDecision(decision: any): DecisionSummary {
   };
 }
 
+/**
+ * The outcome of a claimant's ID check on a legacy claim. Anything unclear goes
+ * to the claim's human reviewer rather than blocking a grieving family.
+ */
+export function claimIdentityOutcome(
+  s: Pick<DecisionSummary, "status" | "docType" | "dateOfBirth" | "fullName">,
+  o: { expectedName: string; holdersDocument: boolean },
+): { status: string; reviewReason: string | null } {
+  if (s.status === "pending") return { status: "pending", reviewReason: null };
+  if (isRefusedDocument(s.docType)) return { status: "declined", reviewReason: "document_not_accepted" };
+  if (s.status !== "approved" && s.status !== "in_review") return { status: s.status, reviewReason: null };
+  if (isUnderAge(s.dateOfBirth)) return { status: "declined", reviewReason: "under_18" };
+  if (o.holdersDocument) return { status: "in_review", reviewReason: "document_of_account_holder" };
+  if (!namesMatch(o.expectedName, s.fullName)) return { status: "in_review", reviewReason: "name_differs_from_claim" };
+  return { status: s.status, reviewReason: null };
+}
+
 /** Review reasons, worded for admins and for the member's email. */
 export const REVIEW_REASON_TEXT: Record<string, string> = {
   document_not_accepted: "This type of document isn't accepted. Please use a passport, driving licence or national ID card.",

@@ -3,6 +3,7 @@
    polls our server for the decision and returns them to `returnPath`.
    Used by the Settings card and Disaster Protection. */
 import React, { useEffect, useState } from "react";
+import { LegalLanguageNote } from "../../i18n/LanguageSwitcher";
 import { CheckCircle, Loader2, ShieldCheck, X } from "lucide-react";
 import {
   ACCEPTED_DOCUMENTS,
@@ -127,7 +128,7 @@ export function IdentityVerifyDialog({ open, onClose, purpose, returnPath, onSat
               </ul>
               <label className="consent">
                 <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} disabled={step === "starting"}/>
-                <span>{IDENTITY_CONSENT_TEXT}</span>
+                <span><LegalLanguageNote/><span translate="no">{IDENTITY_CONSENT_TEXT}</span></span>
               </label>
               {step === "error" && <div className="msg err">{error}</div>}
               <div className="acts">

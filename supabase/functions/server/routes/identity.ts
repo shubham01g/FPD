@@ -10,9 +10,8 @@
 //        lib/identitySettings.ts) And is their monthly face check due (client
 //        12-19, item 2)? The random date itself is never sent.
 import { Hono } from "npm:hono";
-import type { Context } from "npm:hono";
 import { adminClient } from "../lib/supabaseAdmin.ts";
-import { isTrustedLinkOrigin, defaultOrigin, originOf } from "../lib/origins.ts";
+import { returnSite } from "../lib/origins.ts";
 import { chooseWorkflow, grantAwaitsIdentity, isPurpose, nextCheckAt, periodicState, type IdentityPurpose } from "../lib/didit.ts";
 import {
   approveIfSamePerson, diditConfig, diditFetch, identityEnforced, identitySchedule, identityVerifiedAt, type IdentityRow, kycOnFile, lastVerifiedAt, reconcile,
@@ -98,13 +97,6 @@ async function isSatisfied(userId: string, purpose: IdentityPurpose): Promise<bo
   return !!s?.bypass_granted && !grantAwaitsIdentity(s);
 }
 
-/** Where Didit sends the member back: the page they started from, if it's ours. */
-function returnSite(c: Context): string {
-  const origin = c.req.header("Origin");
-  if (isTrustedLinkOrigin(origin) || /^http:\/\/localhost(:\d+)?$/.test(originOf(origin) ?? "")) return originOf(origin)!;
-  return defaultOrigin();
-}
-
 // POST /account/identity/session
 identity.post("/session", async (c) => {
   const user = c.get("user" as never) as AuthedUser;
@@ -171,7 +163,7 @@ identity.post("/session", async (c) => {
     return c.json({ error: "Couldn't start the identity check. Please try again." }, 500);
   }
 
-  const site = returnSite(c);
+  const site = returnSite(c.req.header("Origin"));
   const create = (workflowId: string) => diditFetch("/session/", {
     method: "POST",
     body: JSON.stringify({

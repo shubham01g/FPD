@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from "react";
+import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
 import {
   Home, Users, LogOut, Bell, BookOpen, Key, CreditCard,
   UserCheck, HardDrive, Heart, Stethoscope, FileText,
@@ -437,6 +438,8 @@ export function Layout({ currentPage, onNavigate, onBack, onGoAdmin, onSignOut, 
 
         {/* Footer — Vault Clone + user card */}
         <div className="flex-shrink-0" style={{ borderTop: `1px solid ${BORDER}`, padding: collapsed ? "10px 12px" : "12px" }}>
+          {/* On phones the top bar has no room, so the language is in the menu. */}
+          {isMobile && <div style={{ marginBottom: 8 }}><LanguageSwitcher wide/></div>}
           {onOpenShared && (
             <button onClick={onOpenShared} title={collapsed ? "Shared with me" : undefined}
               className="w-full flex items-center rounded-xl transition-all"
@@ -546,6 +549,7 @@ export function Layout({ currentPage, onNavigate, onBack, onGoAdmin, onSignOut, 
             </div>
             )}
 
+            {!isMobile && <LanguageSwitcher/>}
             <InstallApp />
 
             {onGoAdmin && (

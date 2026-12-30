@@ -1,6 +1,7 @@
 // deno test --no-config supabase/functions/server/lib/didit.test.ts
 import {
   checkCountsForGrant,
+  claimIdentityOutcome,
   chooseWorkflow,
   deleteWarnings,
   grantAwaitsIdentity,
@@ -222,4 +223,18 @@ Deno.test("same document on two accounts: one person only with the same birth da
   ok(!samePerson(me, { fullName: "Jane Doe", dateOfBirth: "1981-01-01" }), "other birth date");
   ok(!samePerson(me, { fullName: "Mark Smith", dateOfBirth: "1980-01-01" }), "other name");
   ok(!samePerson({ ...me, dateOfBirth: null }, { fullName: "Jane Doe", dateOfBirth: null }), "no birth date is never a match");
+});
+
+Deno.test("legacy claim: a clean pass, and what goes to the claim reviewer instead", () => {
+  const pass = { status: "approved", docType: "Passport", dateOfBirth: "1980-05-01", fullName: "Sarah J Doe" };
+  const o = { expectedName: "Sarah Doe", holdersDocument: false };
+  const out = (s: Partial<typeof pass>, over: Partial<typeof o> = {}) => claimIdentityOutcome({ ...pass, ...s }, { ...o, ...over });
+  eq(out({}), { status: "approved", reviewReason: null }, "clean pass");
+  eq(out({}, { expectedName: "Mark Smith" }), { status: "in_review", reviewReason: "name_differs_from_claim" }, "someone else's name");
+  eq(out({}, { holdersDocument: true }), { status: "in_review", reviewReason: "document_of_account_holder" }, "the account holder's own ID");
+  eq(out({ dateOfBirth: "2015-01-01" }), { status: "declined", reviewReason: "under_18" }, "a child");
+  eq(out({ docType: "Tax card" }), { status: "declined", reviewReason: "document_not_accepted" }, "no photo on the document");
+  eq(out({ status: "declined" }), { status: "declined", reviewReason: null }, "declined by Didit");
+  eq(out({ status: "abandoned" }), { status: "abandoned", reviewReason: null }, "not finished");
+  eq(out({ status: "pending" }, { expectedName: "Mark Smith" }), { status: "pending", reviewReason: null }, "still running");
 });

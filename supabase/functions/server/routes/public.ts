@@ -13,6 +13,8 @@ import { openDeliveredMessage } from "../lib/messageDelivery.ts";
 import { maskEmail, safeEqual, sha256Hex } from "../lib/contactLink.ts";
 import { EMAIL_CONFIGURED, MAILBOX, claimAlertEmail, contactFormEmail, sendEmail } from "../lib/email.ts";
 import { notifyOwnerAnswer, recordInviteEvent } from "../lib/contactInvites.ts";
+import { claimIdentity, claimIdentityDone, publicClaimIdentity, startClaimIdentity } from "../lib/claimIdentity.ts";
+import { returnSite } from "../lib/origins.ts";
 import { CLAIM_DOC_TYPES, CLAIM_MAX_FILE_BYTES, storeClaimDocument } from "../lib/legacyClaims.ts";
 
 const pub = new Hono();
@@ -424,7 +426,7 @@ pub.get("/legacy-claim/:token", async (c) => {
   }
 
   const { contact_id: _c, secret_attempts: _a, secret_verified_at: _v, secret_locked_at: _l, ...rest } = claim;
-  return c.json({ claim: { ...rest, open: CLAIM_OPEN_STATUSES.includes(claim.status), security: await claimSecurity(claim) } });
+  return c.json({ claim: { ...rest, open: CLAIM_OPEN_STATUSES.includes(claim.status), security: await claimSecurity(claim), identity: publicClaimIdentity(await claimIdentity(claim.id)) } });
 });
 
 // POST /public/legacy-claim/:token/verify { word, answer } — the claimant's
@@ -480,8 +482,40 @@ pub.post("/legacy-claim/:token/verify", async (c) => {
   return c.json({ ok: result.ok, locked: result.locked, attemptsLeft });
 });
 
+// The claimant's ID check with Didit (client 12-30, item 1), in place of an
+// uploaded photo of their ID.
+//   POST /public/legacy-claim/:token/identity { consentText } → { satisfied } | { url }
+//   GET  /public/legacy-claim/:token/identity → { status, reviewReason, done }
+// The page opens Didit in a new tab and polls the GET until it's decided.
+pub.post("/legacy-claim/:token/identity", async (c) => {
+  const { data: claim, error } = await claimByToken(c.req.param("token"));
+  if (error) return c.json({ error: error.message }, 500);
+  if (!claim) return c.json({ error: "This claim link is not valid." }, 404);
+  if (new Date(claim.token_expires_at).getTime() < Date.now()) return c.json({ error: "This claim link has expired." }, 410);
+  if (!CLAIM_OPEN_STATUSES.includes(claim.status)) {
+    return c.json({ error: "This claim has already been submitted and is with the review team." }, 409);
+  }
+  const security = await claimSecurity(claim);
+  if (security.locked) return c.json({ error: `This claim is locked. Please email ${MAILBOX.claims}.` }, 423);
+  if (!security.passed) return c.json({ error: "Please answer the security check first." }, 403);
+
+  const { consentText } = await c.req.json().catch(() => ({}));
+  const r = await startClaimIdentity(claim.id, typeof consentText === "string" ? consentText : "", returnSite(c.req.header("Origin")));
+  if (!r.ok) return c.json({ error: r.error }, r.status);
+  return c.json(r.satisfied ? { satisfied: true } : { satisfied: false, url: r.url });
+});
+
+pub.get("/legacy-claim/:token/identity", async (c) => {
+  const { data: claim, error } = await claimByToken(c.req.param("token"));
+  if (error) return c.json({ error: error.message }, 500);
+  if (!claim) return c.json({ error: "This claim link is not valid." }, 404);
+  if (new Date(claim.token_expires_at).getTime() < Date.now()) return c.json({ error: "This claim link has expired." }, 410);
+  return c.json(publicClaimIdentity(await claimIdentity(claim.id)));
+});
+
 // POST /public/legacy-claim/:token — multipart form: fullName, email, phone,
-// idType, deathCertOverride, plus one file field per document type.
+// deathCertOverride, plus one file field per document type. The claimant's ID
+// is not a document here: their Didit check must be done first.
 pub.post("/legacy-claim/:token", async (c) => {
   const { data: claim, error } = await claimByToken(c.req.param("token"));
   if (error) return c.json({ error: error.message }, 500);
@@ -500,12 +534,12 @@ pub.post("/legacy-claim/:token", async (c) => {
   const fullName = String(form.get("fullName") ?? "").trim();
   const email = String(form.get("email") ?? "").trim();
   const phone = String(form.get("phone") ?? "").trim();
-  const idType = String(form.get("idType") ?? "").trim();
-  const idLast4 = String(form.get("idLast4") ?? "").trim().slice(0, 4);
   const override = form.get("deathCertOverride") === "true";
-  if (!fullName || !email || !phone || !idType) {
-    return c.json({ error: "Full name, email, phone and ID type are required" }, 400);
+  if (!fullName || !email || !phone) {
+    return c.json({ error: "Full name, email and phone are required" }, 400);
   }
+  const identity = await claimIdentity(claim.id);
+  if (!claimIdentityDone(identity)) return c.json({ error: "Please verify your identity before submitting your claim." }, 403);
   // A claim a Legacy Contact started themselves has no date of death yet
   // (client 12-19, item 15): the claimant gives it here.
   const dateOfDeath = String(form.get("dateOfDeath") ?? "").trim();
@@ -517,6 +551,7 @@ pub.post("/legacy-claim/:token", async (c) => {
 
   const files: { type: typeof CLAIM_DOC_TYPES[number]; file: File }[] = [];
   for (const type of CLAIM_DOC_TYPES) {
+    if (type === "claimant_id") continue;
     const value = form.get(type);
     if (value instanceof File && value.size > 0) {
       if (value.size > CLAIM_MAX_FILE_BYTES) return c.json({ error: `${value.name} is larger than 15 MB` }, 400);
@@ -528,7 +563,6 @@ pub.post("/legacy-claim/:token", async (c) => {
   // submission, so answering a "request docs" doesn't mean re-uploading everything.
   const onFile = new Set<string>((claim.documents ?? []).map((d: { doc_type: string }) => d.doc_type));
   const has = (type: string) => onFile.has(type) || files.some((f) => f.type === type);
-  if (!has("claimant_id")) return c.json({ error: "Your government ID is required" }, 400);
   if (!has("death_certificate") && !override) {
     return c.json({ error: "Upload the end-of-life / incapacitation documents, or confirm you do not have them yet" }, 400);
   }
@@ -544,7 +578,7 @@ pub.post("/legacy-claim/:token", async (c) => {
     .from("legacy_claims")
     .update({
       status: "pending_review",
-      claimant_name: fullName, claimant_email: email, claimant_phone: phone, claimant_id_type: idType, claimant_id_last4: idLast4 || null,
+      claimant_name: fullName, claimant_email: email, claimant_phone: phone, claimant_id_type: identity?.doc_type ?? null,
       death_cert_override: override && !has("death_certificate"),
       submitted_at: new Date().toISOString(),
       ...(needDate ? { date_of_death: dateOfDeath } : {}),

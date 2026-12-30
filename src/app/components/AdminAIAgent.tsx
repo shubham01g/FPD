@@ -1,16 +1,16 @@
 import React, { useState, useRef, useEffect } from "react";
 import { Send, X, Minimize2, Maximize2, RefreshCw, Crown, Bot } from "lucide-react";
 import { usePlatform } from "../services/platform";
-import { JOSH_TOPICS, JOSH_SUGGESTIONS, joshAnswer } from "../guides/joshGuide";
-import type { GuideContext } from "../guides/carlosGuide";
+import { JOSH_TOPICS, JOSH_SUGGESTIONS, joshAnswer, joshTopic } from "../guides/joshGuide";
+import { fillTokens, type GuideContext } from "../guides/carlosGuide";
+import { useGuidePack } from "../guides/useGuidePack";
 
 const MONO: React.CSSProperties = { fontFamily:"var(--font-mono)" };
-interface Message { id:string; role:"user"|"agent"; text:string; time:string; }
+interface Message { id:string; role:"user"|"agent"; text:string; time:string; topic?:string|null; }
 
 /* The answers and keyword rules live in guides/joshGuide.ts (plain
    TypeScript, covered by guides.test.ts). This file is only the UI.
    Prices in the answers come from the live catalog (/public/platform). */
-const ADMIN_SUGGESTIONS = JOSH_SUGGESTIONS;
 
 function renderMarkdown(text: string) {
   return text.split("\n").map((line, i) => {
@@ -60,6 +60,8 @@ export function AdminAIAgent({ inline = false, open: openProp, onClose }: { inli
     partnerFee: platform.prices.partnerSetup, drMonthly: platform.prices.drMonthly, drYearly: platform.prices.drYearly,
     supportEmail: platform.support.email || null,
   };
+  const pack = useGuidePack("josh");
+  const answer = (question: string, topic?: string | null) => question ? joshAnswer(question, ctx, pack, topic) : fillTokens((pack?.topics ?? JOSH_TOPICS)["default"], ctx, pack?.words);
   const controlled = openProp !== undefined;
   const [openState, setOpenState] = useState(inline);
   const open = controlled ? openProp : openState;
@@ -67,7 +69,7 @@ export function AdminAIAgent({ inline = false, open: openProp, onClose }: { inli
   const [minimized, setMinimized] = useState(false);
   const [messages, setMessages] = useState<Message[]>([{
     id:"init", role:"agent",
-    text: JOSH_TOPICS["default"],
+    text: "",   // an answer keeps the question, so it follows the language
     time: new Date().toLocaleTimeString("en-US",{hour:"2-digit",minute:"2-digit"}),
   }]);
   const [input, setInput] = useState("");
@@ -77,7 +79,7 @@ export function AdminAIAgent({ inline = false, open: openProp, onClose }: { inli
   useEffect(() => { endRef.current?.scrollIntoView({ behavior:"smooth" }); }, [messages, typing]);
 
   const reset = () => {
-    setMessages([{ id:"init", role:"agent", text:JOSH_TOPICS["default"], time:new Date().toLocaleTimeString("en-US",{hour:"2-digit",minute:"2-digit"}) }]);
+    setMessages([{ id:"init", role:"agent", text:"", time:new Date().toLocaleTimeString("en-US",{hour:"2-digit",minute:"2-digit"}) }]);
   };
 
   const send = (text: string) => {
@@ -86,7 +88,7 @@ export function AdminAIAgent({ inline = false, open: openProp, onClose }: { inli
     setMessages(prev => [...prev, { id:Date.now().toString(), role:"user", text, time }]);
     setInput("");
     // Answers come from the built-in guide, so they're shown straight away.
-    setMessages(prev => [...prev, { id:(Date.now()+1).toString(), role:"agent", text:joshAnswer(text, ctx), time }]);
+    setMessages(prev => [...prev, { id:(Date.now()+1).toString(), role:"agent", text, time, topic: joshTopic(text, pack) }]);
   };
 
   const wrapStyle: React.CSSProperties = inline
@@ -132,7 +134,7 @@ export function AdminAIAgent({ inline = false, open: openProp, onClose }: { inli
             {messages.map(msg => (
               <div key={msg.id} className={`flex ${msg.role==="user"?"justify-end":"justify-start"}`}>
                 <div style={{ maxWidth:"88%", background:msg.role==="user"?"linear-gradient(135deg,#5BA7D6,#5B6EE1)":"#141B2E", color:msg.role==="user"?"#fff":undefined, borderRadius:msg.role==="user"?"16px 16px 4px 16px":"16px 16px 16px 4px", padding:"10px 14px", boxShadow:msg.role==="agent"?"0 2px 8px rgba(0,0,0,0.3)":undefined, border:msg.role==="agent"?"1px solid rgba(91,167,214,0.25)":undefined }}>
-                  {msg.role==="agent" ? <div className="space-y-1">{renderMarkdown(msg.text)}</div> : <p style={{ fontSize:16, lineHeight:1.5 }}>{msg.text}</p>}
+                  {msg.role==="agent" ? <div className="space-y-1" translate={pack ? "no" : undefined}>{renderMarkdown(answer(msg.text, msg.topic))}</div> : <p style={{ fontSize:16, lineHeight:1.5 }}>{msg.text}</p>}
                   <div style={{ fontSize:12.5, opacity:0.5, marginTop:4, textAlign:"right", ...MONO }}>{msg.time}</div>
                 </div>
               </div>
@@ -143,7 +145,7 @@ export function AdminAIAgent({ inline = false, open: openProp, onClose }: { inli
 
           {/* Suggestions */}
           <div className="px-3 py-2 flex gap-2 overflow-x-auto flex-shrink-0" style={{ borderTop:"1px solid rgba(91,167,214,0.1)" }}>
-            {ADMIN_SUGGESTIONS.map(s => (
+            {(pack?.suggestions ?? JOSH_SUGGESTIONS).map(s => (
               <button key={s} onClick={()=>send(s)}
                 className="text-xs px-3 py-1.5 rounded-full whitespace-nowrap flex-shrink-0"
                 style={{ background:"rgba(91,167,214,0.08)", color:"#6FAE8B", border:"1px solid rgba(91,167,214,0.2)" }}>

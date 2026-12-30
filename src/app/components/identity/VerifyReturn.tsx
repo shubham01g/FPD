@@ -22,6 +22,9 @@ export function VerifyReturn({ onFinished }: { onFinished: (to: string) => void 
 
   useEffect(() => {
     if (loading) return;
+    // A legacy claimant's check opens in its own tab; the claim page they
+    // started from shows the result (ClaimIdentityCheck.tsx).
+    if (new URLSearchParams(window.location.search).get("claim") === "1") { setView("signed_out"); return; }
     if (!UUID_RE.test(verificationId)) { setView("invalid"); return; }
     if (!session) { setView("signed_out"); return; }
     const ctrl = new AbortController();
