@@ -813,7 +813,7 @@ function UserAuditLog({ userId }: { userId: string }) {
         <div key={row.id} className="flex items-start justify-between gap-4 py-3 border-b" style={{ borderColor:"rgba(91,110,225,0.06)" }}>
           <div>
             <div style={{ color:T.text, fontSize:15, fontWeight:600 }}>{describeAction(row)}</div>
-            <div style={{ color:T.sub, fontSize:13.5, marginTop:2 }}>by {row.actor_email ?? "unknown admin"}{row.ip_address ? ` · ${row.ip_address}` : ""}</div>
+            <div style={{ color:T.sub, fontSize:13.5, marginTop:2 }}>Done by {row.actor_email ?? "unknown admin"}{row.ip_address ? ` · ${row.ip_address}` : ""}</div>
           </div>
           <div style={{ color:T.muted, fontSize:13, ...MONO, whiteSpace:"nowrap" }}>
             {new Date(row.created_at).toLocaleString("en-US", { month:"short", day:"numeric", year:"numeric", hour:"numeric", minute:"2-digit" })}

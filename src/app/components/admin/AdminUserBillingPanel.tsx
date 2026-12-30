@@ -112,7 +112,7 @@ export function AdminUserBillingPanel({ userId, onChanged }: { userId: string; o
 
         {comped && (
           <div style={{ marginTop: 10, fontSize: 14.5, color: "#C9D3E6" }}>
-            Fee waived{planSub?.current_period_end ? <> until <strong>{day(planSub.current_period_end)}</strong>. The plan ends by itself then and the member is asked to choose a paid plan.</> : <> with <strong>no end date</strong>.</>}
+            Fee waived{planSub?.current_period_end ? <> until <strong>{day(planSub.current_period_end)}</strong>. The plan ends by itself then and the member is asked to choose a paid plan.</> : <>, <strong>no end date</strong>.</>}
           </div>
         )}
 
@@ -203,12 +203,12 @@ export function AdminUserBillingPanel({ userId, onChanged }: { userId: string; o
           <Title>STORAGE USAGE PERIODS</Title>
           {data.usagePeriods.map(u => (
             <div key={u.id} style={{ fontSize: 14, color: "#C9D3E6", padding: "4px 0" }}>
-              {day(u.period_start)} – {day(u.period_end)} · {u.status} · peak {(u.peak_bytes / 1024 ** 3).toFixed(2)} of {(u.included_bytes / 1024 ** 3).toFixed(0)} GB · {usd(u.billable_cents)}
+              {day(u.period_start)} – {day(u.period_end)} · {u.status === "open" ? "in progress" : u.status === "closed" ? "finished" : u.status} · peak {(u.peak_bytes / 1024 ** 3).toFixed(2)} of {(u.included_bytes / 1024 ** 3).toFixed(0)} GB · {usd(u.billable_cents)}
             </div>
           ))}
           {data.closures.filter(c => c.amount_cents > 0 || c.skipped_reason === "comped").map(c => (
             <div key={c.id} style={{ fontSize: 13.5, color: "#8A9AB8", padding: "2px 0", ...MONO }}>
-              closure {day(c.period_end)} {usd(c.amount_cents)} {c.skipped_reason ?? (c.paid_at ? "paid" : c.payment_failed_at ? "FAILED" : c.billed_at ? `billed (${c.billed_via})` : "unbilled")}
+              closure {day(c.period_end)} {usd(c.amount_cents)} {c.skipped_reason === "comped" ? "free plan" : c.skipped_reason ?? (c.paid_at ? "paid" : c.payment_failed_at ? "FAILED" : c.billed_at ? `billed (${c.billed_via})` : "unbilled")}
             </div>
           ))}
         </div>
