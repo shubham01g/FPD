@@ -2,6 +2,7 @@
 import { defaultOrigin, isTrustedLinkOrigin, originOf } from "./origins.ts";
 import { ES_CALENDAR, ES_EMAIL, ES_EMAIL_FRAME } from "./emailEs.ts";
 import { ZH_CALENDAR, ZH_EMAIL, ZH_EMAIL_FRAME } from "./emailZh.ts";
+import { VI_CALENDAR, VI_EMAIL, VI_EMAIL_FRAME } from "./emailVi.ts";
 import { createEmailTranslator } from "./emailLanguage.ts";
 //
 // The key is an Edge Function secret, never in the repo:
@@ -211,6 +212,7 @@ export function applyTemplateRow(msg: EmailMessage, t: { subject: string; html: 
 const EMAIL_LANGUAGES = {
   es: { translate: createEmailTranslator(ES_EMAIL), ...ES_EMAIL_FRAME, calendar: ES_CALENDAR },
   zh: { translate: createEmailTranslator(ZH_EMAIL), ...ZH_EMAIL_FRAME, calendar: ZH_CALENDAR },
+  vi: { translate: createEmailTranslator(VI_EMAIL), ...VI_EMAIL_FRAME, calendar: VI_CALENDAR },
 };
 export type EmailLanguageCode = keyof typeof EMAIL_LANGUAGES;
 export const EMAIL_LANGUAGE_CODES = Object.keys(EMAIL_LANGUAGES) as EmailLanguageCode[];

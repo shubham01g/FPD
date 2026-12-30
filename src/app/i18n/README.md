@@ -1,6 +1,6 @@
 # Languages
 
-The site is in English. Every other language (Spanish, Simplified Chinese) is finished here but **hidden** until it is switched on: no language menu, no translated pages, no translated emails, whatever the visitor's browser prefers.
+The site is in English. Every other language (Spanish, Simplified Chinese, Vietnamese) is finished here but **hidden** until it is switched on: no language menu, no translated pages, no translated emails, whatever the visitor's browser prefers.
 
 ## Switch a language on or off
 

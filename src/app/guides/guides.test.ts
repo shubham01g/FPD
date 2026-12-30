@@ -15,6 +15,8 @@ import { CARLOS_ES } from "./carlosGuide.es.ts";
 import { JOSH_ES } from "./joshGuide.es.ts";
 import { CARLOS_ZH } from "./carlosGuide.zh.ts";
 import { JOSH_ZH } from "./joshGuide.zh.ts";
+import { CARLOS_VI } from "./carlosGuide.vi.ts";
+import { JOSH_VI } from "./joshGuide.vi.ts";
 import { JOSH_TOPICS, JOSH_RULES, ADMIN_PAGE_TOPICS, JOSH_SUGGESTIONS, joshTopic, joshAnswer } from "./joshGuide.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -227,10 +229,11 @@ test("prices come from the live catalog, never typed into an answer", () => {
 
 /* ── Every language ───────────────────────────────────────────────── */
 const dict = (code: string) => JSON.parse(read(`../i18n/lang/${code}.json`)) as Record<string, string>;
-const es = dict("es"), zh = dict("zh");
+const es = dict("es"), zh = dict("zh"), vi = dict("vi");
 const PACKS = [
   { lang: "Spanish", words: es, carlos: CARLOS_ES, josh: JOSH_ES, ask: (l: string) => [`¿Cómo funciona ${l}?`, `¿Dónde está ${l}?`] },
   { lang: "Chinese", words: zh, carlos: CARLOS_ZH, josh: JOSH_ZH, ask: (l: string) => [`${l}怎么用？`, `${l}在哪里？`] },
+  { lang: "Vietnamese", words: vi, carlos: CARLOS_VI, josh: JOSH_VI, ask: (l: string) => [`${l} hoạt động thế nào?`, `${l} ở đâu?`] },
 ];
 const tokens = (t: string) => [...new Set(t.match(/\{[A-Z_]+\}|\{\{\w+\}\}/g) ?? [])].sort();
 
@@ -356,6 +359,41 @@ test("Chinese: live values are worded in Chinese, and nothing is left unfilled",
   assert.match(carlosAnswer("xyzzy", {}, CARLOS_ZH), /没有关于“xyzzy”的答案.*support@finalpassdown\.com/s);
   assert.match(carlosAnswer("怎么更改语言？", { languages: ["es", "zh"] }, CARLOS_ZH), /使用英语、西班牙语或中文阅读/);
   for (const t of [...Object.values(CARLOS_ZH.topics), ...Object.values(JOSH_ZH.topics)]) assert.ok(!/(?<!\{)\{[A-Z_]+\}(?!\})/.test(fillTokens(t, {}, CARLOS_ZH.words)));
+});
+
+const CARLOS_CASES_VI: [string, string][] = [
+  ["Làm sao để đổi ngôn ngữ?", "language"], ["tôi muốn xem bằng tiếng Anh", "language"], ["quên mật khẩu", "account"], ["quen mat khau", "account"], ["quên cụm mật khẩu", "password"],
+  ["Làm sao để thêm Người liên hệ Di sản?", "legacy contact"], ["Làm sao để hủy gói?", "cancel"], ["tôi muốn hoàn tiền", "cancel"], ["xóa tài khoản của tôi", "cancel"], ["Ai sẽ chăm sóc con chó của tôi?", "pet emergency contact"], ["tiêm phòng cho mèo", "pet"],
+  ["Giá bao nhiêu?", "plans"], ["bao nhiêu tiền", "plans"], ["có gói miễn phí không", "plans"], ["hết dung lượng", "storage"], ["cập nhật thẻ của tôi", "storage"], ["Làm sao để tải tài liệu lên?", "file cabinet"], ["tạo thư mục mới", "file cabinet"],
+  ["bảo hiểm nhân thọ", "insurance"], ["hộ chiếu của tôi", "id keeper"], ["Gửi yêu cầu cần những giấy tờ gì?", "confirmation of passing"], ["giấy chứng tử", "confirmation of passing"], ["Di chúc của tôi ở đâu?", "wills"],
+  ["nhạc cho tang lễ", "final wishes"], ["để lại video cho con gái", "messages"], ["xe của tôi", "assets"], ["tôi bị dị ứng", "medical"], ["nhắc sinh nhật", "organize"], ["cài đặt trên iPhone", "install app"],
+  ["dữ liệu của tôi có được mã hóa không?", "2fa"], ["trang này có an toàn không?", "security"], ["tôi muốn nói chuyện với nhân viên", "support"], ["giới thiệu bạn bè để kiếm tiền", "affiliate"], ["kết nối ngân hàng", "plaid"], ["ket noi ngan hang", "plaid"], ["khoản vay mua nhà", "financial"], ["khai thuế", "financial"],
+  ["quét tài liệu", "scan"], ["Làm sao để đăng ký?", "signup"], ["chuyến đi Ý", "travel"], ["lịch tập bóng đá", "kids"], ["nhà hàng yêu thích", "favorite places"], ["hóa đơn điện", "utilities"], ["xem lại hướng dẫn", "getting started"],
+  ["Nếu tôi qua đời thì sao?", "legacy vault"], ["khi tôi chết", "legacy vault"], ["tải xuống toàn bộ kho", "legacy vault"], ["Người giám hộ thấy được gì?", "guardian contact"], ["đổi email", "account"], ["gọi điện cho ai?", "support"], ["Xin chào", "default"], ["Carlos là ai?", "default"], ["what is a legacy contact", "legacy contact"],
+];
+const JOSH_CASES_VI: [string, string][] = [
+  ["Làm sao để đổi ngôn ngữ?", "language"], ["kích hoạt kho sau khi hội viên qua đời", "continuation"], ["đánh dấu người dùng đã qua đời", "legacy claims"], ["Làm sao để duyệt giấy tờ?", "verify id"], ["Hệ thống có bị sập không?", "system health"],
+  ["đổi giá gói Foundation", "subscription config"], ["chế độ bảo trì", "settings"], ["mời quản trị viên mới", "admin team"], ["gửi thông báo cho tất cả người dùng", "push notifications"], ["xuất người dùng ra csv", "reports"], ["trả tiền cho cộng tác viên", "payouts"],
+  ["thẻ mới cho hội viên", "users"], ["tạm ngưng một người dùng", "users"], ["khóa API", "enterprise api"], ["Ai đã đổi tài khoản này?", "audit log"], ["MRR tháng này", "revenue"], ["cấp quyền truy cập khẩn cấp", "disaster recovery"], ["xin chào", "default"],
+  ["mark a user as deceased", "legacy claims"],
+];
+test("Vietnamese: plain questions, with or without accents, reach the right answer", () => {
+  const wrong = CARLOS_CASES_VI.filter(([q, w]) => carlosTopic(q, CARLOS_VI) !== w).map(([q, w]) => `Carlos "${q}" → ${carlosTopic(q, CARLOS_VI)} (want ${w})`)
+    .concat(JOSH_CASES_VI.filter(([q, w]) => joshTopic(q, JOSH_VI) !== w).map(([q, w]) => `Josh "${q}" → ${joshTopic(q, JOSH_VI)} (want ${w})`))
+    // The suggestions are the English ones, in the same order.
+    .concat(CARLOS_VI.suggestions.filter((q, i) => carlosTopic(q, CARLOS_VI) !== carlosTopic(CARLOS_SUGGESTIONS[i])), JOSH_VI.suggestions.filter((q, i) => joshTopic(q, JOSH_VI) !== joshTopic(JOSH_SUGGESTIONS[i])));
+  for (const [, q] of read("../components/AIAgent.tsx").matchAll(/\{ q: "([^"]+)"/g)) if (carlosTopic(vi[q], CARLOS_VI) !== carlosTopic(q)) wrong.push(q);
+  assert.deepEqual(wrong, []);
+});
+
+test("Vietnamese: live values are worded in Vietnamese, and nothing is left unfilled", () => {
+  const plans = [{ name: "Starter", price_monthly: 1.99, price_annual: 0, storage_gb: 1, max_contacts: 1, overage_rate: 0, pass_days: 14 }, { name: "Legacy Vault", price_monthly: 129.99, price_annual: 1247.9, storage_gb: 1024, max_contacts: -1, overage_rate: 0.4 }];
+  const table = carlosAnswer("Giá bao nhiêu?", { plans }, CARLOS_VI);
+  assert.match(table, /\| Starter \| \$1\.99 một lần cho 14 ngày.*\| Dừng ở 1 GB \|/); assert.match(table, /\| Legacy Vault \| \$129\.99 \| \$1247\.90\/năm \| 1 TB \| Không giới hạn \| \$0\.40\/GB \|/);
+  assert.match(carlosAnswer("phí thừa kế", { feeAmount: 199, feeMonths: 24 }, CARLOS_VI), /\$199.*24 tháng/s);
+  assert.match(carlosAnswer("xyzzy", {}, CARLOS_VI), /không có câu trả lời cho “xyzzy”.*support@finalpassdown\.com/s);
+  assert.match(carlosAnswer("Làm sao để đổi ngôn ngữ?", { languages: ["es", "vi"] }, CARLOS_VI), /bằng tiếng Anh, tiếng Tây Ban Nha hoặc tiếng Việt\./);
+  for (const t of [...Object.values(CARLOS_VI.topics), ...Object.values(JOSH_VI.topics)]) assert.ok(!/(?<!\{)\{[A-Z_]+\}(?!\})/.test(fillTokens(t, {}, CARLOS_VI.words)));
 });
 
 test("the answer about languages names only the ones switched on", () => {

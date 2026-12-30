@@ -74,6 +74,18 @@ test("an ending the code adds is translated and keeps its space; the longest wor
   assert.equal(es("It must be done by May 1, 2027, or it is cancelled."), "Debe completarse antes del 1 may 2027 o se cancela.");
   assert.equal(es("Welcome, Ann. Choose a plan"), "Hola, Ann. Elija un plan");
 });
+test("Vietnamese: months written out, the 24-hour clock, lower case inside a sentence", () => {
+  const vi = createTranslator("vi", { "Expires {0}": "Hết hạn {0}", "Due every year on {0} {1}": "Đến hạn hằng năm vào ngày {1} {0}", "every {0}": "mỗi {0}", "Your plan": "Gói của quý vị" });
+  assert.equal(vi("Expires Jul 18, 2027"), "Hết hạn 18 tháng 7, 2027");
+  assert.equal(vi("Fri, Jan 8, 2027 at 3:05 PM"), "Thứ Sáu, 8 tháng 1, 2027, 15:05");
+  assert.equal(vi("12:30 AM"), "00:30");
+  assert.equal(vi("WEDNESDAY, DECEMBER 30"), "THỨ TƯ, 30 THÁNG 12");
+  assert.equal(vi("Nov 29 – Dec 5"), "29 tháng 11 – 5 tháng 12");
+  assert.equal(vi("Jul 2027"), "tháng 7 năm 2027");
+  assert.equal(vi("Due every year on July 15th"), "Đến hạn hằng năm vào ngày 15 tháng 7");
+  assert.equal(vi("YOUR PLAN"), "GÓI CỦA QUÝ VỊ");
+});
+
 test("Chinese: dates, times, signs and no spaces between its characters", () => {
   const zh = createTranslator("zh", { "Expires {0}": "{0}到期", "{0} — Agenda": "{0} — 日程", "Your": "您的", "Vault": "保险库", "will be able to download": "可以下载", "{0} accepted": "{0} 已接受", "It ends{0}.": "它将{0}结束。", "by {0}": "在 {0} 之前" });
   assert.equal(zh("Expires May 1, 2027"), "2027年5月1日到期");

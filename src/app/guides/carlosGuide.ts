@@ -33,8 +33,11 @@ export interface GuideContext {
 export interface GuidePlan { name: string; price_monthly: number; price_annual: number; storage_gb: number; max_contacts: number; overage_rate: number; pass_days?: number | null }
 
 /** "English or Spanish", in the guide's own language. */
-const languageNames = (codes: string[], lang: string) =>
-  new Intl.ListFormat(lang, { type: "disjunction" }).format(["en", ...codes].map((c) => new Intl.DisplayNames(lang, { type: "language" }).of(c) ?? c));
+const languageNames = (codes: string[], lang: string) => {
+  const names = ["en", ...codes].map((c) => new Intl.DisplayNames(lang, { type: "language" }).of(c) ?? c);
+  // "Tiếng Anh" is written "tiếng Anh" inside a sentence.
+  return new Intl.ListFormat(lang, { type: "disjunction" }).format(lang === "vi" ? names.map((n) => n.replace(/^T/, "t")) : names);
+};
 
 /** The answer about languages while only English is switched on. */
 export const ENGLISH_ONLY = "Final Pass Down is in **English** only for now.";
@@ -113,11 +116,11 @@ function plansTable(plans: GuidePlan[], w: GuideWords): string {
   return [w.tableHead, w.tableHead.map(() => "------"), ...rows].map((r) => `| ${r.join(" | ")} |`).join("\n");
 }
 
-/** Accents are dropped, so "póliza" and "poliza" reach the same rule. */
+/** Accents are dropped, so "póliza" and "poliza", "đổi gói" and "doi goi" reach the same rule. */
 export function findTopic(query: string, rules: [RegExp, string][], pack?: GuidePack | null): string | null {
   const q = query.toLowerCase();
   if (pack) {
-    const plain = q.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const plain = q.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
     for (const [pattern, key] of pack.rules) if (pattern.test(plain)) return key;
   }
   for (const [pattern, key] of rules) if (pattern.test(q)) return key;
