@@ -1,12 +1,13 @@
-// deno test --no-config --allow-read --allow-env supabase/functions/server/lib/emailSpanish.test.ts
+// deno test --no-config --allow-read --allow-env supabase/functions/server/lib/emailTranslations.test.ts
 //
 // Renders every email a member, contact or partner can get, in every wording
-// it has, and fails when one sentence has no Spanish. A new email or a changed
-// sentence therefore needs its Spanish in emailEs.ts before it can ship.
-// PRINT_EMAILS=1 also prints the Spanish text of each.
+// it has, in every language, and fails when one sentence has no translation. A
+// new email or a changed sentence therefore needs its line in emailEs.ts,
+// emailZh.ts… before it can ship. PRINT_EMAILS=zh prints the text of each.
 import * as E from "./email.ts";
 import { REVIEW_REASON_TEXT } from "./didit.ts";
 import { esDate } from "./emailEs.ts";
+import { zhDate } from "./emailZh.ts";
 
 type Msg = Omit<E.EmailMessage, "to">;
 const link = "https://finalpassdown.com/x";
@@ -57,22 +58,23 @@ const ALL: Msg[] = [
   E.recoveryAccessEmail({ kind: "opened", name, link }),
   E.recoveryOpenEmail({ name, until, link }),
   ...FOR_WHAT.flatMap((forWhat) => DETAILS.flatMap((detail) => each(["approved", "declined"] as const, (d) => E.identityDecisionEmail({ decision: d, name, forWhat, detail, link })))),
-  ...each([1, 2], (n) => E.reminderDigestEmail({ name, link, lines: ['Mon, Jan 4 (today): Pay "rent" & co', "Tue, Jan 5 (tomorrow): Visa expires"].slice(0, n), linesEs: ["lunes, 4 de enero (hoy): Pay «rent»", "martes, 5 de enero (mañana): vence el documento «Visa»"].slice(0, n) })),
+  ...each([1, 2], (n) => E.reminderDigestEmail({ name, link, lines: ['Mon, Jan 4 (today): Pay "rent" & co', "Tue, Jan 5 (tomorrow): Visa expires"].slice(0, n), translated: {
+    es: ["lunes, 4 de enero (hoy): Pay «rent»", "martes, 5 de enero (mañana): vence el documento «Visa»"].slice(0, n), zh: ["1月4日周一（今天）：Pay “rent”", "1月5日周二（明天）：证件“Visa”到期"].slice(0, n) } })),
   E.storageAlertEmail({ name, percent: 92, usedGb: "4.6", limitGb: "5", link }),
   E.announcementEmail({ name: "", title: "Winter hours", message: "We are open." }),
   ...each([true, false], (approved) => E.claimDecisionEmail({ approved, name, ownerName: other, reason: "No se puede leer." })),
   E.claimStartedOwnerEmail({ name, contactName: other }),
 ];
 
-Deno.test("every email has a Spanish version of every sentence", () => {
+for (const code of E.EMAIL_LANGUAGE_CODES) Deno.test(`every email has a "${code}" version of every sentence`, () => {
   const missing = new Set<string>();
   for (const m of ALL) {
     const list: string[] = [];
-    const out = E.emailIn("es", { to: "a@example.com", ...m }, false, list);
+    const out = E.emailIn(code, { to: "a@example.com", ...m }, false, list);
     for (const s of list) missing.add(`${m.category}: ${s}`);
-    if (out && Deno.env.get("PRINT_EMAILS")) console.log(`\n=== ${m.category}\n${out.subject}\n\n${out.text}`);
+    if (out && Deno.env.get("PRINT_EMAILS") === code) console.log(`\n=== ${m.category}\n${out.subject}\n\n${out.text}`);
   }
-  if (missing.size) throw new Error(`No Spanish (add to emailEs.ts):\n  ${[...missing].join("\n  ")}`);
+  if (missing.size) throw new Error(`No "${code}" translation:\n  ${[...missing].join("\n  ")}`);
 });
 
 Deno.test("this test covers every email that isn't for our own team", () => {
@@ -85,7 +87,7 @@ Deno.test("this test covers every email that isn't for our own team", () => {
   if (gaps.length) throw new Error(`Add to ALL: ${gaps.join(", ")}`);
 });
 
-const plain = (m: Msg, both = false) => E.emailIn("es", { to: "a@example.com", ...m }, both)!;
+const plain = (m: Msg, both = false, code: E.EmailLanguageCode = "es") => E.emailIn(code, { to: "a@example.com", ...m }, both)!;
 const has = (s: string, ...parts: string[]) => { for (const p of parts) if (!s.includes(p)) throw new Error(`"${p}" isn't in:\n${s}`); };
 
 Deno.test("people's own words and names are left alone", () => {
@@ -100,6 +102,15 @@ Deno.test("dates, links and buttons survive", () => {
   has(m.html, `href="${link}"`, ">Abrir mi bóveda</a>", "viernes, 8 de enero de 2027 a las 12:00 UTC", "¿Tiene preguntas?");
   if (/Questions|Dear|Open/.test(m.text + m.html.replace(/<[^>]+>/g, ""))) throw new Error("English left");
   if (esDate("soon") !== null || esDate("Dec 16, 2026") !== "16 de diciembre de 2026") throw new Error("esDate");
+});
+
+Deno.test("the same in Chinese: names, dates, links and nothing left in English", () => {
+  const m = plain(E.recoveryAccessEmail({ kind: "opened", name, until, link }), false, "zh");
+  has(m.html, `href="${link}"`, ">打开我的保险库</a>", "2027年1月8日周五 12:00（UTC）", "有疑问？");
+  if (/Questions|Dear|Open/.test(m.text + m.html.replace(/<[^>]+>/g, ""))) throw new Error("English left");
+  has(plain(E.conciergeMessageEmail({ name: "Reason", title: "Keep my vault", message: 'Add "documents" <now>', specialist: "Open <b>", replyTo: "s@example.com" }), false, "zh").text, "尊敬的 Reason：", 'Add "documents" <now>', "专员 Open <b> 发送");
+  has(plain(E.contactInviteEmail({ contactName: name, ownerName: other, type: "legacy", acceptLink: link, declineLink: link, days: 7, idDays: 7 }), true, "zh").text, "English version below.", "是，我接受", "Yes, I accept");
+  if (zhDate("soon") !== null || zhDate("Dec 16, 2026") !== "2026年12月16日" || zhDate("Mon, Jan 4") !== "1月4日周一") throw new Error("zhDate");
 });
 
 Deno.test("someone without an account gets both languages", () => {

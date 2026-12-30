@@ -284,7 +284,7 @@ function Campaigns({ data, canEdit, canDelete, onEdit, onNew, onChanged }: {
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span style={{ color: TEXT, fontWeight: 700, fontSize: 16, overflowWrap: "anywhere" }}>{k.name}</span>
-                  <Chip {...state}/>
+                  <span data-i18n="ads"><Chip {...state}/></span>
                 </div>
                 <div style={{ color: SOFT, fontSize: 14.5, marginTop: 4, overflowWrap: "anywhere" }}>{k.advertiser} · {day(k.startsAt)} to {day(k.endsAt)}</div>
                 <div title={k.placements.map(placeName).join("\n")} style={{ color: MUTED, fontSize: 14, marginTop: 3, overflowWrap: "anywhere" }}>

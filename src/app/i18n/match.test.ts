@@ -74,6 +74,23 @@ test("an ending the code adds is translated and keeps its space; the longest wor
   assert.equal(es("It must be done by May 1, 2027, or it is cancelled."), "Debe completarse antes del 1 may 2027 o se cancela.");
   assert.equal(es("Welcome, Ann. Choose a plan"), "Hola, Ann. Elija un plan");
 });
+test("Chinese: dates, times, signs and no spaces between its characters", () => {
+  const zh = createTranslator("zh", { "Expires {0}": "{0}到期", "{0} — Agenda": "{0} — 日程", "Your": "您的", "Vault": "保险库", "will be able to download": "可以下载", "{0} accepted": "{0} 已接受", "It ends{0}.": "它将{0}结束。", "by {0}": "在 {0} 之前" });
+  assert.equal(zh("Expires May 1, 2027"), "2027年5月1日到期");
+  assert.equal(zh("Fri, Jan 8, 2027 at 3:05 PM"), "2027年1月8日周五 15:05");
+  assert.equal(zh("12:30 AM"), "00:30");
+  assert.equal(zh("WEDNESDAY, DECEMBER 30"), "12月30日周三");
+  assert.equal(zh("JUL 18, 2027"), "2027年7月18日");
+  assert.equal(zh("Nov 29 – Dec 5"), "11月29日 – 12月5日");
+  assert.equal(zh("December 2026 — Agenda"), "2026年12月 — 日程");
+  assert.equal(zh("Vault:"), "保险库：");
+  assert.equal(zh(" will be able to download "), "可以下载"); // between two bold words
+  assert.equal(zh("Ann accepted"), "Ann 已接受");
+  assert.equal(zh("It ends by May 1, 2027."), "它将在 2027年5月1日之前结束。");
+  assert.equal(zh("."), "。");
+  assert.equal(t("."), null);
+  assert.equal(t("3:00 PM"), null);
+});
 test("numbers, symbols and very long text are left alone", () => {
   for (const s of ["", " ", "$24.99", "42%", "•", "x".repeat(4001)]) assert.equal(t(s), null);
 });
@@ -134,4 +151,19 @@ test("notices from the server read as whole Spanish sentences", () => {
   ];
   for (const [en, want] of CASES) assert.equal(es(en, true), want);
   assert.equal(es("Stops at the lake", true), null); // a member's own words
+});
+test("notices from the server read as whole Chinese sentences", () => {
+  const zh = createTranslator("zh", JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "lang/zh.json"), "utf8")));
+  const CASES: [string, string][] = [
+    ["Ann Lee accepted your invitation", "Ann Lee 接受了您的邀请"],
+    ["Ann Lee accepted your invitation to be your Guardian Contact.", "Ann Lee 接受了您的邀请，将担任您的守护联系人。"],
+    ["Ann Lee accepted your invitation to be your Legacy Contact. They have 7 days to verify their identity.", "Ann Lee 接受了您的邀请，将担任您的传承联系人。对方有 7 天时间验证身份。"],
+    ["Ann Lee is verified", "Ann Lee 已通过验证"],
+    ["Invitation to Ann Lee cancelled", "给 Ann Lee 的邀请已取消"],
+    ["Your Foundation plan renews on January 18, 2028 for $95.90.", "您的 Foundation 套餐将于 2028年1月18日续订，费用为 $95.90。"],
+    ["Nov 29 – Dec 5", "11月29日 – 12月5日"],
+    ["Updated 3 weeks ago", "更新于 3 周前"],
+  ];
+  for (const [en, want] of CASES) assert.equal(zh(en, true), want);
+  assert.equal(zh("Stops at the lake", true), null); // a member's own words
 });

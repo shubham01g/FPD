@@ -1,6 +1,6 @@
 # Languages
 
-The site is in English. Every other language is finished here but **hidden** until it is switched on: no language menu, no translated pages, no translated emails, whatever the visitor's browser prefers.
+The site is in English. Every other language (Spanish, Simplified Chinese) is finished here but **hidden** until it is switched on: no language menu, no translated pages, no translated emails, whatever the visitor's browser prefers.
 
 ## Switch a language on or off
 
@@ -21,7 +21,7 @@ The site reads it through `/public/platform` (`setLiveLanguages` in `translate.t
 
 1. `lang/<code>.json`: every sentence of the site. `npm run i18n:check` lists what is missing, and `npm run build` stops until nothing is.
 2. A line in `LANGUAGES` (`translate.ts`).
-3. Carlos and Josh: `src/app/guides/carlosGuide.<code>.ts` and `joshGuide.<code>.ts`, and a line each in `useGuidePack.ts`.
-4. Emails: `supabase/functions/server/lib/email<Code>.ts`, and a line in `EMAIL_LANGUAGES` (`email.ts`). Also the reminder lines (`reminderDelivery.ts`) and the calendar file (`conciergePortal.ts`), which are per language.
+3. Carlos and Josh: `src/app/guides/carlosGuide.<code>.ts` and `joshGuide.<code>.ts`, a line each in `useGuidePack.ts`, and their questions in `guides.test.ts`.
+4. Emails: `supabase/functions/server/lib/email<Code>.ts`, and a line in `EMAIL_LANGUAGES` (`email.ts`). The type check then asks for its reminder lines (`reminderDelivery.ts`). `emailTranslations.test.ts` lists every sentence that is missing.
 5. Sign-in emails: `supabase/templates/`, pasted into the Supabase dashboard.
 6. `GLOSSARY.<code>.md`, and a native speaker reads it before it is switched on.

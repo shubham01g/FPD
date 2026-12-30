@@ -1,5 +1,5 @@
 // The Spanish of every email members, their contacts and partners receive
-// (emailLanguage.ts explains how it is used; emailSpanish.test.ts renders them
+// (emailLanguage.ts explains how it is used; emailTranslations.test.ts renders them
 // all and fails when a sentence is missing). Formal "usted", same terms as the
 // website's src/app/i18n/lang/es.json.
 //
@@ -38,7 +38,7 @@ const SCOPE: Record<string, string> = {
 };
 
 /** The calendar file a White Glove client gets. */
-export const ES_CALENDAR = { title: "Final Pass Down — sesión de White Glove", with: "Con", join: "Enlace", phone: "Teléfono" };
+export const ES_CALENDAR = { title: "Final Pass Down — sesión de White Glove", phone: "Teléfono", about: (name: string, url: string | null) => `Con ${name}.${url ? ` Enlace: ${url}` : ""}` };
 
 export const ES_EMAIL_FRAME = {
   questions: (link: string) => `¿Tiene preguntas? Responda a este correo o escriba a ${link}.`,

@@ -11,7 +11,9 @@
    "{0} files". No language is ever asked to translate half a sentence.
    Text inside [translate="no"], legal documents and consent wording is
    left out on purpose: those stay in English. So do the strings listed in
-   i18n-keep.json (brand names, units, code samples). */
+   i18n-keep.json (brand names, units, code samples). A word that only happens
+   to be the same in one language ("Total" in Spanish) belongs in that
+   language's file, or the next language would never be asked for it. */
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join, relative, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -49,6 +51,7 @@ export const clean = (s) => s.replace(/\s+/g, " ").trim();
 
 /** Would a person read this? */
 function isText(s) {
+  if (/^e\.g\. /.test(s)) return true;
   if (!/[A-Za-z]{2}/.test(s.replace(/\{\d+\}/g, ""))) return false;
   if (/^(https?:|\/|#|\.\S*$|data:|mailto:|sms:|tel:|--|var\(|rgba?\(|linear-gradient|radial-gradient|@|\{\d+\}[/?#]\S*$)/.test(s)) return false;
   if (/^[a-z0-9_.:/\-{}]+$/.test(s)) return false;                                   // slugs, keys, single lowercase words

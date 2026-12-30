@@ -41,12 +41,23 @@ export function pluralsIn(out: string): { value: number; forms: Record<string, s
 }
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/* Chinese and Japanese: signs are full width and there is no space next to one of their characters. */
+const TIGHT = /^(zh|ja)\b/;
+const CJK = "[\\u2018-\\u201d\\u3000-\\u303f\\u3040-\\u30ff\\u4e00-\\u9fff\\uff00-\\uffef]";
+const CJK_FIRST = new RegExp("^" + CJK), CJK_LAST = new RegExp(CJK + "$");
+/** A value, with the spaces that set it apart from the characters around it ("将于 {0} 续订"). */
+const VALUE_CJK = new RegExp(`((?<=${CJK}) |)\\{(\\d+)\\}( (?=${CJK})|)`, "g");
+const WIDE: Record<string, string> = { ":": "：", ",": "，", ";": "；" };
+/** A sign on its own, after a name in bold or between links ("Terms, Privacy"). */
+const ALONE: Record<string, string> = { ".": "。", ",": "、", ":": "：", "?": "？" };
+
 const isUpper = (s: string) => s === s.toUpperCase() && s !== s.toLowerCase();
 
 /* weak: so little fixed text ("Open {0}") that a member's own words could match. */
 interface Pattern { re: RegExp; order: number[]; out: string; counts: number[]; weight: number; weak: boolean }
 
 export function createTranslator(lang: string, dict: Dictionary) {
+  const tight = TIGHT.test(lang);
   const exact = new Map<string, string>();
   const lower = new Map<string, string>();
   const mixed = new Set<string>(); // keys of `lower` not taken from a label in capitals
@@ -85,19 +96,25 @@ export function createTranslator(lang: string, dict: Dictionary) {
   // The most specific wording wins.
   for (const l of [...byStart.values(), ...byEnd.values(), loose]) l.sort((x, y) => y.weight - x.weight);
 
+  const before = (out: string) => tight && CJK_FIRST.test(out) ? "" : " ", after = (out: string) => tight && CJK_LAST.test(out) ? "" : " ";
+
   const rules = new Intl.PluralRules(lang);
   const formFor = (x: string) => { const n = /\d/.test(x) ? Number(x.replace(/[,\s]/g, "")) : NaN; return Number.isFinite(n) ? rules.select(n) : "other"; };
   /** Puts the values into a translation. `raw` holds them as they were in English. */
   const write = (out: string, v: Record<number, string>, raw: Record<number, string>) => out
     .replace(PLURAL, (block) => { const { value, forms } = pluralsIn(block)[0]; return forms[formFor(raw[value] ?? "")] ?? forms.other ?? ""; })
-    .replace(/\{(\d+)\}/g, (_, n) => v[Number(n)] ?? "");
+    .replace(tight ? VALUE_CJK : /()\{(\d+)\}()/g, (_, a, n, z) => {
+      const x = v[Number(n)] ?? "";
+      return (tight && CJK_FIRST.test(x) ? "" : a) + x + (tight && CJK_LAST.test(x) ? "" : z);
+    });
 
   const names = (o: Intl.DateTimeFormatOptions, d: Date) => new Intl.DateTimeFormat(lang, o).format(d);
   const calendar = new Map<string, string>(); // months and weekdays as written inside a sentence
   MONTHS.forEach((m, i) => {
     const d = new Date(2026, i, 1);
-    calendar.set(m, names({ month: "long" }, d));
-    if (m !== "May") calendar.set(m.slice(0, 3), names({ month: "long" }, d));
+    const inside = names({ month: tight ? "short" : "long" }, d); // "12月", not "十二月"
+    calendar.set(m, inside);
+    if (m !== "May") calendar.set(m.slice(0, 3), inside);
     if (!exact.has(m)) exact.set(m, names({ month: "long" }, d));
     if (m !== "May" && !exact.has(m.slice(0, 3))) exact.set(m.slice(0, 3), names({ month: "short" }, d));
   });
@@ -108,7 +125,13 @@ export function createTranslator(lang: string, dict: Dictionary) {
     if (!exact.has(w.slice(0, 3))) exact.set(w.slice(0, 3), names({ weekday: "short" }, d));
   });
 
+  /** "3:00 PM" is "15:00" in Chinese. */
+  const clock = (s: string) => !tight ? s : s.replace(/(\d{1,2})(:\d{2}(?::\d{2})?) ?([AP])M$/, (_, h, rest, half) => String(Number(h) % 12 + (half === "P" ? 12 : 0)).padStart(2, "0") + rest);
+
   function date(s: string): string | null {
+    if (isUpper(s) && /[A-Z]{3}/.test(s)) // "WEDNESDAY, DECEMBER 30"
+      return date(s.replace(/[A-Z]{3,}/g, (w) => w[0] + w.slice(1).toLowerCase()))?.toUpperCase() ?? null;
+    if (tight && /^\d{1,2}:\d{2}(:\d{2})? ?[AP]M$/.test(s)) return clock(s);
     const range = /^(\S+ \d{1,2}(?:, \d{4})?) – (\S+ \d{1,2}(?:, \d{4})?)$/.exec(s); // "Nov 29 – Dec 5"
     if (range) { const a = date(range[1]), b = date(range[2]); return a && b ? `${a} – ${b}` : null; }
     let m = DATE.exec(s);
@@ -118,7 +141,8 @@ export function createTranslator(lang: string, dict: Dictionary) {
       const d = new Date(m[4] ? Number(m[4]) : 2028, i, Number(m[3])); // 2028 has a 29 Feb
       const day = names({ day: "numeric", month: long ? "long" : "short", ...(m[4] ? { year: "numeric" } : {}) }, d);
       const wd = m[1] ? exact.get(m[1]) ?? "" : "";
-      const time = m[5] ? ", " + m[5].replace(/^[, ]+(at )?/, "") : "";
+      const time = m[5] ? (tight ? " " : ", ") + clock(m[5].replace(/^[, ]+(at )?/, "")) : "";
+      if (tight) return day + wd + time;
       return (wd ? wd + ", " : "") + day + time;
     }
     m = MONTH_YEAR.exec(s);
@@ -158,7 +182,7 @@ export function createTranslator(lang: string, dict: Dictionary) {
         // Spanish says "cada lunes", but "Lunes" on its own in a list.
         if (known === null && lang !== "en" && /^\d{1,2}(st|nd|rd|th)$/.test(word)) known = word.replace(/\D/g, ""); // "the 15th"
         if (known && !p.out.startsWith(`{${n}}`)) known = calendar.get(word) ?? known;
-        v[n] = known ? (/^\s/.test(x) ? " " : "") + known + (/\s$/.test(x) ? " " : "") : x;
+        v[n] = known ? (/^\s/.test(x) ? before(known) : "") + known + (/\s$/.test(x) ? after(known) : "") : x;
         raw[n] = x;
       });
       // A number decides the wording, so it must be one: not "Updated 3" in "Updated 3 weeks ago".
@@ -184,12 +208,12 @@ export function createTranslator(lang: string, dict: Dictionary) {
   function phrase(core: string, own: boolean, depth = 0): string | null {
     const m = /^((?:\d+[.)] )?[^A-Za-z0-9]*)([\s\S]*?)([^A-Za-z0-9)%!?.]*)$/.exec(core);
     const inside = m && (m[1] || m[3]) && m[2] ? m : null;
-    const around = (s: string | null) => (s === null ? null : inside![1] + s + inside![3]);
+    const around = (s: string | null) => (s === null ? null : inside![1] + s + (tight ? inside![3].replace(/^[:,;]/, (c) => WIDE[c]) : inside![3]));
     return direct(core) ?? (inside && around(direct(inside[2]))) ?? pattern(core, own, depth) ?? (inside && around(pattern(inside[2], own, depth)));
   }
 
   /** Keeps the spaces around the text, but never one before a comma or a full stop. */
-  const spaced = (text: string, out: string) => (/^\s/.test(text) && !/^[.,;:!?)]/.test(out) ? " " : "") + out + (/\s$/.test(text) ? " " : "");
+  const spaced = (text: string, out: string) => (/^\s/.test(text) && !/^[.,;:!?)]/.test(out) ? before(out) : "") + out + (/\s$/.test(text) ? after(out) : "");
 
   const memo = new Map<string, string | null>();
   /** The translation, or null when there is none. Spaces around the text are
@@ -198,6 +222,7 @@ export function createTranslator(lang: string, dict: Dictionary) {
       `place`: the data-i18n the text stands in, for words with two meanings. */
   return function translate(text: string, own = false, place = ""): string | null {
     const core = text.replace(/\s+/g, " ").trim();
+    if (tight && ALONE[core]) return ALONE[core];
     if (core.length < 2 || core.length > 4000 || !/[A-Za-z]{2}/.test(core)) return null;
     if (place) {
       const there = inPlace(core, place);

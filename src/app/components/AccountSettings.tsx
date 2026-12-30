@@ -698,7 +698,7 @@ export function AccountSettings() {
                 </div>
                 <div className="field">
                   <label>COUNTRY</label>
-                  <select value={country} onChange={e => {
+                  <select data-i18n="address" value={country} onChange={e => {
                     setCountry(e.target.value);
                     // A region typed for another country isn't in the US list: the
                     // dropdown would look empty while still saving it.
@@ -713,7 +713,7 @@ export function AccountSettings() {
                 <div className="field">
                   <label>{country === "United States" ? "STATE" : "STATE / PROVINCE / REGION"}</label>
                   {country === "United States" ? (
-                    <select value={usState} onChange={e => setUsState(e.target.value)}>
+                    <select data-i18n="address" value={usState} onChange={e => setUsState(e.target.value)}>
                       <option value="">Select...</option>
                       {US_STATES.map(s => <option key={s} value={s}>{s}</option>)}
                     </select>

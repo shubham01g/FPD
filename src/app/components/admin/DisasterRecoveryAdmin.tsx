@@ -691,7 +691,7 @@ export function DisasterRecoveryAdmin() {
                 <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search users…"
                   style={{ border:"none", background:"transparent", outline:"none", fontSize:14, color:"#E8EDF5", width:160 }} />
               </div>
-              <select value={filterStatus} onChange={e => setFilterStatus(e.target.value as any)}
+              <select data-i18n="bypass" value={filterStatus} onChange={e => setFilterStatus(e.target.value as any)}
                 style={{ padding:"9px 12px", border:"1px solid rgba(91,110,225,0.3)", borderRadius:10,
                   fontSize:13, background:"#141B2E", color:"#E8EDF5", outline:"none", cursor:"pointer" }}>
                 <option value="all">All Statuses</option>
