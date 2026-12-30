@@ -76,6 +76,9 @@ interface DeathClaim {
   timeline: TimelineEvent[];
 }
 
+const NOT_SUBMITTED = "Not yet submitted";
+const submittedText = (c: { submittedDate: string }) => c.submittedDate === NOT_SUBMITTED ? NOT_SUBMITTED : `Submitted ${c.submittedDate}`;
+
 /* Row shape from GET /admin/legacy/claims — see routes/legacy.ts */
 interface ClaimRow {
   id: string;
@@ -178,7 +181,7 @@ function toClaim(row: ClaimRow): DeathClaim {
     dbId: row.id,
     id: row.claim_ref,
     status: row.status,
-    submittedDate: row.submitted_at ? fmtDate(row.submitted_at) : "Not yet submitted",
+    submittedDate: row.submitted_at ? fmtDate(row.submitted_at) : NOT_SUBMITTED,
     token: row.token,
     linkExpires: fmtDate(row.token_expires_at),
     linkMessage: row.link_message ?? "",
@@ -433,7 +436,7 @@ function ClaimModal({ claim, onClose, onApprove, onReject, onRequestDocs, onChan
                   </span>
                 </div>
                 <div style={{ color: "rgba(255,255,255,0.45)", fontSize: 12, marginTop: 4 }}>
-                  {claim.id} · Claim by {claim.claimantName} · {claim.claimantRelationship} · Submitted {claim.submittedDate}
+                  {claim.id} · Claim by {claim.claimantName} · {claim.claimantRelationship} · {submittedText(claim)}
                 </div>
               </div>
             </div>
@@ -1231,7 +1234,7 @@ export function LegacyClaims() {
                 </div>
                 <div style={{ textAlign: "right", flexShrink: 0 }}>
                   <div style={{ fontSize: 12, color: "#8A9AB8", ...MONO }}>{claim.id}</div>
-                  <div style={{ fontSize: 12, color: "#8A9AB8", marginTop: 2 }}>Submitted {claim.submittedDate}</div>
+                  <div style={{ fontSize: 12, color: "#8A9AB8", marginTop: 2 }}>{submittedText(claim)}</div>
                 </div>
               </div>
 

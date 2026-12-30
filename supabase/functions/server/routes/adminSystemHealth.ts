@@ -55,6 +55,13 @@ const uptime = (rows: CheckRow[]) => {
   return counted.length ? Math.round((counted.filter((r) => up(r.status)).length / counted.length) * 10000) / 100 : null;
 };
 
+/** One service on one UTC day, counted by the database. */
+type DayRow = { service_id: string; day: string; checks: number; counted: number; up: number };
+const dayUptime = (rows: DayRow[]) => {
+  const counted = rows.reduce((n, r) => n + r.counted, 0);
+  return counted ? Math.round((rows.reduce((n, r) => n + r.up, 0) / counted) * 10000) / 100 : null;
+};
+
 // GET /overview
 health.get("/overview", async (c) => {
   const db = adminClient();
@@ -64,31 +71,33 @@ health.get("/overview", async (c) => {
     ...CORE_SERVICES.map((s) => ({ id: s.id, name: s.name, description: s.description, severity: s.severity, kind: "core" as const })),
     ...endpoints.filter((e) => e.enabled).map((e) => ({ id: `ep:${e.id}`, name: e.name, description: e.url, severity: "major", kind: "endpoint" as const })),
   ];
-  let rows: CheckRow[];
-  try { rows = await checksSince(new Date(Date.now() - 90 * DAY)); }
-  catch (err) { return c.json({ error: err instanceof Error ? err.message : "Could not read checks" }, 500); }
+  // Counted in the database (migration 20261230150001): a day is ~4,000 checks.
+  const { data: counted, error: countErr } = await db.rpc("system_health_overview_data");
+  if (countErr) return c.json({ error: countErr.message }, 500);
+  const { daily: days, last24: rows } = counted as { daily: DayRow[]; last24: CheckRow[] };
   const { data: latestRows } = await db.from("system_health_checks").select("service_id, status, latency_ms, http_status, detail, checked_at")
     .order("checked_at", { ascending: false }).limit(services.length * 3 + 20);
   const latest = new Map<string, CheckRow>();
   for (const r of (latestRows ?? []) as CheckRow[]) if (!latest.has(r.service_id)) latest.set(r.service_id, r);
 
   const now = Date.now();
+  const dayKey = (ago: number) => new Date(now - ago * DAY).toISOString().slice(0, 10);
+  const from30 = dayKey(29);
   const out = services.map((s) => {
-    const mine = rows.filter((r) => r.service_id === s.id);
-    const in24 = mine.filter((r) => Date.parse(r.checked_at) >= now - DAY);
-    const in30 = mine.filter((r) => Date.parse(r.checked_at) >= now - 30 * DAY);
+    const in24 = rows.filter((r) => r.service_id === s.id);
+    const mine = days.filter((d) => d.service_id === s.id);
+    const byDay = new Map(mine.map((d) => [d.day, d]));
     const daily: { date: string; uptime: number | null; checks: number }[] = [];
     for (let i = 89; i >= 0; i--) {
-      const d = new Date(now - i * DAY).toISOString().slice(0, 10);
-      const day = mine.filter((r) => r.checked_at.slice(0, 10) === d);
-      daily.push({ date: d, uptime: uptime(day), checks: day.length });
+      const d = byDay.get(dayKey(i));
+      daily.push({ date: dayKey(i), uptime: d ? dayUptime([d]) : null, checks: d?.checks ?? 0 });
     }
     const lat = in24.map((r) => r.latency_ms).filter((n): n is number => n !== null);
     return {
       ...s, latest: latest.get(s.id) ?? null,
-      uptime24h: uptime(in24), uptime30d: uptime(in30), uptime90d: uptime(mine),
+      uptime24h: uptime(in24), uptime30d: dayUptime(mine.filter((d) => d.day >= from30)), uptime90d: dayUptime(mine),
       avgLatency24h: lat.length ? Math.round(lat.reduce((a, b) => a + b, 0) / lat.length) : null,
-      recent: mine.slice(-24).map((r) => ({ at: r.checked_at, status: r.status, ms: r.latency_ms })),
+      recent: in24.slice(-24).map((r) => ({ at: r.checked_at, status: r.status, ms: r.latency_ms })),
       daily,
     };
   });
@@ -98,7 +107,7 @@ health.get("/overview", async (c) => {
   ]);
   const lastRun = (latestRows ?? [])[0]?.checked_at ?? null;
   const core = out.filter((s) => s.kind === "core" && s.latest?.status !== "unconfigured");
-  const all24 = rows.filter((r) => Date.parse(r.checked_at) >= now - DAY && r.status !== "unconfigured");
+  const all24 = rows.filter((r) => r.status !== "unconfigured");
   const lat24 = all24.map((r) => r.latency_ms).filter((n): n is number => n !== null && n > 0).sort((a, b) => a - b);
   return c.json({
     services: out, lastRun, monitorRunning: !!lastRun && now - Date.parse(lastRun) < 20 * 60_000,
@@ -107,7 +116,7 @@ health.get("/overview", async (c) => {
       degraded: core.filter((s) => s.latest?.status === "degraded").length,
       outage: core.filter((s) => s.latest?.status === "outage").length,
       total: core.length,
-      uptime30d: uptime(rows.filter((r) => Date.parse(r.checked_at) >= now - 30 * DAY && r.service_id.indexOf("ep:") !== 0)),
+      uptime30d: dayUptime(days.filter((d) => d.day >= from30 && !d.service_id.startsWith("ep:"))),
       p50Latency24h: pct(lat24, 50), openIncidents: openIncidents ?? 0,
     },
     database: dbStats ?? null,
@@ -120,40 +129,22 @@ health.post("/run", async (c) => {
   catch (err) { return c.json({ error: err instanceof Error ? err.message : "Checks failed" }, 500); }
 });
 
+type Slot = { p50: number | null; p95: number | null; p99: number | null; checks: number; errors: number };
+
 // GET /performance?hours=24
 health.get("/performance", async (c) => {
   const hours = Math.min(24 * 30, Math.max(1, Number(c.req.query("hours")) || 24));
-  let rows: CheckRow[];
-  try { rows = await checksSince(new Date(Date.now() - hours * 3600_000)); }
-  catch (err) { return c.json({ error: err instanceof Error ? err.message : "Could not read checks" }, 500); }
-  rows = rows.filter((r) => r.status !== "unconfigured" && r.service_id !== "server");
-  const bucketMs = hours <= 48 ? 3600_000 : 6 * 3600_000;
-  const buckets = new Map<number, CheckRow[]>();
-  for (const r of rows) {
-    const b = Math.floor(Date.parse(r.checked_at) / bucketMs) * bucketMs;
-    if (!buckets.has(b)) buckets.set(b, []);
-    buckets.get(b)!.push(r);
-  }
-  const series = [...buckets.entries()].sort((a, b) => a[0] - b[0]).map(([t, rs]) => {
-    const lat = rs.map((r) => r.latency_ms).filter((n): n is number => n !== null).sort((a, b) => a - b);
-    return { at: new Date(t).toISOString(), p50: pct(lat, 50), p95: pct(lat, 95), p99: pct(lat, 99), checks: rs.length, errors: rs.filter((r) => r.status === "outage").length };
-  });
-  const lat = rows.map((r) => r.latency_ms).filter((n): n is number => n !== null).sort((a, b) => a - b);
-  const ids = [...new Set(rows.map((r) => r.service_id))];
+  const { data, error } = await adminClient().rpc("system_health_performance_data", { p_hours: hours, p_bucket_seconds: hours <= 48 ? 3600 : 6 * 3600 });
+  if (error) return c.json({ error: error.message }, 500);
+  const { series, services, totals } = data as { series: (Slot & { at: string })[]; services: (Slot & { id: string })[]; totals: (Slot & { slow: number }) | null };
+  const rate = (s: Slot | null) => s?.checks ? Math.round((s.errors / s.checks) * 10000) / 100 : 0;
   const { data: eps } = await adminClient().from("system_health_endpoints").select("id, name");
   const nameOf = (id: string) => CORE_SERVICES.find((s) => s.id === id)?.name ?? (eps ?? []).find((e) => `ep:${e.id}` === id)?.name ?? id;
-  const perService = ids.map((id) => {
-    const rs = rows.filter((r) => r.service_id === id);
-    const l = rs.map((r) => r.latency_ms).filter((n): n is number => n !== null).sort((a, b) => a - b);
-    return { id, name: nameOf(id), checks: rs.length, p50: pct(l, 50), p95: pct(l, 95), p99: pct(l, 99), errorRate: rs.length ? Math.round((rs.filter((r) => r.status === "outage").length / rs.length) * 10000) / 100 : 0 };
-  }).sort((a, b) => (b.p95 ?? 0) - (a.p95 ?? 0));
+  const perService = services.map((s) => ({ id: s.id, name: nameOf(s.id), checks: s.checks, p50: s.p50, p95: s.p95, p99: s.p99, errorRate: rate(s) }))
+    .sort((a, b) => (b.p95 ?? 0) - (a.p95 ?? 0));
   return c.json({
     hours, series, perService,
-    totals: {
-      checks: rows.length, p50: pct(lat, 50), p95: pct(lat, 95), p99: pct(lat, 99),
-      errorRate: rows.length ? Math.round((rows.filter((r) => r.status === "outage").length / rows.length) * 10000) / 100 : 0,
-      slow: rows.filter((r) => r.status === "degraded").length,
-    },
+    totals: { checks: totals?.checks ?? 0, p50: totals?.p50 ?? null, p95: totals?.p95 ?? null, p99: totals?.p99 ?? null, errorRate: rate(totals), slow: totals?.slow ?? 0 },
   });
 });
 

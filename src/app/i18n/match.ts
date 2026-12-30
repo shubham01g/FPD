@@ -19,6 +19,9 @@ const MON = "(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\\.?";
 const DATE = new RegExp(`^(?:(Sun|Mon|Tue|Wed|Thu|Fri|Sat)[a-z]*,? )?${MON} (\\d{1,2})(?:,? (\\d{4}))?((?:,? (?:at )?|, )\\d{1,2}:\\d{2}(?::\\d{2})? ?[AP]M)?$`);
 const MONTH_YEAR = new RegExp(`^${MON} (\\d{4}|'?\\d{2})$`);
 
+/* Short notices of ours that carry a person's name. */
+const NOTICES = new Set(["{0} is verified"]);
+
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const isUpper = (s: string) => s === s.toUpperCase() && s !== s.toLowerCase();
 
@@ -51,7 +54,7 @@ export function createTranslator(lang: string, dict: Dictionary) {
     let src = "^";
     parts.forEach((p, i) => { if (i % 2) { order.push(Number(p)); src += "([\\s\\S]*?)"; } else src += escapeRe(p); });
     const fixed = parts.filter((_, i) => i % 2 === 0).join("");
-    const p: Pattern = { re: new RegExp(src + "$"), order, out, weight: fixed.length, weak: fixed.replace(/[^A-Za-z]/g, "").length <= 12 && !/["?:;,($%·—→#]/.test(fixed) };
+    const p: Pattern = { re: new RegExp(src + "$"), order, out, weight: fixed.length, weak: !NOTICES.has(en) && fixed.replace(/[^A-Za-z]/g, "").length <= 12 && !/["?:;,($%·—→#]/.test(fixed) };
     const a = firstWord(en), z = lastWord(en);
     if (a) push(byStart, a, p); else if (z) push(byEnd, z, p); else loose.push(p);
   }
@@ -108,7 +111,7 @@ export function createTranslator(lang: string, dict: Dictionary) {
       let words = false; // a value that isn't a number, a date or one of our words
       p.order.forEach((n, i) => {
         const x = m[i + 1], known = x.trim() ? direct(x.trim()) : null;
-        if (known === null && !OURS.has(x.trim()) && /[A-Za-z]{2}/.test(x)) words = true;
+        if (known === null && !OURS.has(x.trim()) && /[A-Za-z]{2}/.test(x.replace(/\d\s?(KB|MB|GB|TB)\b/g, ""))) words = true;
         v[n] = known || x;
       });
       if (own && p.weak && words) continue;

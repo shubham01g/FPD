@@ -67,3 +67,23 @@ for (const f of readdirSync(dir)) test(`${f}: values used are values given, and 
   }
   assert.deepEqual(bad, []);
 });
+/* The server writes these; the wording lives in lib/contactInvites.ts and
+   routes/stripeWebhook.ts, so npm run i18n:check does not see them. */
+test("notices from the server read as whole Spanish sentences", () => {
+  const es = createTranslator("es", JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "lang/es.json"), "utf8")));
+  const CASES: [string, string][] = [
+    ["Ann Lee accepted your invitation", "Ann Lee aceptó su invitación"],
+    ["Ann Lee accepted your invitation to be your Guardian Contact.", "Ann Lee aceptó su invitación para ser su Contacto Guardián."],
+    ["Ann Lee accepted your invitation to be your Legacy Contact. They verified their identity with Didit first, so they are now verified.", "Ann Lee aceptó su invitación para ser su Contacto de Legado. Primero verificó su identidad con Didit, así que ya está verificado."],
+    ["Ann Lee accepted your invitation to be your Legacy Contact. They have 7 days to verify their identity.", "Ann Lee aceptó su invitación para ser su Contacto de Legado. Tiene 7 días para verificar su identidad."],
+    ["Ann Lee withdrew from your invitation to be your Legacy Contact. You can name someone else or send the invitation again.", "Ann Lee se retiró de su invitación para ser su Contacto de Legado. Puede nombrar a otra persona o volver a enviar la invitación."],
+    ["Ann Lee is verified", "Identidad verificada: Ann Lee"],
+    ["Invitation to Ann Lee cancelled", "Invitación a Ann Lee cancelada"],
+    ["Your Foundation plan renews on January 18, 2028 for $95.90.", "Su plan Foundation se renueva el 18 de enero de 2028 por $95.90."],
+    ["We couldn't charge your card for your Foundation plan. Please update it.", "No pudimos cobrar su plan Foundation a su tarjeta. Actualícela."],
+    ["We couldn't charge your card for Disaster Recovery Protection. Please update it.", "No pudimos cobrar Protección de Recuperación ante Desastres a su tarjeta. Actualícela."],
+    ["Stops at 1 GB", "Se detiene en 1 GB"],
+  ];
+  for (const [en, want] of CASES) assert.equal(es(en, true), want);
+  assert.equal(es("Stops at the lake", true), null); // a member's own words
+});
