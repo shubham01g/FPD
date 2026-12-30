@@ -21,9 +21,10 @@
 import { adminClient } from "./supabaseAdmin.ts";
 import { EMAIL_CONFIGURED, reminderDigestEmail, sendEmail, storageAlertEmail } from "./email.ts";
 import { defaultOrigin } from "./origins.ts";
+import { esDate, ES_ID_TYPES } from "./emailEs.ts";
 
 type DB = ReturnType<typeof adminClient>;
-interface Item { userId: string; source: string; sourceId: string; dueOn: string; line: string }
+interface Item { userId: string; source: string; sourceId: string; dueOn: string; line: string; lineEs: string }
 
 const DAY = 86_400_000;
 const LEAD: Record<string, number> = { reminder: 0, occasion: 7, subscription: 3, warranty: 30, id: 60 };
@@ -79,6 +80,8 @@ function whenText(days: number) {
   return days === 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days`;
 }
 
+const whenTextEs = (days: number) => days === 0 ? "hoy" : days === 1 ? "mañana" : `en ${days} días`;
+
 async function dueItems(db: DB, today: Date): Promise<Item[]> {
   const [rem, occ, war, ids, subs] = await Promise.all([
     db.from("reminders").select("id, user_id, title, due_date, status").neq("status", "completed").limit(5000),
@@ -90,36 +93,39 @@ async function dueItems(db: DB, today: Date): Promise<Item[]> {
   for (const r of [rem, occ, war, ids, subs]) if (r.error) throw new Error(r.error.message);
 
   const items: Item[] = [];
-  const push = (userId: string, source: string, id: string, on: Date, text: string) => {
+  const push = (userId: string, source: string, id: string, on: Date, text: string, textEs: string) => {
     const days = daysBetween(today, on);
     if (days < 0 || days > LEAD[source]) return;
-    items.push({ userId, source, sourceId: id, dueOn: iso(on), line: `${pretty(on)} (${whenText(days)}): ${text}` });
+    items.push({ userId, source, sourceId: id, dueOn: iso(on), line: `${pretty(on)} (${whenText(days)}): ${text}`, lineEs: `${esDate(pretty(on))} (${whenTextEs(days)}): ${textEs}` });
   };
 
   for (const r of rem.data ?? []) {
     const d = parseDay(r.due_date);
-    if (d) push(r.user_id, "reminder", r.id, d, readable(r.title, "A reminder"));
+    if (d) push(r.user_id, "reminder", r.id, d, readable(r.title, "A reminder"), readable(r.title, "Un recordatorio"));
   }
   for (const o of occ.data ?? []) {
     const d = parseDay(o.occasion_date);
     if (!d) continue;
     const on = o.recurring === false ? d : nextYearly(d, today);
-    push(o.user_id, "occasion", o.id, on, [readable(o.name, "An occasion"), o.recipient ? `for ${o.recipient}` : ""].filter(Boolean).join(" "));
+    push(o.user_id, "occasion", o.id, on, [readable(o.name, "An occasion"), o.recipient ? `for ${o.recipient}` : ""].filter(Boolean).join(" "),
+      `${readable(o.name, "Una ocasión")}${o.recipient ? ` (para ${o.recipient})` : ""}`);
   }
   for (const w of war.data ?? []) {
     const d = parseDay(w.expiry_date);
-    if (d) push(w.user_id, "warranty", w.id, d, `${readable(w.product, "A product")} warranty ends`);
+    if (d) push(w.user_id, "warranty", w.id, d, `${readable(w.product, "A product")} warranty ends`, `termina la garantía de ${readable(w.product, "un producto")}`);
   }
   for (const r of ids.data ?? []) {
     const d = parseDay(r.expiry_date);
-    if (d) push(r.user_id, "id", r.id, d, `${readable(r.id_type, "An ID")}${r.holder_name ? ` (${readable(r.holder_name, "")})` : ""} expires`.replace(" ()", ""));
+    if (d) push(r.user_id, "id", r.id, d, `${readable(r.id_type, "An ID")}${r.holder_name ? ` (${readable(r.holder_name, "")})` : ""} expires`.replace(" ()", ""),
+      `vence el documento «${ES_ID_TYPES[r.id_type] ?? readable(r.id_type, "Identificación")}»${r.holder_name ? ` (${readable(r.holder_name, "")})` : ""}`.replace(" ()", ""));
   }
   for (const s of subs.data ?? []) {
     if (s.status && s.status !== "active") continue;
     const d = parseDay(s.next_billing_date);
     if (!d) continue;
     const amount = s.amount_usd == null ? "" : ` — $${Number(s.amount_usd).toFixed(2)}`;
-    push(s.user_id, "subscription", s.id, nextBilling(d, String(s.billing_frequency ?? ""), today), `${readable(s.title, "A subscription")} renews${amount}`);
+    push(s.user_id, "subscription", s.id, nextBilling(d, String(s.billing_frequency ?? ""), today), `${readable(s.title, "A subscription")} renews${amount}`,
+      `se renueva ${readable(s.title, "una suscripción")}${amount.replace(" — ", " por ")}`);
   }
   return items;
 }
@@ -194,7 +200,7 @@ export async function runReminderDelivery(): Promise<{ due: number; emailed: num
     try {
       await sendEmail({
         to: p.email,
-        ...reminderDigestEmail({ name: p.full_name ?? "", lines: mine.map((i) => i.line), link: `${origin}/dashboard?page=calendar` }),
+        ...reminderDigestEmail({ name: p.full_name ?? "", lines: mine.map((i) => i.line), linesEs: mine.map((i) => i.lineEs), link: `${origin}/dashboard?page=calendar` }),
       });
       emailed++;
     } catch (err) {
@@ -237,7 +243,7 @@ export async function runStorageAlerts(): Promise<{ checked: number; emailed: nu
   for (const r of eligible) {
     const p = byId.get(r.user_id);
     if (!p?.email) continue;
-    const mine = await claim(db, [{ userId: r.user_id, source: `storage_${r.level}`, sourceId: r.user_id, dueOn: month, line: "" }]);
+    const mine = await claim(db, [{ userId: r.user_id, source: `storage_${r.level}`, sourceId: r.user_id, dueOn: month, line: "", lineEs: "" }]);
     if (!mine.length) continue;
     try {
       await sendEmail({

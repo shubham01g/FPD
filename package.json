@@ -4,10 +4,10 @@
   "version": "0.0.1",
   "type": "module",
   "scripts": {
-    "build": "vite build",
+    "build": "npm run i18n:check && npm run test:i18n && vite build",
     "dev": "vite",
     "test:guides": "node --test src/app/guides/guides.test.ts",
-    "test:i18n": "node --test src/app/i18n/match.test.ts",
+    "test:i18n": "node scripts/i18n-test.mjs",
     "i18n:check": "node scripts/i18n-extract.mjs"
   },
   "dependencies": {
@@ -73,8 +73,10 @@
     "vaul": "1.1.2"
   },
   "devDependencies": {
+    "@babel/parser": "7.29.7",
     "@tailwindcss/vite": "4.1.12",
     "@vitejs/plugin-react": "4.7.0",
+    "esbuild": "0.25.12",
     "playwright-core": "^1.61.1",
     "tailwindcss": "4.1.12",
     "vite": "6.3.5"
@@ -95,5 +97,6 @@
     "overrides": {
       "vite": "6.3.5"
     }
-  }
+  },
+  "workspaces": ["."]
 }

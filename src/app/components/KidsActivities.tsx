@@ -346,7 +346,7 @@ export function KidsActivities() {
   ];
 
   return (
-    <div className="fpd-kids">
+    <div className="fpd-kids" data-i18n="activity">
       <style dangerouslySetInnerHTML={{ __html: KIDS_CSS }} />
       {confirmDialog}
       <div className="fpd-kids-grain" />
@@ -380,7 +380,7 @@ export function KidsActivities() {
         </div>
 
         {/* ── KPI ledger ── */}
-        <div className="kpi-stack">
+        <div className="kpi-stack" data-i18n="activities">
           {kpis.map(k => (
             <div key={k.label} className="kpi-mini">
               <span className="kpi-mini-ico" style={{ background:`linear-gradient(150deg,${k.dot}52,${k.dot}12)`, color: k.dot }}>{k.icon}</span>

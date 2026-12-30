@@ -66,9 +66,9 @@ async function inApp(db: DB, userId: string, title: string, message: string, typ
   if (error) console.error("contact invite: in-app notification failed:", error.message);
 }
 
-async function mail(to: string | null | undefined, msg: ReturnType<typeof contactResponseEmail>) {
+async function mail(to: string | null | undefined, msg: ReturnType<typeof contactResponseEmail>, onBehalfOf?: string) {
   if (!to || !EMAIL_CONFIGURED) return false;
-  try { await sendEmail({ to, ...msg }); return true; }
+  try { await sendEmail({ to, ...msg, onBehalfOf }); return true; }
   catch (err) { console.error("contact invite email failed:", err); return false; }
 }
 
@@ -176,7 +176,7 @@ export async function runContactInviteSweep(): Promise<{ reminded: number; expir
     if (await mail(to, contactIdReminderEmail({
       contactName: c.full_name, ownerName: o?.full_name || o?.email || "A Final Pass Down member", type: c.contact_type,
       link, daysLeft, accepted: !!c.accepted_at,
-    }))) reminded++;
+    }), c.owner_user_id)) reminded++;
   }
 
   // Expiry: the window has passed. The invitation is cancelled and the link to

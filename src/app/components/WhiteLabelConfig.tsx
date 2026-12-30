@@ -1,3 +1,4 @@
+import { tr } from "../i18n/translate";
 import { copyToClipboard, copyWithToast } from "../utils/clipboard";
 import React, { useState } from "react";
 import {
@@ -397,7 +398,7 @@ export function WhiteLabelConfig() {
                       <button key={p.name} onClick={() => { update({ primaryColor: p.primary, accentColor: p.accent }); toast.success(`Applied ${p.name} colors`); }}
                         title={p.name} className="color-preset"
                         style={{ background: `linear-gradient(135deg,${p.primary},${p.accent})`, borderColor: config.primaryColor === p.primary ? "white" : "transparent" }}>
-                        <span>{p.name.split(" ")[0]}</span>
+                        <span>{tr(p.name).split(" ")[0]}</span>
                       </button>
                     ))}
                   </div>

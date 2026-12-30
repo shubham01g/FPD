@@ -314,7 +314,7 @@ export function OrganizeHub({ onNavigate }: { onNavigate?: (page: string) => voi
                   <div className="rsection" key={key}>
                     <div className="rsec-head">
                       <span className="rsec-dot" style={{ background:s.color }}/>
-                      <span className="rsec-title" style={{ color:s.color }}>{sectionTitle}</span>
+                      <span className="rsec-title" data-i18n="reminders" style={{ color:s.color }}>{sectionTitle}</span>
                       <span className="rsec-count">{list.length}</span>
                     </div>
                     {list.map(r=>{
@@ -382,7 +382,7 @@ export function OrganizeHub({ onNavigate }: { onNavigate?: (page: string) => voi
                   <div className="rsection" key={type}>
                     <div className="rsec-head">
                       <span className="rsec-dot" style={{ background:ot.color }}/>
-                      <span className="rsec-title" style={{ color:ot.color }}>{title}</span>
+                      <span className="rsec-title" data-i18n="reminders" style={{ color:ot.color }}>{title}</span>
                       <span className="rsec-count">{list.length}</span>
                     </div>
                     <div className="ogrid">

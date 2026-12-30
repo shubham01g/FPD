@@ -279,7 +279,7 @@ function IncidentsPanel({ list, error, services, refetch }: { list: Incident[] |
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex gap-2">
+        <div className="flex gap-2" data-i18n="incidents">
           {(["active", "resolved", "all"] as const).map((f) => (
             <Btn key={f} tone={filter === f ? "primary" : "neutral"} onClick={() => setFilter(f)}>{f === "active" ? "Active" : f === "resolved" ? "Resolved" : "All"}</Btn>
           ))}

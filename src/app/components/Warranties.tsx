@@ -327,7 +327,7 @@ export function Warranties() {
   ];
 
   return (
-    <div className="fpd-warr">
+    <div className="fpd-warr" data-i18n="warranty">
       <style dangerouslySetInnerHTML={{ __html: WARR_CSS }} />
       {confirmDialog}
       <div className="fpd-warr-grain" />
@@ -365,7 +365,7 @@ export function Warranties() {
         </div>
 
         {/* ── KPI ledger ── */}
-        <div className="kpi-stack">
+        <div className="kpi-stack" data-i18n="warranties">
           {kpis.map(k => (
             <div key={k.label} className="kpi-mini">
               <span className="kpi-mini-ico" style={{ background:`linear-gradient(150deg,${k.dot}52,${k.dot}12)`, color: k.dot }}>{k.icon}</span>

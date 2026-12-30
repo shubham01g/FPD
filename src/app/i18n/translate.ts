@@ -9,23 +9,35 @@
    members type. Legal documents and consent wording stay in English because
    that is the text people agree to (see LegalLanguageNote).
 
-   A new language = one more file in lang/ plus a line in LANGUAGES. */
+   Every language is hidden until it is switched on: the site is in English
+   and shows no language menu. The switch is the admin_settings row
+   "languages_live" ("es" or "es,zh"), read through /public/platform, so it
+   needs no new build. How to add a language or switch one on: README.md. */
 import { createTranslator, type Dictionary } from "./match";
 
-export const LANGUAGES: { code: string; name: string }[] = [
+/** Every finished language, live or not. */
+const LANGUAGES: { code: string; name: string }[] = [
   { code: "en", name: "English" },
   { code: "es", name: "Español" },
 ];
 
 const FILES = import.meta.glob<{ default: Dictionary }>("./lang/*.json");
 const KEY = "fpd_lang";
+const LIVE_KEY = "fpd_langs_live"; // the switch as last seen, so a page can open in its language at once
+const store = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private window */ } };
+const stored = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const ATTRS = ["placeholder", "title", "aria-label", "alt"];
 const SKIP = "[translate=no],[contenteditable=true],script,style,textarea,noscript";
 
 let lang = "en";
-let translate: ((s: string, own?: boolean) => string | null) | null = null;
+let translate: ((s: string, own?: boolean, place?: string) => string | null) | null = null;
 let observer: MutationObserver | null = null;
 const listeners = new Set<() => void>();
+const withEnglish = (live: string[]) => LANGUAGES.filter((l) => l.code === "en" || live.includes(l.code));
+let offered = withEnglish([]);
+/** English and the languages that are switched on. One = no menu. */
+export const offeredLanguages = () => offered;
+const isOffered = (code: string) => offered.some((l) => l.code === code);
 
 interface Shown { src: string; out: string }
 const texts = new WeakMap<Text, Shown>();
@@ -44,13 +56,14 @@ function show(t: Text, src: string, out: string) {
    own may be a member's words; the pop-up messages are always ours. */
 function doTexts(el: Element) {
   const ours = el.closest("[data-sonner-toaster]") !== null;
+  const place = el.closest<HTMLElement>("[data-i18n]")?.dataset.i18n;
   let run: Text[] = [];
   const flush = () => {
     if (!run.length) return;
     const src = run.map(sourceOf);
-    const whole = translate && run.length > 1 ? translate(src.join("")) : null;
+    const whole = translate && run.length > 1 ? translate(src.join(""), false, place) : null;
     if (whole !== null) run.forEach((t, i) => show(t, src[i], i ? "" : whole));
-    else run.forEach((t, i) => show(t, src[i], translate?.(src[i], !ours) ?? src[i]));
+    else run.forEach((t, i) => show(t, src[i], translate?.(src[i], !ours, place) ?? src[i]));
     run = [];
   };
   if (el.tagName === "OPTION") keepOptionValue(el as HTMLOptionElement);
@@ -127,11 +140,18 @@ for (const k of ["confirm", "alert", "prompt"] as const) {
 /** For text that never reaches the page as English (the guides, pop-ups). */
 export const tr = (s: string): string => translate?.(s) ?? s.split("\n").map((l) => translate?.(l) ?? l).join("\n");
 export const currentLanguage = () => lang;
+let picked = false;
+/** True once someone used the language menu since the page was opened. */
+export const languagePicked = () => picked;
+/** The choice is on the account now; the next person here has their own. */
+export const forgetPick = () => { picked = false; };
+/** The language menu: the person's own choice. */
+export const pickLanguage = async (code: string) => { const before = picked; picked = true; const ok = await setLanguage(code); if (!ok) picked = before; return ok; };
 export const subscribeLanguage = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
 
 export async function setLanguage(code: string, remember = true): Promise<boolean> {
   const file = FILES[`./lang/${code}.json`];
-  if (code !== "en" && !file) return false;
+  if (code !== "en" && (!file || !isOffered(code))) return false;
   try {
     translate = code === "en" ? null : createTranslator(code, (await file()).default);
   } catch {
@@ -139,7 +159,7 @@ export async function setLanguage(code: string, remember = true): Promise<boolea
   }
   lang = code;
   document.documentElement.lang = code;
-  if (remember) try { localStorage.setItem(KEY, code); } catch { /* private window */ }
+  if (remember) store(KEY, code);
   if (translate) start();
   walk(document.body);
   if (!translate) { observer?.disconnect(); observer = null; }
@@ -147,11 +167,33 @@ export async function setLanguage(code: string, remember = true): Promise<boolea
   return true;
 }
 
-/** Before the first screen: the language chosen last time, else the browser's own. */
+/** "es-MX" → "es": the browser's name for a language, as ours. */
+const known = (l: string) => offered.find((x) => x.code.toLowerCase() === l.toLowerCase())?.code
+  ?? offered.find((x) => x.code.split("-")[0].toLowerCase() === l.split("-")[0].toLowerCase())?.code;
+
+/** The language chosen last time, else the browser's own; English while it is switched off. */
+function wanted(): string {
+  const last = stored(KEY);
+  if (last) return isOffered(last) ? last : "en";
+  return (navigator.languages ?? [navigator.language]).map(known).find(Boolean) ?? "en";
+}
+
+/** What /public/platform says is switched on. A language that was switched off
+ *  goes back to English; the person's choice is kept for when it returns. */
+export async function setLiveLanguages(codes: unknown): Promise<void> {
+  const live = Array.isArray(codes) ? codes.filter((c) => typeof c === "string") : [];
+  store(LIVE_KEY, live.join(","));
+  const next = withEnglish(live);
+  if (next.map((l) => l.code).join() === offered.map((l) => l.code).join()) return;
+  offered = next;
+  const want = isOffered(lang) && lang !== "en" ? lang : wanted();
+  if (want === lang || !(await setLanguage(want, false))) listeners.forEach((fn) => fn());
+}
+
+/** Before the first screen. */
 export async function initLanguage(): Promise<void> {
-  let want: string | null = null;
-  try { want = localStorage.getItem(KEY); } catch { /* private window */ }
-  want ??= (navigator.languages ?? [navigator.language]).map((l) => l.slice(0, 2).toLowerCase()).find((l) => LANGUAGES.some((x) => x.code === l)) ?? "en";
+  offered = withEnglish((stored(LIVE_KEY) ?? "").split(","));
+  const want = wanted();
   // On a very slow connection the page opens in English and switches later.
   if (want !== "en") await Promise.race([setLanguage(want, false), new Promise((r) => setTimeout(r, 4000))]);
 }

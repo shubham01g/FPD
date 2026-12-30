@@ -25,13 +25,13 @@ import { EMAIL_CONFIGURED, MAILBOX, claimDecisionEmail, claimLinkEmail, linkOrig
 async function emailClaimDecision(db: ReturnType<typeof adminClient>, claimId: string, approved: boolean, reason?: string | null) {
   if (!EMAIL_CONFIGURED) return;
   const { data: claim } = await db.from("legacy_claims")
-    .select("claimant_name, claimant_email, owner:owner_user_id(full_name)").eq("id", claimId).maybeSingle();
+    .select("claimant_name, claimant_email, owner_user_id, owner:owner_user_id(full_name)").eq("id", claimId).maybeSingle();
   const to = claim?.claimant_email as string | undefined;
   if (!to) return;
   const owner = (claim?.owner as { full_name?: string } | null)?.full_name || "the account holder";
   try {
     await sendEmail({
-      to,
+      to, onBehalfOf: claim?.owner_user_id,
       ...claimDecisionEmail({ approved, name: String(claim?.claimant_name ?? ""), ownerName: owner, reason }),
     });
     await addEvent(db, claimId, `Decision emailed to ${to}`, "system");
@@ -58,13 +58,13 @@ type DB = ReturnType<typeof adminClient>;
 /** Emails the claimant their portal link. Never throws: a failed send must not
  *  undo the claim action, so the outcome is returned for the admin to see. */
 async function emailClaimLink(origin: string | undefined, claim: {
-  claim_ref: string; token: string; token_expires_at: string; claimant_name: string; claimant_email: string;
+  claim_ref: string; token: string; token_expires_at: string; claimant_name: string; claimant_email: string; owner_user_id?: string | null;
 }, deceasedName: string, note?: string | null, moreDocs = false): Promise<{ emailed: boolean; emailError?: string }> {
   if (!EMAIL_CONFIGURED) return { emailed: false, emailError: "Email sending is not set up" };
   if (!claim.claimant_email) return { emailed: false, emailError: "The claimant has no email address" };
   try {
     await sendEmail({
-      to: claim.claimant_email,
+      to: claim.claimant_email, onBehalfOf: claim.owner_user_id,
       ...claimLinkEmail({
         claimantName: claim.claimant_name,
         deceasedName,
@@ -165,7 +165,7 @@ legacy.post("/deceased", async (c) => {
         claimant_relationship: contact.relationship,
         link_message: message || null,
       })
-      .select("id, claim_ref, token, token_expires_at, claimant_name, claimant_email")
+      .select("id, claim_ref, owner_user_id, token, token_expires_at, claimant_name, claimant_email")
       .single();
     if (error) return c.json({ error: error.message }, 500);
 
@@ -322,7 +322,7 @@ legacy.post("/claims/:id/request-docs", async (c) => {
     .update({ status: "awaiting_docs", token_expires_at: linkExpiry() })
     .eq("id", id)
     .in("status", ["pending_review", "awaiting_docs"])
-    .select("id, claim_ref, token, token_expires_at, claimant_name, claimant_email, owner:owner_user_id(full_name)")
+    .select("id, claim_ref, owner_user_id, token, token_expires_at, claimant_name, claimant_email, owner:owner_user_id(full_name)")
     .maybeSingle();
   if (error) return c.json({ error: error.message }, 500);
   if (!updated) return c.json({ error: "Claim not found, or it is not waiting on review" }, 400);
@@ -384,7 +384,7 @@ legacy.post("/claims/:id/link", async (c) => {
     .from("legacy_claims")
     .update(update)
     .eq("id", id)
-    .select("id, claim_ref, token, token_expires_at, claimant_name, claimant_email, link_message, owner:owner_user_id(full_name)")
+    .select("id, claim_ref, owner_user_id, token, token_expires_at, claimant_name, claimant_email, link_message, owner:owner_user_id(full_name)")
     .maybeSingle();
   if (error) return c.json({ error: error.message }, 500);
   if (!data) return c.json({ error: "Claim not found" }, 404);

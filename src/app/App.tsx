@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { FloatingLanguage } from "./i18n/LanguageSwitcher";
+import { AccountLanguage } from "./i18n/AccountLanguage";
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation, useParams } from "react-router";
 import { Toaster, toast } from "sonner";
 import { supabase } from "./services/supabase";
@@ -998,6 +999,7 @@ export default function App() {
               {/* Signs out after 15 minutes without activity, on every signed-in page. */}
               <IdleSignOut/>
               <FloatingLanguage/>
+              <AccountLanguage/>
               <AppShell/>
             </BrowserRouter>
           </DemoProvider>

@@ -801,7 +801,7 @@ function ClaimModal({ claim, onClose, onApprove, onReject, onRequestDocs, onChan
               {claim.status === "link_sent" ? (
                 <>The claim link has been issued. Nothing to review until the claimant submits their documents.</>
               ) : (
-                <>This claim has been <strong style={{ color: claim.status === "approved" ? "#48BB78" : "#FC8181" }}>
+                <>This claim has been <strong data-i18n="claim" style={{ color: claim.status === "approved" ? "#48BB78" : "#FC8181" }}>
                   {claim.status}
                 </strong>{claim.rejectionReason ? ` — ${claim.rejectionReason}` : ""}. No further action available.</>
               )}
@@ -1100,7 +1100,7 @@ export function LegacyClaims() {
     <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
 
       {/* Stats */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 14 }}>
+      <div data-i18n="claims" style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 14 }}>
         {[
           { label: "Pending Review",    val: pending,  color: "#F6AD55", icon: <Clock size={15} />        },
           { label: "Awaiting Docs",     val: awaiting, color: "#4A90D9", icon: <FileText size={15} />     },
@@ -1150,7 +1150,7 @@ export function LegacyClaims() {
             </button>
           )}
         </div>
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        <div data-i18n="claims" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
           {FILTERS.map(f => (
             <button key={f.val} onClick={() => setFilter(f.val)}
               style={{ padding: "8px 14px", borderRadius: 10, fontSize: 12, fontWeight: 600, cursor: "pointer",

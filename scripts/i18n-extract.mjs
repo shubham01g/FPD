@@ -1,12 +1,15 @@
 /* Finds the English text the site can show, so every language file can be
    checked against it (client 12-30, item 2).
 
-     npm run i18n:check                       what each language is missing
+     npm run i18n:check                       what each language is missing (fails if anything is)
      node scripts/i18n-extract.mjs --list     every string, grouped by file (JSON)
 
    A string is keyed the way src/app/i18n/translate.ts sees it on the page: one
    run of neighbouring text, spaces collapsed, with {0}, {1}… where a value is
-   put in. Text inside [translate="no"], legal documents and consent wording is
+   put in. When the code chooses words inside a sentence (`file${n === 1 ? "" :
+   "s"}`), every whole sentence it can make is its own string: "{0} file" and
+   "{0} files". No language is ever asked to translate half a sentence.
+   Text inside [translate="no"], legal documents and consent wording is
    left out on purpose: those stay in English. So do the strings listed in
    i18n-keep.json (brand names, units, code samples). */
 import { readFileSync, readdirSync, existsSync } from "node:fs";
@@ -16,7 +19,7 @@ import { parse } from "@babel/parser";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SRC = join(ROOT, "src");
-const SKIP = [/app[\\/]legal[\\/]/, /[\\/]guides[\\/]/, /[\\/]i18n[\\/](match|translate)/, /\.test\.ts$/, /[\\/]imports[\\/]/, /components[\\/]ui[\\/]/, /(healthProbes|xlsx|docxPreview|vaultExport|contactExport|vaultCrypto)\.tsx?$/];
+const SKIP = [/app[\\/]legal[\\/]/, /[\\/]guides[\\/]/, /[\\/]i18n[\\/](match|translate)/, /\.test\.ts$/, /[\\/]imports[\\/]/, /components[\\/]ui[\\/]/, /(xlsx|docxPreview|vaultExport|contactExport|vaultCrypto)\.tsx?$/];
 
 /* Attributes and object keys whose text is never shown. */
 const CODE_KEYS = new Set(("className class id key htmlFor href src type role rel target method accept autoComplete inputMode color background " +
@@ -47,18 +50,45 @@ export const clean = (s) => s.replace(/\s+/g, " ").trim();
 /** Would a person read this? */
 function isText(s) {
   if (!/[A-Za-z]{2}/.test(s.replace(/\{\d+\}/g, ""))) return false;
-  if (/^(https?:|\/|#|\.|data:|mailto:|tel:|--|var\(|rgba?\(|linear-gradient|radial-gradient|@|\{\d+\}\/)/.test(s)) return false;
+  if (/^(https?:|\/|#|\.\S*$|data:|mailto:|sms:|tel:|--|var\(|rgba?\(|linear-gradient|radial-gradient|@|\{\d+\}[/?#]\S*$)/.test(s)) return false;
   if (/^[a-z0-9_.:/\-{}]+$/.test(s)) return false;                                   // slugs, keys, single lowercase words
   if (/^[a-z]+[A-Z][A-Za-z0-9]*$/.test(s)) return false;                             // camelCase
   if (/^[A-Z0-9]+(_[A-Z0-9]+)+$/.test(s)) return false;                              // CONSTANTS
   if (/(^|\s)(flex|inline-flex|grid|p[xytblr]?-\d|m[xytblr]?-\d|rounded(-\w+)?|items-center|text-(xs|sm|lg|xl|\[)|font-(bold|semibold|medium)|w-full|absolute|relative|sm:\S+|md:\S+|lg:\S+)(\s|$)/.test(s) && !/[A-Z]/.test(s)) return false;
-  if (/^-?[\d.]+(px|rem|vh|vw|%)( [^\s]+)*$/.test(s) && !/[A-Z]/.test(s)) return false;
+  if (/^-?[\d.]+(px|rem|vh|vw|%)( [^\s]+)*$/.test(s) && !/[A-Z]| per /.test(s)) return false;
   if (/^(\d+px|0) /.test(s) || /(rgba?\(|cubic-bezier|calc\(|minmax\(|repeat\(|\d+(px|deg|ms)\b)/.test(s)) return false;
   if (/^[\w.+-]+@[\w.-]+$/.test(s) || /^[\w-]+\.(com|org|png|webp|pdf|csv|json|xlsx)$/.test(s)) return false;
   if (/^M?-?\d[\d.\s,-]*$/.test(s) || /^M\d/.test(s)) return false;
   if (/^(application|image|text|audio|video)\/|^\.\w+(,\.\w+)*$/.test(s)) return false;
   return true;
 }
+
+/* Every version of a sentence the code can make. DYN stands for a value. */
+const DYN = "\u0001", MOST = 32;
+const letters = (s) => /[A-Za-z]/.test(s);
+function versions(n) {
+  const cross = (a, b) => a.flatMap((x) => b.map((y) => x + y));
+  const some = (l) => { const u = [...new Set(l)]; return u.length > MOST ? [DYN] : u; };
+  switch (n?.type) {
+    case "StringLiteral": return [n.value];
+    case "NumericLiteral": return [String(n.value)];
+    case "TemplateLiteral": return n.quasis.reduce((acc, q, i) => { const r = cross(acc, [q.value.cooked ?? ""]); return n.expressions[i] ? cross(r, versions(n.expressions[i])) : r; }, [""]);
+    case "ConditionalExpression": {
+      const both = [...versions(n.consequent), ...versions(n.alternate)];
+      return both.some((s) => letters(s)) ? some(both) : [DYN];
+    }
+    case "LogicalExpression":
+      if (n.operator === "&&") return some([...versions(n.right), ""]);
+      return some([...versions(n.left), ...versions(n.right).filter(letters)]);
+    case "BinaryExpression":
+      if (n.operator !== "+") break;
+      { const l = versions(n.left), r = versions(n.right); if ([...l, ...r].some(letters)) return cross(l, r); }
+      break;
+    case "ParenthesizedExpression": case "TSAsExpression": case "TSNonNullExpression": return versions(n.expression);
+  }
+  return [DYN];
+}
+const numbered = (s) => { let i = 0; return s.replaceAll(DYN, () => `{${i++}}`); };
 
 function extract(file) {
   const code = readFileSync(file, "utf8");
@@ -79,20 +109,34 @@ function extract(file) {
     if (i < all.length - 1) t = t.replace(/ +$/, "");
     return t;
   }).filter(Boolean).join(" ");
-  const tpl = (n, count) => n.quasis.map((q, i) => (q.value.cooked ?? "") + (i < n.expressions.length ? `{${count.n++}}` : "")).join("");
+  const plain = (n) => n.quasis.map((q, i) => (q.value.cooked ?? "") + (i < n.expressions.length ? DYN : "")).join("");
+  /* All versions, or (too many to list) the sentence with a value for each choice. */
+  const whole = (n) => { const v = versions(n); return v.length > MOST ? [plain(n)] : v; };
+  const addAll = (list, sure) => list.forEach((s) => { if (letters(s.replaceAll(DYN, ""))) add(numbered(s), sure); });
+  /* The words inside a sentence are part of it; only what isn't is visited. */
+  const inside = (n) => {
+    if (!n || typeof n !== "object") return;
+    if (["StringLiteral", "NumericLiteral"].includes(n.type)) return;
+    if (n.type === "TemplateLiteral") return n.expressions.forEach(inside);
+    if (n.type === "ConditionalExpression") { visit(n.test, n, "test"); inside(n.consequent); inside(n.alternate); return; }
+    if (n.type === "LogicalExpression") { n.operator === "&&" ? visit(n.left, n, "left") : inside(n.left); inside(n.right); return; }
+    if (n.type === "BinaryExpression" && n.operator === "+") { inside(n.left); inside(n.right); return; }
+    visit(n, null, "x");
+  };
 
   function runs(children) {
-    let run = "", count = { n: 0 }, any = false, sure = false;
-    const flush = () => { if (any) add(run.replace(/^(\s*\{\d+\}\s*)+$/, ""), sure); run = ""; count = { n: 0 }; any = false; sure = false; };
+    let run = [""], any = false, sure = false;
+    const more = (list) => { const next = run.flatMap((a) => list.map((b) => a + b)); run = next.length > MOST ? run.map((a) => a + DYN) : next; };
+    const flush = () => { if (any) addAll(run, sure); run = [""]; any = false; sure = false; };
     for (const c of children) {
-      if (c.type === "JSXText") { const t = jsxText(c.value); if (t) { run += t; any = true; sure = true; } }
+      if (c.type === "JSXText") { const t = jsxText(c.value); if (t) { more([t]); any = true; sure = true; } }
       else if (c.type === "JSXExpressionContainer") {
         const e = c.expression;
         if (e.type === "JSXEmptyExpression") continue;
         if (hasJsx(e)) { flush(); continue; }
-        if (e.type === "StringLiteral") { run += e.value; any = true; }
-        else if (e.type === "TemplateLiteral") { run += tpl(e, count); any = true; }
-        else run += `{${count.n++}}`;
+        const v = versions(e);
+        more(v);
+        if (e.type === "StringLiteral" || e.type === "TemplateLiteral") any = true;
       } else flush();
     }
     flush();
@@ -124,9 +168,10 @@ function extract(file) {
           // "a" + x + "b" reads as one run.
           const flat = []; (function f(b) { if (b.type === "BinaryExpression" && b.operator === "+") { f(b.left); f(b.right); } else flat.push(b); })(n);
           if (flat.some((x) => x.type === "StringLiteral" || x.type === "TemplateLiteral")) {
-            const count = { n: 0 };
-            add(flat.map((x) => x.type === "StringLiteral" ? x.value : x.type === "TemplateLiteral" ? tpl(x, count) : `{${count.n++}}`).join(""));
-            for (const x of flat) if (x.type !== "StringLiteral") visit(x.type === "TemplateLiteral" ? x.expressions : x, n, "expr");
+            const v = versions(n);
+            addAll(v.length > MOST ? [flat.map((x) => x.type === "StringLiteral" ? x.value : x.type === "TemplateLiteral" ? plain(x) : DYN).join("")] : v);
+            if (v.length > MOST) flat.forEach((x) => { if (x.type !== "StringLiteral") visit(x.type === "TemplateLiteral" ? x.expressions : x, n, "expr"); });
+            else inside(n);
             return;
           }
         }
@@ -146,7 +191,12 @@ function extract(file) {
       case "VariableDeclarator": if (/CONSENT_TEXT|_CSS$|^CSS$/.test(n.id.name ?? "")) return; break;
       case "TaggedTemplateExpression": return;
       case "StringLiteral": add(n.value); return;
-      case "TemplateLiteral": add(tpl(n, { n: 0 })); visit(n.expressions, n, "x"); return;
+      case "TemplateLiteral": {
+        const v = whole(n);
+        addAll(v);
+        if (versions(n).length > MOST) visit(n.expressions, n, "x"); else inside(n);
+        return;
+      }
       case "Directive": return;
     }
     for (const [k, v] of Object.entries(n)) {
@@ -181,8 +231,7 @@ function serverMessages(code) {
   const out = [];
   const say = (v) => {
     if (!v) return;
-    if (v.type === "StringLiteral") out.push(clean(v.value));
-    else if (v.type === "TemplateLiteral") out.push(clean(v.quasis.map((q, i) => (q.value.cooked ?? "") + (i < v.expressions.length ? `{${i}}` : "")).join("")));
+    if (v.type === "StringLiteral" || v.type === "TemplateLiteral") versions(v).forEach((s) => out.push(clean(numbered(s))));
     else if (v.type === "ConditionalExpression") { say(v.consequent); say(v.alternate); }
     else if (v.type === "LogicalExpression") say(v.right);
   };
@@ -202,6 +251,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   else {
     const dir = join(SRC, "app", "i18n", "lang");
     const keep = new Set(JSON.parse(readFileSync(join(ROOT, "scripts", "i18n-keep.json"), "utf8")));
+    const places = new Set(files.flatMap((p) => [...readFileSync(p, "utf8").matchAll(/data-i18n=(?:"([\w-]+)"|\{[^}]*?"([\w-]+)" : undefined\})/g)].map((m) => m[1] ?? m[2])));
     for (const f of readdirSync(dir)) {
       const dict = JSON.parse(readFileSync(join(dir, f), "utf8"));
       let missing = 0, total = 0;
@@ -209,7 +259,13 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
         const m = list.filter((s) => !(s in dict) && !keep.has(s)); total += list.length; missing += m.length;
         if (m.length) console.log(`\n${f} · ${file}\n` + m.map((s) => "  " + s).join("\n"));
       }
+      // "Approved@@claim" needs a data-i18n="claim" on some page and a plain "Approved" to fall back on.
+      for (const k of Object.keys(dict)) {
+        const [en, place] = k.split("@@");
+        if (place !== undefined && (!places.has(place) || !(en in dict))) { missing++; console.log(`\n${f}: "${k}" is never used`); }
+      }
       console.log(`\n${f}: ${total - missing} of ${total} strings translated, ${missing} missing`);
+      if (missing) process.exitCode = 1;
     }
   }
 }

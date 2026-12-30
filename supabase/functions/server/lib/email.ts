@@ -1,5 +1,7 @@
 // SendGrid v3 sender — the one place the edge function sends email from.
 import { defaultOrigin, isTrustedLinkOrigin, originOf } from "./origins.ts";
+import { ES_EMAIL, ES_EMAIL_FRAME } from "./emailEs.ts";
+import { createEmailTranslator } from "./emailLanguage.ts";
 //
 // The key is an Edge Function secret, never in the repo:
 //   npx supabase secrets set SENDGRID_API_KEY=SG.... --project-ref <ref>
@@ -63,6 +65,13 @@ export interface EmailMessage {
   rawVars?: Record<string, string>;
   /** The footer's contact address. */
   mailbox?: string;
+  /** The HTML inside the frame, which is the part that gets translated. */
+  body?: string;
+  /** Ready translations of sentences that hold a member's own words, per language. */
+  known?: Record<string, Record<string, string>>;
+  /** The member this email is sent for. When the reader has no account, and so
+   *  no language of their own, it goes out in this member's language and English. */
+  onBehalfOf?: string | null;
 }
 
 type Msg = Omit<EmailMessage, "to">;
@@ -105,13 +114,16 @@ function htmlToText(html: string): string {
     .replace(/[ \t]+\n/g, "\n").replace(/\n[ \t]+/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
-function frame(innerHtml: string, contact: string = MAILBOX.support): string {
+const EN_QUESTIONS = (link: string) => `Questions? Reply to this email or write to ${link}.`;
+
+function frame(innerHtml: string, contact: string = MAILBOX.support, questions: ((link: string) => string)[] = [EN_QUESTIONS]): string {
+  const link = `<a href="mailto:${contact}" style="color:#6e7781;">${contact}</a>`;
   return `<!DOCTYPE html><html><body style="margin:0;padding:0;background:#f4f5f7;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:32px 0;"><tr><td align="center">
 <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:12px;border:1px solid #e3e5e8;">
 <tr><td style="background:${NAVY};padding:24px 36px;border-radius:12px 12px 0 0;border-bottom:3px solid ${BRAND};"><span style="font-size:20px;font-weight:700;color:#ffffff;letter-spacing:0.3px;">${APP_NAME}</span></td></tr>
 <tr><td style="padding:32px 36px;color:#1f2328;">${innerHtml}</td></tr>
-<tr><td style="padding:20px 36px;border-top:1px solid #e3e5e8;color:#6e7781;font-size:12px;">Questions? Reply to this email or write to <a href="mailto:${contact}" style="color:#6e7781;">${contact}</a>.<br>&copy; ${new Date().getFullYear()} ${APP_NAME} &middot; ${SITE_URL.replace("https://", "")}</td></tr>
+<tr><td style="padding:20px 36px;border-top:1px solid #e3e5e8;color:#6e7781;font-size:12px;">${questions.map((q) => q(link)).join("<br>")}<br>&copy; ${new Date().getFullYear()} ${APP_NAME} &middot; ${SITE_URL.replace("https://", "")}</td></tr>
 </table></td></tr></table></body></html>`;
 }
 
@@ -124,7 +136,7 @@ function build(category: string, raw: Vars, render: (v: Vars, r: Vars) => Render
   return {
     subject: out.subject, category, replyTo: opts.replyTo ?? mailbox,
     html: frame(body, mailbox), text: opts.text ?? htmlToText(body),
-    vars: v, rawVars: raw, mailbox,
+    vars: v, rawVars: raw, mailbox, body,
   };
 }
 
@@ -184,19 +196,86 @@ export function applyTemplateRow(msg: EmailMessage, t: { subject: string; html: 
   const body = (t.html ?? "").trim();
   if (body && body !== "{{content}}") {
     if (body.includes("{{content}}")) {
-      out = { ...out, html: fill(body.replace("{{content}}", msg.html), html) };
+      out = { ...out, html: fill(body.replace("{{content}}", msg.html), html), body: undefined };
     } else if (msg.vars) {
       const inner = fill(body, html);
-      out = { ...out, html: frame(inner, msg.mailbox ?? MAILBOX.support), text: htmlToText(inner) };
+      out = { ...out, html: frame(inner, msg.mailbox ?? MAILBOX.support), text: htmlToText(inner), body: inner };
     }
   }
   return out;
 }
 
+/* ── The reader's language ───────────────────────────────────────────────── */
+
+const EMAIL_LANGUAGES = { es: { translate: createEmailTranslator(ES_EMAIL), ...ES_EMAIL_FRAME } };
+export type EmailLanguageCode = keyof typeof EMAIL_LANGUAGES;
+const spoken = (code: unknown): EmailLanguageCode | null =>
+  typeof code === "string" && Object.hasOwn(EMAIL_LANGUAGES, code) ? code as EmailLanguageCode : null;
+
+/** Emails to our own team stay in English. */
+export const STAFF_EMAILS = new Set(["test", "admin_invite", "concierge_staff_invite", "concierge_staff_reset", "legacy_claim_alert",
+  "billing_admin_alert", "system_health_alert", "system_health_message", "contact_form", "claim_started_team"]);
+/** Variables a person wrote. They are sent exactly as written. */
+const OWN_WORDS: Record<string, string[]> = {
+  concierge_message: ["title", "message"], announcement: ["title", "message"], loved_one_message: ["title"],
+  legacy_claim: ["note"], partner_invite: ["note"], partner_invite_waived: ["note"],
+};
+
+/** The email in `code`, or null (with what's missing) when a sentence has no
+ *  translation. `both` keeps the English underneath. */
+export function emailIn(code: EmailLanguageCode, msg: EmailMessage, both = false, missing: string[] = []): EmailMessage | null {
+  if (!msg.body) return null;
+  const lang = EMAIL_LANGUAGES[code];
+  const keys = OWN_WORDS[msg.category ?? ""] ?? [];
+  const own = (vars?: Vars) => new Set(keys.map((k) => vars?.[k]?.trim()).filter((x): x is string => !!x));
+  const inner = lang.translate.html(msg.body, own(msg.vars), msg.known?.[code] ?? {}, missing);
+  const tail = ` — ${APP_NAME}`;
+  const named = msg.subject.endsWith(tail) ? msg.subject.slice(0, -tail.length) : null;
+  const subject = named === null ? lang.translate.sentence(msg.subject)
+    : own(msg.rawVars).has(named.trim()) ? msg.subject
+    : lang.translate.sentence(msg.subject) ?? ((s) => s && s + tail)(lang.translate.sentence(named));
+  if (!subject) missing.push(`subject: ${msg.subject}`);
+  if (missing.length || !subject) return null;
+  const body = both ? `${SMALL(lang.englishBelow)}${inner}<hr style="margin:32px 0;border:0;border-top:1px solid #e3e5e8;">${msg.body}` : inner;
+  return {
+    ...msg, body, text: htmlToText(body),
+    subject: both && subject !== msg.subject ? `${subject} / ${msg.subject}` : subject,
+    html: frame(body, msg.mailbox ?? MAILBOX.support, both ? [lang.questions, EN_QUESTIONS] : [lang.questions]),
+  };
+}
+
+/** The language an address reads: its account's. `account` is false when nobody
+ *  signed up with it. English while that language is switched off, and on any
+ *  failure (or the column not being there yet). */
+export async function emailLanguageOf(who: { email: string } | { id: string }): Promise<{ account: boolean; code: EmailLanguageCode | null }> {
+  try {
+    const { adminClient } = await import("./supabaseAdmin.ts");
+    const q = adminClient().from("users").select("language").limit(1);
+    const { data, error } = await ("id" in who ? q.eq("id", who.id) : q.eq("email", who.email.trim().toLowerCase()));
+    if (error) return { account: true, code: null };
+    const code = spoken(data?.[0]?.language);
+    const live = code && (await (await import("./platformSettings.ts")).liveLanguages()).includes(code);
+    return { account: !!data?.length, code: live ? code : null };
+  } catch { return { account: true, code: null }; }
+}
+
+async function inReadersLanguage(msg: EmailMessage): Promise<EmailMessage> {
+  if (!msg.category || !msg.body || STAFF_EMAILS.has(msg.category)) return msg;
+  const reader = await emailLanguageOf({ email: msg.to });
+  const code = reader.code ?? (!reader.account && msg.onBehalfOf ? (await emailLanguageOf({ id: msg.onBehalfOf })).code : null);
+  if (!code) return msg;
+  const missing: string[] = [];
+  let out: EmailMessage | null = null;
+  try { out = emailIn(code, msg, !reader.code, missing); } catch (err) { console.error("email translation failed:", err); }
+  // Category only: the sentences can hold people's names.
+  if (!out) console.warn(`email ${msg.category}: ${missing.length} sentence(s) without a "${code}" translation, sent in English`);
+  return out ?? msg;
+}
+
 /** Sends one email. Throws on any non-2xx (SendGrid answers 202 on success). */
 export async function sendEmail(original: EmailMessage): Promise<void> {
   if (!EMAIL_CONFIGURED) throw new Error(EMAIL_NOT_CONFIGURED_MESSAGE);
-  const msg = await applyTemplate(original);
+  const msg = await inReadersLanguage(await applyTemplate(original));
 
   const res = await fetch(SENDGRID_SEND_URL, {
     method: "POST",
@@ -643,7 +722,7 @@ export function overageDeclinedEmail(o: { amount: string; manageUrl: string }): 
 }
 
 const T_renewal = (v: Vars, r: Vars): Rendered => ({
-  subject: `Your ${r.product} renews on ${r.date}`,
+  subject: `${r.product} renews on ${r.date}`,
   title: "Upcoming renewal",
   body: `
       ${P(`${v.product} renews on ${v.date}, and your card will be charged ${v.amount}.`)}
@@ -1013,10 +1092,13 @@ const T_reminders = (v: Vars, r: Vars): Rendered => ({
       ${buttonHtml(v.link, "Open your calendar")}
       ${NOTE("You get these because Email notifications are on. Turn them off in Account Settings → Notifications.")}`,
 });
-export function reminderDigestEmail(o: { name: string; lines: string[]; link: string }): Msg {
+export function reminderDigestEmail(o: { name: string; lines: string[]; linesEs?: string[]; link: string }): Msg {
   const summary = o.lines.length === 1 ? "A reminder from your vault" : `${o.lines.length} reminders from your vault`;
   const items = `<ul style="margin:0 0 20px;padding-left:20px;line-height:1.7;">${o.lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>`;
-  return build("reminder_digest", { name: o.name || "there", summary, items_html: items, link: o.link }, T_reminders);
+  return {
+    ...build("reminder_digest", { name: o.name || "there", summary, items_html: items, link: o.link }, T_reminders),
+    known: o.linesEs && { es: Object.fromEntries(o.lines.map((l, i) => [esc(l).trim(), esc(o.linesEs![i])])) },
+  };
 }
 
 const T_storage = (v: Vars, r: Vars): Rendered => ({

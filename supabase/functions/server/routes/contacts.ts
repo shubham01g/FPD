@@ -76,7 +76,7 @@ contacts.post("/:id/invite", async (c) => {
   const acceptUrl = `${linkOrigin(c.req.header("Origin"))}${contactAcceptPath(token)}`;
   try {
     await sendEmail({
-      to: contact.email,
+      to: contact.email, onBehalfOf: user.id,
       ...contactInviteEmail({
         contactName: contact.full_name,
         ownerName: owner?.full_name || user.email,

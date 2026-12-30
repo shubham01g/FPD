@@ -524,8 +524,8 @@ function UserDetailModalBody({ user: init, onClose, onRefetch }: { user: AdminUs
                   <DRow label="Storage Limit" value={plan.storage}/>
                   <DRow label="Next Billing"  value={user.nextBilling}/>
                   <DRow label="Auto-Renew"    value={user.autoRenew
-                    ? <span style={{ color:T.green }}>Enabled</span>
-                    : <span style={{ color:T.red }}>Off</span>}/>
+                    ? <span data-i18n="two-step" style={{ color:T.green }}>Enabled</span>
+                    : <span data-i18n="two-step" style={{ color:T.red }}>Off</span>}/>
                   {user.subscriptionWaived && (
                     <DRow label="Active Waiver" value={
                       <span style={{ color:T.amber }}>
@@ -666,7 +666,7 @@ function UserDetailModalBody({ user: init, onClose, onRefetch }: { user: AdminUs
                   <SLabel>Two-Factor Authentication</SLabel>
                   <div className="flex items-center justify-between mb-5">
                     <div>
-                      <div style={{ color:T.text, fontSize:20, fontWeight:700 }}>{user.mfa ? "Enabled" : "Disabled"}</div>
+                      <div data-i18n="two-step" style={{ color:T.text, fontSize:20, fontWeight:700 }}>{user.mfa ? "Enabled" : "Disabled"}</div>
                       <div style={{ color:T.sub, fontSize:15, marginTop:2 }}>
                         {mfaMethodLabel(user.mfaMethod)}
                       </div>
