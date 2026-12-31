@@ -60,7 +60,8 @@ interface DeathClaim {
   claimantEmail: string;
   claimantPhone: string;
   claimantRelationship: string;
-  claimantIdVerified: boolean;
+  /* The claimant's Didit check on this claim (client 12-30, item 1) */
+  idCheck: { label: string; detail: string; color: string; warn: boolean };
   requestedAccess: string;
   /* The owner's security word/question (migration 047) */
   securityCheck: { label: string; color: string; warn: boolean };
@@ -74,6 +75,9 @@ interface DeathClaim {
   rejectionReason: string;
   timeline: TimelineEvent[];
 }
+
+const NOT_SUBMITTED = "Not yet submitted";
+const submittedText = (c: { submittedDate: string }) => c.submittedDate === NOT_SUBMITTED ? NOT_SUBMITTED : `Submitted ${c.submittedDate}`;
 
 /* Row shape from GET /admin/legacy/claims — see routes/legacy.ts */
 interface ClaimRow {
@@ -101,6 +105,20 @@ interface ClaimRow {
   contact: { id: string; verification_status: string; secret?: { methods: string[] } | { methods: string[] }[] | null } | null;
   documents: { id: string; doc_type: DocType; file_name: string; uploaded_at: string }[];
   events: { id: string; event: string; actor: string; type: TimelineEvent["type"]; created_at: string }[];
+  identity?: ClaimIdentity[];
+}
+
+interface ClaimIdentity {
+  id: string;
+  /** "biometric": only a selfie, matched to the ID the contact verified before. */
+  workflow?: "kyc" | "biometric";
+  status: "pending" | "approved" | "declined" | "in_review" | "abandoned" | "expired";
+  review_reason: string | null;
+  doc_type: string | null;
+  doc_country: string | null;
+  full_name: string | null;
+  created_at: string;
+  decided_at: string | null;
 }
 
 const DOC_SLOTS: { type: DocType; label: string }[] = [
@@ -134,12 +152,39 @@ function securityCheck(row: ClaimRow): DeathClaim["securityCheck"] {
   return { label: `Not passed yet (${asks})${tries ? ` — ${tries} wrong` : ""}`, color: "#F6AD55", warn: true };
 }
 
+const ID_REVIEW_REASON: Record<string, string> = {
+  name_differs_from_claim: "the name on the ID differs from the legacy contact's name",
+  document_of_account_holder: "the ID belongs to the account holder",
+  document_not_accepted: "the document has no photo of the holder",
+  under_18: "the ID shows someone under 18",
+  face_results_incomplete: "the face check didn't fully pass",
+};
+
+/* The check that counts: a pass, else one in review, else the newest. */
+function idCheck(row: ClaimRow): DeathClaim["idCheck"] {
+  const checks = [...(row.identity ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const c = checks.find(x => x.status === "approved") ?? checks.find(x => x.status === "in_review") ?? checks[0];
+  const uploaded = row.documents.some(d => d.doc_type === "claimant_id");
+  if (!c) {
+    if (uploaded) return { label: "Photo ID on file", detail: "Uploaded photo ID, not checked by Didit", color: "#F6AD55", warn: true };
+    if (row.contact?.verification_status === "verified") return { label: "Verified as a contact ✓", detail: "Verified when they accepted the invitation, not yet on this claim", color: "#48BB78", warn: false };
+    return { label: "Not verified", detail: "The claimant hasn't done the Didit check yet", color: "#FC8181", warn: true };
+  }
+  const who = [c.full_name, c.doc_type, c.doc_country].filter(Boolean).join(" · ");
+  const why = c.review_reason ? ID_REVIEW_REASON[c.review_reason] ?? c.review_reason : "";
+  if (c.status === "approved") return { label: "Verified by Didit ✓", detail: c.workflow === "biometric" ? `Selfie matched to the ID they verified before: ${who}` : who, color: "#48BB78", warn: false };
+  if (c.status === "in_review") return { label: "Needs your review ⚠", detail: [who, why || "Didit couldn't decide on its own"].filter(Boolean).join(" — "), color: "#F6AD55", warn: true };
+  if (c.status === "declined") return { label: "Declined by Didit", detail: [who, why].filter(Boolean).join(" — ") || "The check didn't pass", color: "#FC8181", warn: true };
+  if (c.status === "pending") return { label: "Check started", detail: "Waiting for the claimant to finish on Didit", color: "#F6AD55", warn: true };
+  return { label: "Not finished", detail: "The claimant started the check but didn't finish it", color: "#FC8181", warn: true };
+}
+
 function toClaim(row: ClaimRow): DeathClaim {
   return {
     dbId: row.id,
     id: row.claim_ref,
     status: row.status,
-    submittedDate: row.submitted_at ? fmtDate(row.submitted_at) : "Not yet submitted",
+    submittedDate: row.submitted_at ? fmtDate(row.submitted_at) : NOT_SUBMITTED,
     token: row.token,
     linkExpires: fmtDate(row.token_expires_at),
     linkMessage: row.link_message ?? "",
@@ -156,13 +201,14 @@ function toClaim(row: ClaimRow): DeathClaim {
     claimantEmail: row.claimant_email,
     claimantPhone: row.claimant_phone ?? "—",
     claimantRelationship: row.claimant_relationship ?? "Legacy Contact",
-    claimantIdVerified: row.contact?.verification_status === "verified",
+    idCheck: idCheck(row),
     requestedAccess: row.requested_access,
     securityCheck: securityCheck(row),
+    // Claimants no longer upload an ID: that slot shows only when a file is there.
     docs: DOC_SLOTS.map(slot => {
       const doc = row.documents.find(d => d.doc_type === slot.type);
       return { ...slot, submitted: Boolean(doc), fileName: doc?.file_name, storedAt: doc ? fmtDateTime(doc.uploaded_at) : undefined };
-    }),
+    }).filter(d => d.type !== "claimant_id" || d.submitted),
     deathCertOverride: row.death_cert_override,
     adminNotes: row.admin_notes ?? "",
     rejectionReason: row.rejection_reason ?? "",
@@ -393,7 +439,7 @@ function ClaimModal({ claim, onClose, onApprove, onReject, onRequestDocs, onChan
                   </span>
                 </div>
                 <div style={{ color: "rgba(255,255,255,0.45)", fontSize: 12, marginTop: 4 }}>
-                  {claim.id} · Claim by {claim.claimantName} · {claim.claimantRelationship} · Submitted {claim.submittedDate}
+                  {claim.id} · Claim by {claim.claimantName} · {claim.claimantRelationship} · {submittedText(claim)}
                 </div>
               </div>
             </div>
@@ -409,7 +455,7 @@ function ClaimModal({ claim, onClose, onApprove, onReject, onRequestDocs, onChan
               { label: "RELATIONSHIP",  val: claim.claimantRelationship },
               { label: "DATE OF DEATH", val: claim.deceasedDOD },
               { label: "DOCS RECEIVED", val: `${submittedCount} / ${totalDocs}`, color: submittedCount < 2 ? "#F6AD55" : undefined },
-              { label: "CLAIMANT ID",   val: claim.claimantIdVerified ? "Pre-Verified ✓" : "Not Verified", color: claim.claimantIdVerified ? "#48BB78" : "#FC8181" },
+              { label: "CLAIMANT ID",   val: claim.idCheck.label, color: claim.idCheck.color },
               { label: "SECURITY CHECK", val: claim.securityCheck.label, color: claim.securityCheck.color },
               { label: "END-OF-LIFE DOCS", val: claim.deathCertOverride ? "Override Active ⚠" : claim.docs.find(d => d.type === "death_certificate")?.submitted ? "Received ✓" : "Not Received", color: claim.deathCertOverride ? "#D9A55E" : claim.docs.find(d => d.type === "death_certificate")?.submitted ? "#48BB78" : "#FC8181" },
             ].map(f => (
@@ -447,6 +493,16 @@ function ClaimModal({ claim, onClose, onApprove, onReject, onRequestDocs, onChan
                 </div>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
                   {claim.docs.map(doc => <DocCard key={doc.type} doc={doc} onOpen={t => void openDocs(t)} />)}
+                </div>
+              </div>
+
+              {/* The claimant's ID check */}
+              <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", borderRadius: 12,
+                background: "rgba(255,255,255,0.04)", border: `1px solid ${claim.idCheck.color}40` }}>
+                <UserCheck size={16} color={claim.idCheck.color} style={{ flexShrink: 0 }} />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: claim.idCheck.color }}>Claimant ID check: {claim.idCheck.label}</div>
+                  {claim.idCheck.detail && <div style={{ fontSize: 12, color: "#A3ADC9", marginTop: 2, lineHeight: 1.5 }}>{claim.idCheck.detail}</div>}
                 </div>
               </div>
 
@@ -548,8 +604,8 @@ function ClaimModal({ claim, onClose, onApprove, onReject, onRequestDocs, onChan
                     { label: "Email Address",   val: claim.claimantEmail        },
                     { label: "Phone",           val: claim.claimantPhone        },
                     { label: "Relationship",    val: claim.claimantRelationship },
-                    { label: "ID Pre-Verified", val: claim.claimantIdVerified ? "Yes — verified prior to claim" : "No — not pre-verified",
-                      warn: !claim.claimantIdVerified },
+                    { label: "ID Check",        val: claim.idCheck.detail ? `${claim.idCheck.label} — ${claim.idCheck.detail}` : claim.idCheck.label,
+                      warn: claim.idCheck.warn },
                     { label: "Security Check",  val: claim.securityCheck.label, warn: claim.securityCheck.warn },
                     { label: "Access Requested", val: claim.requestedAccess     },
                   ].map(f => (
@@ -748,7 +804,7 @@ function ClaimModal({ claim, onClose, onApprove, onReject, onRequestDocs, onChan
               {claim.status === "link_sent" ? (
                 <>The claim link has been issued. Nothing to review until the claimant submits their documents.</>
               ) : (
-                <>This claim has been <strong style={{ color: claim.status === "approved" ? "#48BB78" : "#FC8181" }}>
+                <>This claim has been <strong data-i18n="claim" style={{ color: claim.status === "approved" ? "#48BB78" : "#FC8181" }}>
                   {claim.status}
                 </strong>{claim.rejectionReason ? ` — ${claim.rejectionReason}` : ""}. No further action available.</>
               )}
@@ -1047,7 +1103,7 @@ export function LegacyClaims() {
     <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
 
       {/* Stats */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 14 }}>
+      <div data-i18n="claims" style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 14 }}>
         {[
           { label: "Pending Review",    val: pending,  color: "#F6AD55", icon: <Clock size={15} />        },
           { label: "Awaiting Docs",     val: awaiting, color: "#4A90D9", icon: <FileText size={15} />     },
@@ -1073,7 +1129,7 @@ export function LegacyClaims() {
         <Shield size={16} color="#AEB9F5" style={{ flexShrink: 0, marginTop: 1 }} />
         <div style={{ fontSize: 13, color: "#A3ADC9", lineHeight: 1.6 }}>
           <strong style={{ color: "#E8EDF5" }}>How it works:</strong> When an account holder passes away,
-          their legacy contacts submit a death certificate, their government ID, and any legal documents (will, power of attorney).
+          their legacy contacts verify their ID with Didit and submit a death certificate and any legal documents (will, power of attorney).
           Admin reviews and stores all documents here, then approves to grant account access to the claimant.
         </div>
       </div>
@@ -1097,7 +1153,7 @@ export function LegacyClaims() {
             </button>
           )}
         </div>
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        <div data-i18n="claims" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
           {FILTERS.map(f => (
             <button key={f.val} onClick={() => setFilter(f.val)}
               style={{ padding: "8px 14px", borderRadius: 10, fontSize: 12, fontWeight: 600, cursor: "pointer",
@@ -1181,7 +1237,7 @@ export function LegacyClaims() {
                 </div>
                 <div style={{ textAlign: "right", flexShrink: 0 }}>
                   <div style={{ fontSize: 12, color: "#8A9AB8", ...MONO }}>{claim.id}</div>
-                  <div style={{ fontSize: 12, color: "#8A9AB8", marginTop: 2 }}>Submitted {claim.submittedDate}</div>
+                  <div style={{ fontSize: 12, color: "#8A9AB8", marginTop: 2 }}>{submittedText(claim)}</div>
                 </div>
               </div>
 
@@ -1192,8 +1248,7 @@ export function LegacyClaims() {
                   { label: "PLAN",           val: claim.deceasedPlan },
                   { label: "DOCS RECEIVED",  val: `${submittedDocs} / ${claim.docs.length}`,
                     color: submittedDocs < 2 ? "#D9A55E" : undefined },
-                  { label: "ID VERIFIED",    val: claim.claimantIdVerified ? "Yes ✓" : "No ✗",
-                    color: claim.claimantIdVerified ? "#5FBE91" : "#FC8181" },
+                  { label: "ID CHECK",       val: claim.idCheck.label, color: claim.idCheck.color },
                   { label: "SECURITY CHECK", val: claim.securityCheck.label, color: claim.securityCheck.color },
                   { label: "END-OF-LIFE DOCS",
                     val: claim.deathCertOverride ? "Override ⚠" : claim.docs.find(d => d.type === "death_certificate")?.submitted ? "Received ✓" : "Missing ✗",

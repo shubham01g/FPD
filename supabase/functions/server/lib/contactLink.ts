@@ -32,6 +32,19 @@ export async function issueContactLink(db: SupabaseClient, contactId: string): P
   return token;
 }
 
+/** Is this the address the invitation was sent to? Case and spaces ignored. */
+export function sameEmail(a: string | null | undefined, b: string | null | undefined): boolean {
+  const x = (a ?? "").trim().toLowerCase(), y = (b ?? "").trim().toLowerCase();
+  return !!x && x === y;
+}
+
+/** "jane@mail.com" → "j***@mail.com": enough for the invited person to know which address, no more. */
+export function maskEmail(email: string | null | undefined): string | null {
+  const e = (email ?? "").trim();
+  const at = e.lastIndexOf("@");
+  return at > 0 ? `${e[0]}***${e.slice(at)}` : null;
+}
+
 export function contactAcceptPath(token: string): string {
   return `/contact-accept/${token}`;
 }

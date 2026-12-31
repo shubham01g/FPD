@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useCallback } from "react";
+import { FloatingLanguage } from "./i18n/LanguageSwitcher";
+import { AccountLanguage } from "./i18n/AccountLanguage";
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation, useParams } from "react-router";
 import { Toaster, toast } from "sonner";
 import { supabase } from "./services/supabase";
@@ -41,7 +43,7 @@ import { OnboardingConsent, useLegalConsent } from "./components/OnboardingConse
 import { LEGAL_DOCS } from "./legal";
 
 /* User portal */
-import { Layout, type PageId } from "./components/Layout";
+import { Layout, OPEN_WITHOUT_PLAN, type PageId } from "./components/Layout";
 import { LandingPage } from "./components/LandingPage";
 import { UserDashboard } from "./components/UserDashboard";
 import { StorageUsage } from "./components/StorageUsage";
@@ -108,6 +110,7 @@ import { ConciergeLogin } from "./components/ConciergeLogin";
 import { ConciergePortal } from "./components/ConciergePortal";
 import { PlaidOAuthReturn } from "./components/plaid/PlaidOAuthReturn";
 import { VerifyReturn } from "./components/identity/VerifyReturn";
+import { CardSavedPage } from "./components/billing/CardSavedPage";
 import { getMyConciergeProfile, type ConciergeEmployee } from "./services/conciergeStaff";
 import {
   isAdminAuthed, setAdminAuthed, clearAdminAuthed,
@@ -476,14 +479,15 @@ function UserRoute() {
       });
     };
     // A link straight to a feature (?page=file-cabinet) lands on the dashboard.
-    if (userPage !== "dashboard") return <Navigate to="/dashboard" replace/>;
+    // Account & Profile stays open, so a password can always be changed (client 12-27).
+    if (!OPEN_WITHOUT_PLAN.has(userPage)) return <Navigate to="/dashboard" replace/>;
     // Capture phase, so no button, link, field or drop zone in the page acts.
     const block = (e: React.SyntheticEvent) => { e.preventDefault(); e.stopPropagation(); needPlan(); };
     return (
       <div className="size-full" style={{ fontFamily:"var(--font-body)" }}>
         <Layout
-          currentPage="dashboard"
-          onNavigate={p => { if (p !== "dashboard") needPlan(); }}
+          currentPage={userPage}
+          onNavigate={p => { if (OPEN_WITHOUT_PLAN.has(p)) setUserPage(p); else needPlan(); }}
           onBack={goBack}
           onGoAdmin={isAdmin ? () => navigate("/admin/login") : undefined}
           onSignOut={leave}
@@ -491,12 +495,16 @@ function UserRoute() {
           onLocked={needPlan}
         >
           <LockedPortalBanner reason={reason} onChoose={openPicker}/>
+          {userPage === "account-settings" ? (
+            <ErrorBoundary key={userPage} label={userPage}><AccountSettings/></ErrorBoundary>
+          ) : (
           <div aria-disabled="true"
             onClickCapture={block} onSubmitCapture={block} onDropCapture={block}
             onMouseDownCapture={e => e.preventDefault()} onDragOverCapture={e => e.preventDefault()}
             onKeyDownCapture={e => { if (e.key === "Enter" || e.key === " ") block(e); }}>
             <UserDashboard onNavigate={needPlan}/>
           </div>
+          )}
         </Layout>
         {pickerOpen && (
           <PlanWall reason={reason} starterUsed={Boolean(starter.pass)} onSignOut={leave}
@@ -969,6 +977,7 @@ function AppShell() {
       <Route path="/access" element={<AccessRoute/>}/>
       <Route path="/plaid-oauth" element={<PlaidOAuthRoute/>}/>
       <Route path="/verify/return" element={<VerifyReturnRoute/>}/>
+      <Route path="/card-saved" element={<CardSavedPage/>}/>
       {/* Terms, Privacy, Refund & Cancellation, Security & Trust. Public. */}
       {LEGAL_DOCS.map(doc => (
         <Route key={doc.path} path={doc.path} element={<div className="size-full overflow-y-auto"><LegalPage doc={doc}/></div>}/>
@@ -989,6 +998,8 @@ export default function App() {
               <Toaster position="bottom-right" toastOptions={{ style: TOASTER_STYLE }} theme="dark"/>
               {/* Signs out after 15 minutes without activity, on every signed-in page. */}
               <IdleSignOut/>
+              <FloatingLanguage/>
+              <AccountLanguage/>
               <AppShell/>
             </BrowserRouter>
           </DemoProvider>

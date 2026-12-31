@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from "react";
+import { LegalLanguageNote } from "../../i18n/LanguageSwitcher";
 import { Link } from "react-router";
 import { ArrowLeft, ArrowDown, FileText, Mail, Printer } from "lucide-react";
 import { FpdLogo } from "../FpdLogo";
@@ -201,7 +202,7 @@ export function LegalPage({ doc }: { doc: LegalDoc }) {
   const toc = (
     <nav className="toc" aria-label="On this page">
       <div className="toc-h">On this page</div>
-      {doc.sections.map(s => <button key={s.id} onClick={e => jump(s.id, e.currentTarget)}>{s.title}</button>)}
+      {doc.sections.map(s => <button key={s.id} translate="no" onClick={e => jump(s.id, e.currentTarget)}>{s.title}</button>)}
     </nav>
   );
 
@@ -223,17 +224,18 @@ export function LegalPage({ doc }: { doc: LegalDoc }) {
 
       <div className="hero">
         <div className="kicker"><FileText size={14}/> Legal · Final Pass Down, LLC</div>
-        <h1>{doc.title}</h1>
-        <div className="meta">{doc.meta.map(m => <span key={m}>{m}</span>)}</div>
+        <h1 translate="no">{doc.title}</h1>
+        <LegalLanguageNote style={{ marginTop: 10 }}/>
+        <div className="meta" translate="no">{doc.meta.map(m => <span key={m}>{m}</span>)}</div>
       </div>
 
       <div className="grid">
         {toc}
         <article>
           <details className="toc-mobile"><summary>On this page</summary>{toc}</details>
-          {doc.intro?.map((b, i) => <Block key={i} b={b}/>)}
+          <div translate="no">{doc.intro?.map((b, i) => <Block key={i} b={b}/>)}</div>
           {doc.sections.map(s => (
-            <section key={s.id} id={s.id}>
+            <section key={s.id} id={s.id} translate="no">
               <h2>{s.title}</h2>
               {s.blocks.map((b, i) => <Block key={i} b={b}/>)}
             </section>

@@ -10,20 +10,22 @@
 //        lib/identitySettings.ts) And is their monthly face check due (client
 //        12-19, item 2)? The random date itself is never sent.
 import { Hono } from "npm:hono";
-import type { Context } from "npm:hono";
 import { adminClient } from "../lib/supabaseAdmin.ts";
-import { isTrustedLinkOrigin, defaultOrigin, originOf } from "../lib/origins.ts";
+import { returnSite } from "../lib/origins.ts";
 import { chooseWorkflow, grantAwaitsIdentity, isPurpose, nextCheckAt, periodicState, type IdentityPurpose } from "../lib/didit.ts";
 import {
-  diditConfig, diditFetch, identityEnforced, identitySchedule, identityVerifiedAt, type IdentityRow, kycOnFile, lastVerifiedAt, reconcile,
+  approveIfSamePerson, diditConfig, diditFetch, identityEnforced, identitySchedule, identityVerifiedAt, type IdentityRow, kycOnFile, lastVerifiedAt, reconcile,
+  settledCheck,
 } from "../lib/identity.ts";
 import type { AuthedUser } from "../middleware/userAuth.ts";
 import { diditReady, identitySwitches } from "../lib/identitySettings.ts";
+import { inviteCheckPassed, markContactsVerified } from "../lib/contactInvites.ts";
 
 const identity = new Hono();
 
 const LIMIT_PER_HOUR = 5;
 const LIMIT_PER_DAY = 12;
+const IN_REVIEW = "Your identity check is already with our team. We'll email you as soon as it's decided, so there's no need to do it again.";
 
 const STATUS_COLS = "id, user_id, purpose, workflow, status, review_reason, didit_session_id, didit_status, decided_at, created_at, override_at";
 
@@ -82,7 +84,11 @@ async function periodicFor(userId: string, verifiedAt: string) {
 }
 
 /** Is the purpose already met, so no new check (and no cost) is needed? */
-async function isSatisfied(userId: string, purpose: IdentityPurpose): Promise<boolean> {
+async function isSatisfied(user: AuthedUser, purpose: IdentityPurpose): Promise<boolean> {
+  const userId = user.id;
+  // Each new invitation asks for a check, even of someone already verified;
+  // for them it is only the face (client 12-31).
+  if (purpose === "contact_invite") return await inviteCheckPassed(user);
   if (purpose === "periodic") {
     const verifiedAt = await identityVerifiedAt(userId);
     // No ID on file: the monthly check is the full ID check.
@@ -94,13 +100,6 @@ async function isSatisfied(userId: string, purpose: IdentityPurpose): Promise<bo
   // grant always needs a new check, so there's nothing to reuse.
   const s = await recoveryState(userId);
   return !!s?.bypass_granted && !grantAwaitsIdentity(s);
-}
-
-/** Where Didit sends the member back: the page they started from, if it's ours. */
-function returnSite(c: Context): string {
-  const origin = c.req.header("Origin");
-  if (isTrustedLinkOrigin(origin) || /^http:\/\/localhost(:\d+)?$/.test(originOf(origin) ?? "")) return originOf(origin)!;
-  return defaultOrigin();
 }
 
 // POST /account/identity/session
@@ -116,8 +115,30 @@ identity.post("/session", async (c) => {
       if (s?.bypass_granted && s.bypass_expires_at) return c.json({ satisfied: true });
       return c.json({ error: "There is no Emergency Recovery request waiting for an identity check.", code: "no_pending_grant" }, 409);
     }
-  } else if (await isSatisfied(user.id, purpose)) {
+  } else if (await isSatisfied(user, purpose)) {
+    // They already passed a check since the invitation was sent: no new one
+    // would run, so the accepted invitations are marked here.
+    if (purpose === "contact_invite") await markContactsVerified(user.id);
     return c.json({ satisfied: true });
+  }
+
+  // An ID check already waiting for our team: a second one changes nothing and
+  // looked like an endless loop (client 12-27).
+  if (purpose !== "emergency_recovery" && purpose !== "periodic") {
+    const settled = await settledCheck(user.id);
+    if (settled && purpose === "contact_invite" && await approveIfSamePerson(settled)) return c.json({ satisfied: true });
+    if (settled?.status === "declined") {
+      return c.json({ error: "Final Pass Down is only for people aged 18 or older. If your ID was read wrongly, contact Final Pass Down support.", code: "under_18" }, 409);
+    }
+    if (settled) {
+      return c.json({ error: IN_REVIEW, code: "in_review" }, 409);
+    }
+  }
+  // The same for a face check that waits for our team (settledCheck only looks at IDs).
+  if (purpose === "contact_invite") {
+    const { data: last } = await adminClient().from("identity_verifications").select("status")
+      .eq("user_id", user.id).eq("purpose", purpose).order("created_at", { ascending: false }).limit(1).maybeSingle();
+    if (last?.status === "in_review") return c.json({ error: IN_REVIEW, code: "in_review" }, 409);
   }
 
   const consentText = String(body.consentText ?? "").trim().slice(0, 4000);
@@ -140,7 +161,7 @@ identity.post("/session", async (c) => {
   }
 
   const prior = await kycOnFile(user.id);
-  let workflow = chooseWorkflow({ purpose, kycOnFile: !!prior, biometricConfigured: !!cfg.biometricWorkflowId });
+  let workflow = chooseWorkflow({ kycOnFile: !!prior, biometricConfigured: !!cfg.biometricWorkflowId });
   // The reference face is found by vendor_data: reuse the approved ID check's.
   let vendorData = workflow === "biometric" ? (prior?.vendor_data || user.id) : user.id;
   const now = new Date().toISOString();
@@ -153,7 +174,7 @@ identity.post("/session", async (c) => {
     return c.json({ error: "Couldn't start the identity check. Please try again." }, 500);
   }
 
-  const site = returnSite(c);
+  const site = returnSite(c.req.header("Origin"));
   const create = (workflowId: string) => diditFetch("/session/", {
     method: "POST",
     body: JSON.stringify({
@@ -228,11 +249,17 @@ identity.post("/status", async (c) => {
   else if (isPurpose(body.purpose)) q = q.eq("purpose", body.purpose);
   const { data: found } = await q.order("created_at", { ascending: false }).limit(1).maybeSingle();
 
-  const latest = found ? await reconcile(found as unknown as IdentityRow) : null;
-  const purpose: IdentityPurpose = isPurpose(latest?.purpose) ? latest!.purpose as IdentityPurpose
-    : isPurpose(body.purpose) ? body.purpose : "settings";
+  let latest = found ? await reconcile(found as unknown as IdentityRow) : null;
+  const purpose: IdentityPurpose = isPurpose(body.purpose) ? body.purpose
+    : isPurpose(latest?.purpose) ? latest!.purpose as IdentityPurpose : "settings";
+  // A check in review counts wherever it was started from, and even if another
+  // was opened after it: otherwise the page offers "Verify" again.
+  if (!body.verificationId && purpose !== "emergency_recovery" && purpose !== "periodic") {
+    const settled = await settledCheck(user.id);
+    if (settled && !(purpose === "contact_invite" && await approveIfSamePerson(settled))) latest = settled;
+  }
   const [satisfied, verifiedAt, prior, state, lastAt, applies] = await Promise.all([
-    isSatisfied(user.id, purpose), identityVerifiedAt(user.id), kycOnFile(user.id), recoveryState(user.id),
+    isSatisfied(user, purpose), identityVerifiedAt(user.id), kycOnFile(user.id), recoveryState(user.id),
     lastVerifiedAt(user.id), memberChecksApply(user.id),
   ]);
   // Account & Profile → Security shows only the last date, and "Verify" only
@@ -268,7 +295,8 @@ identity.get("/onboarding", async (c) => {
   if (verifiedAt) return c.json({ required: true, satisfied: true, latest: null, periodic: await periodicFor(user.id, verifiedAt) });
   const { data: found } = await db.from("identity_verifications").select(STATUS_COLS)
     .eq("user_id", user.id).order("created_at", { ascending: false }).limit(1).maybeSingle();
-  const latest = found ? await reconcile(found as unknown as IdentityRow) : null;
+  const newest = found ? await reconcile(found as unknown as IdentityRow) : null;
+  const latest = newest?.status === "approved" ? newest : (await settledCheck(user.id)) ?? newest;
   const satisfied = latest?.status === "approved" || latest?.status === "in_review";
   return c.json({
     required: true, satisfied, periodic: null,

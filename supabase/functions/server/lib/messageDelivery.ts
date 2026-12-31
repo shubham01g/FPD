@@ -101,7 +101,7 @@ export async function runMessageDelivery(): Promise<{ checked: number; sent: num
 
     try {
       await sendEmail({
-        to: m.recipient_email!,
+        to: m.recipient_email!, onBehalfOf: m.user_id,
         ...lovedOneMessageEmail({
           senderName: nameOf.get(m.user_id) ?? "Someone who cares about you",
           recipientName: m.recipient_name ?? "", title: m.title ?? "", medium: m.medium ?? "letter",

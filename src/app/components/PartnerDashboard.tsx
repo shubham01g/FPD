@@ -5,6 +5,7 @@
    nothing here is demo data. The referral link lives here — the welcome email
    only links to this page. */
 import React, { useMemo, useState } from "react";
+import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
 import { useNavigate } from "react-router";
 import {
   LayoutDashboard, Users, Wallet, BookOpen, LogOut, ArrowLeft, Copy, Download,
@@ -152,6 +153,7 @@ export function PartnerDashboard({ data, onSignOut, onReload }: { data: PartnerD
               <div style={{ ...MONO, color: MUTED, fontSize: 12.5 }} className="truncate">{p.organization_name} · Tier {p.tier} · {rate}% commission</div>
             </div>
             <div className="flex items-center gap-2 flex-shrink-0">
+              <LanguageSwitcher/>
               <button onClick={onSignOut} className="md:hidden p-2 rounded-xl" aria-label="Sign out" style={{ color: MUTED }}><LogOut size={17}/></button>
               <div className="flex items-center justify-center rounded-full" aria-hidden
                 style={{ width: 38, height: 38, background: "rgba(91,110,225,0.2)", color: "#AEB9F5", fontSize: 14, fontWeight: 700 }}>{initials}</div>
@@ -332,7 +334,7 @@ function Referrals({ data, link, onCopy }: { data: PartnerData; link: string; on
               {data.referrals.map((r, i) => (
                 <tr key={i} style={{ borderBottom: "1px solid rgba(255,255,255,0.04)" }}>
                   <td className="px-5 py-3" style={{ ...MONO, color: MUTED, fontSize: 13 }}>{String(data.referrals.length - i).padStart(3, "0")}</td>
-                  <td className="px-5 py-3" style={{ color: TEXT, fontSize: 15 }}>{r.name}</td>
+                  <td translate="no" className="px-5 py-3" style={{ color: TEXT, fontSize: 15 }}>{r.name}</td>
                   <td className="px-5 py-3" style={{ color: MUTED, fontSize: 14.5 }}>{planLabel(r.plan)}</td>
                   <td className="px-5 py-3" style={{ color: MUTED, fontSize: 14.5 }}>{fmtDate(r.referredAt)}</td>
                   <td className="px-5 py-3" style={{ ...MONO, color: TEXT, fontSize: 14 }}>{usd(r.commission)}</td>

@@ -5,8 +5,9 @@
 //   GET  /invite/:token        can the signed-in user accept this invite?
 //   POST /invite/:token        accept it: link the contact row to this login
 //                              and tell the member. When contacts must verify
-//                              their ID, only once an approved Didit ID check
-//                              is on file (client 12-19, item 12)
+//                              their ID, only once they passed a Didit check
+//                              for this invitation: ID + face the first time,
+//                              only the face after that (client 12-31)
 //   POST /:ownerId/claim       a verified Legacy Contact starts a claim on the
 //                              owner's passing (client 12-19, item 15)
 //   GET  /owners               every account that named this login, and
@@ -30,14 +31,14 @@
 import { Hono } from "npm:hono";
 import { adminClient } from "../lib/supabaseAdmin.ts";
 import type { AuthedUser } from "../middleware/userAuth.ts";
-import { sha256Hex } from "../lib/contactLink.ts";
+import { maskEmail, sameEmail, sha256Hex } from "../lib/contactLink.ts";
 import {
   IDENTITY_DAYS, contactIdRequired, diditReady, markContactsVerified, notifyOwnerAnswer, recordInviteEvent,
 } from "../lib/contactInvites.ts";
 import { claimLinkExpiry, newClaimToken, nextClaimRef, openClaimFor } from "../lib/legacyClaims.ts";
 import { EMAIL_CONFIGURED, MAILBOX, claimStartedOwnerEmail, claimStartedTeamEmail, sendEmail } from "../lib/email.ts";
 import { defaultOrigin } from "../lib/origins.ts";
-import { identityVerifiedAt } from "../lib/identity.ts";
+import { approveIfSamePerson, kycOnFile, settledCheck, verifiedForInvite } from "../lib/identity.ts";
 import { formatRow, ownerColumn, sectionsFor, type PortalRow } from "../lib/accessSections.ts";
 import { stripe, stripeMode } from "../lib/stripe.ts";
 import { billingPaused, returnOrigin } from "../lib/billingConfig.ts";
@@ -56,6 +57,7 @@ interface Grant {
   contactId: string;
   ownerId: string;
   ownerName: string;
+  ownerEmail: string | null;
   kind: Kind;
   status: Status;
   folders: string[];
@@ -64,6 +66,10 @@ interface Grant {
   feePaid?: boolean;
   /** Accepted, but the ID check is still to do: the invitation is cancelled after this. */
   identityDueAt: string | null;
+  /** Accepted, but no approved ID check yet, and contacts must have one. Also
+   *  true for someone who accepted before the ID check was switched on: they
+   *  have no deadline, and can verify from "Shared with me". */
+  identityNeeded: boolean;
   /** Legacy only (client 12-19, item 15): this verified contact may start a
    *  claim on the owner's passing — no claim is open or approved yet. */
   canStartClaim?: boolean;
@@ -91,7 +97,7 @@ async function grantsFor(db: DB, userId: string): Promise<Grant[]> {
 
   const legacyIds = contacts.filter((r) => r.contact_type === "legacy").map((r) => r.id);
   const legacyOwners = [...new Set(contacts.filter((r) => r.contact_type === "legacy").map((r) => r.owner_user_id))];
-  const [claims, fees, paidFees] = await Promise.all([
+  const [claims, fees, paidFees, idRequired] = await Promise.all([
     // Every claim on these owners (any contact), to know whether one is open.
     legacyOwners.length
       ? db.from("legacy_claims").select("contact_id, owner_user_id, status, token").in("owner_user_id", legacyOwners)
@@ -106,6 +112,7 @@ async function grantsFor(db: DB, userId: string): Promise<Grant[]> {
     legacyOwners.length
       ? db.from("legacy_continuation_fees").select("user_id").in("user_id", legacyOwners).eq("status", "paid")
       : Promise.resolve({ data: [] as { user_id: string }[] }),
+    contactIdRequired(db),
   ]);
   const ownersWithPaidFee = new Set((paidFees.data ?? []).map((f) => f.user_id));
 
@@ -114,8 +121,10 @@ async function grantsFor(db: DB, userId: string): Promise<Grant[]> {
     const base = {
       contactId: r.id, ownerId: r.owner_user_id, kind: r.contact_type,
       ownerName: r.owner?.full_name || r.owner?.email || "A Final Pass Down member",
+      ownerEmail: r.owner?.email ?? null,
       folders: r.allowed_folder_ids ?? [], expiresAt: null as string | null,
       identityDueAt: r.verification_status === "pending" ? r.identity_due_at : null,
+      identityNeeded: r.verification_status === "pending" && idRequired && diditReady(),
     };
     if (r.contact_type === "guardian") {
       const status: Status = r.verification_status === "verified" ? "active"
@@ -197,17 +206,17 @@ const notOpen = (c: { json: (b: unknown, s: number) => Response }) =>
 
 // ── Invite acceptance ───────────────────────────────────────────────────
 
-type InviteProblem = "invalid" | "expired" | "own_account" | "linked_other" | "declined" | "cancelled" | "id_required";
+type InviteProblem = "invalid" | "expired" | "own_account" | "linked_other" | "declined" | "cancelled" | "id_required" | "wrong_account" | "already_connected";
 
 async function inspectInvite(db: DB, token: string, user: AuthedUser) {
   if (!/^[0-9a-f]{64}$/.test(token)) return { row: null, problem: "invalid" as InviteProblem };
   const { data } = await db.from("contacts")
-    .select("id, full_name, email, contact_type, owner_user_id, contact_user_id, verification_status, invite_token_expires_at, identity_due_at, owner:owner_user_id(full_name, email)")
+    .select("id, full_name, email, contact_type, owner_user_id, contact_user_id, verification_status, invite_token_expires_at, invite_sent_at, identity_due_at, owner:owner_user_id(full_name, email)")
     .eq("invite_token_hash", await sha256Hex(token))
     .in("contact_type", ["legacy", "guardian"])
     .maybeSingle<{
       id: string; full_name: string; email: string | null; contact_type: Kind; owner_user_id: string; contact_user_id: string | null;
-      verification_status: string; invite_token_expires_at: string | null; identity_due_at: string | null;
+      verification_status: string; invite_token_expires_at: string | null; invite_sent_at: string | null; identity_due_at: string | null;
       owner: { full_name: string | null; email: string } | null;
     }>();
   if (!data) return { row: null, problem: "invalid" as InviteProblem };
@@ -219,13 +228,26 @@ async function inspectInvite(db: DB, token: string, user: AuthedUser) {
   if (data.invite_token_expires_at && new Date(data.invite_token_expires_at).getTime() <= Date.now()) {
     return { row: data, problem: "expired" as InviteProblem };
   }
+  if (data.contact_user_id !== user.id) {
+    // Only the person it was sent to may answer: any signed-in account used to
+    // be able to accept someone else's invitation (client 12-27).
+    if (!sameEmail(data.email, user.email)) return { row: data, problem: "wrong_account" as InviteProblem };
+    // The same role for the same member twice would show two identical cards.
+    const { data: held } = await db.from("contacts").select("id")
+      .eq("owner_user_id", data.owner_user_id).eq("contact_type", data.contact_type).eq("contact_user_id", user.id)
+      .neq("id", data.id).neq("verification_status", "rejected").limit(1).maybeSingle();
+    if (held) return { row: data, problem: "already_connected" as InviteProblem };
+  }
   return { row: data, problem: null };
 }
 
 access.get("/invite/:token", async (c) => {
   const user = c.get("user") as AuthedUser;
   const { row, problem } = await inspectInvite(adminClient(), c.req.param("token"), user);
-  if (problem || !row) return c.json({ ok: false, problem: problem ?? "invalid" });
+  if (problem || !row) return c.json({ ok: false, problem: problem ?? "invalid", invitedEmail: maskEmail(row?.email) });
+  // Their ID waits only because it's on another account of their own: settle it now.
+  const settled = await settledCheck(user.id);
+  if (settled) await approveIfSamePerson(settled).catch((err) => console.error("contact invite: ID re-check failed", err));
   return c.json({
     ok: true,
     kind: row.contact_type,
@@ -235,8 +257,10 @@ access.get("/invite/:token", async (c) => {
     verified: row.verification_status === "verified",
     idDays: IDENTITY_DAYS,
     idRequired: (await contactIdRequired()) && diditReady(),
-    // An approved ID on this login (from any earlier check): nothing to verify.
-    idOnFile: !!(await identityVerifiedAt(user.id)),
+    // They passed a check since this invitation was sent: nothing left to verify.
+    idOnFile: await verifiedForInvite(user.id, row.invite_sent_at),
+    // Their ID was scanned before, so the check is only a selfie (client 12-31).
+    faceOnly: !!(await kycOnFile(user.id)),
     identityDueAt: row.verification_status === "pending" ? row.identity_due_at : null,
   });
 });
@@ -245,24 +269,25 @@ access.post("/invite/:token", async (c) => {
   const user = c.get("user") as AuthedUser;
   const db = adminClient();
   const { row, problem } = await inspectInvite(db, c.req.param("token"), user);
-  if (problem || !row) return c.json({ ok: false, problem: problem ?? "invalid" }, 400);
+  if (problem || !row) return c.json({ ok: false, problem: problem ?? "invalid", invitedEmail: maskEmail(row?.email) }, 400);
 
   // ID check (Admin → Identity Checks → "Contacts must verify their ID").
   // Since 12-19 the order is: sign in → verify with Didit → accept. So the
-  // answer is refused until this login has an approved ID check on file; a
+  // answer is refused until this login has passed a check since the invitation
+  // was sent (only the face when their ID is already on file, client 12-31); a
   // check still in review waits for our team's decision. Only when Didit is
   // set up, or nobody could ever pass it.
   const idRequired = (await contactIdRequired(db)) && diditReady();
   const alreadyVerified = row.verification_status === "verified";
-  const idOnFile = alreadyVerified || !!(await identityVerifiedAt(user.id));
-  if (idRequired && !idOnFile) return c.json({ ok: false, problem: "id_required" as InviteProblem }, 409);
+  const checked = alreadyVerified || await verifiedForInvite(user.id, row.invite_sent_at);
+  if (idRequired && !checked) return c.json({ ok: false, problem: "id_required" as InviteProblem }, 409);
 
   const firstAnswer = row.contact_user_id !== user.id;
   const now = new Date();
   const patch: Record<string, unknown> = {
     contact_user_id: user.id, accepted_at: now.toISOString(), invite_token_hash: null, invite_token_expires_at: null,
   };
-  // Verified at acceptance: the ID is already on file.
+  // Verified at acceptance: the check was done just before.
   const verifiedNow = idRequired && !alreadyVerified;
   if (verifiedNow) {
     Object.assign(patch, { verification_status: "verified", id_verified_at: now.toISOString(), identity_due_at: null, identity_reminded_at: null });
@@ -288,7 +313,7 @@ access.post("/invite/:token", async (c) => {
     await notifyOwnerAnswer(db, contact, true, idRequired, verifiedNow);
   }
   // Other invitations this person accepted under the old order and still
-  // owe the check for are verified by the same ID.
+  // owe the check for are verified by the same check.
   if (idRequired) await markContactsVerified(user.id);
 
   return c.json({
@@ -425,6 +450,41 @@ access.post("/:ownerId/claim", async (c) => {
   }
 
   return c.json({ token: claim.token, claimRef: claim.claim_ref }, 201);
+});
+
+// ── A contact removes themselves (client 12-27) ─────────────────────────
+// POST /account/access/:ownerId/leave/:kind
+// Deleting a contact in your own account never removes a card that comes from
+// somebody else's: only that member could. Now the contact can. The member is
+// told and can invite them again. Not while a claim on the account is open or
+// approved: the review team relies on that contact.
+access.post("/:ownerId/leave/:kind", async (c) => {
+  const user = c.get("user" as never) as AuthedUser;
+  const ownerId = c.req.param("ownerId"), kind = c.req.param("kind");
+  if (kind !== "legacy" && kind !== "guardian") return c.json({ error: "Unknown role." }, 400);
+  const db = adminClient();
+  const { data: rows, error } = await db.from("contacts").select("id, full_name, email, contact_type, owner_user_id")
+    .eq("contact_user_id", user.id).eq("owner_user_id", ownerId).eq("contact_type", kind);
+  if (error) return c.json({ error: error.message }, 500);
+  const mine = (rows ?? []) as { id: string; full_name: string; email: string | null; contact_type: Kind; owner_user_id: string }[];
+  if (!mine.length) return c.json({ error: "You aren't a contact for this account any more." }, 404);
+  if (kind === "legacy") {
+    const { data: claims, error: claimErr } = await db.from("legacy_claims").select("id")
+      .eq("owner_user_id", ownerId).neq("status", "rejected").limit(1);
+    if (claimErr) return c.json({ error: claimErr.message }, 500);
+    if (claims?.length) return c.json({ error: "There is a claim on this account, so you can't remove yourself here. Contact Final Pass Down support." }, 409);
+  }
+  const { data: done, error: updErr } = await db.from("contacts").update({
+    verification_status: "declined", declined_at: new Date().toISOString(), contact_user_id: null, accepted_at: null,
+    invite_token_hash: null, invite_token_expires_at: null, id_verified_at: null, identity_due_at: null,
+  }).in("id", mine.map((r) => r.id)).eq("contact_user_id", user.id).select("id");
+  if (updErr) return c.json({ error: updErr.message }, 500);
+  const meta = { actor: user.id, ip: (c.req.header("x-forwarded-for") ?? "").split(",")[0].trim() || null, ua: c.req.header("user-agent") ?? null };
+  for (const r of mine.filter((m) => done?.some((d) => d.id === m.id))) {
+    await recordInviteEvent(db, r, "declined", meta);
+    await notifyOwnerAnswer(db, r, false, false, false, true);
+  }
+  return c.json({ ok: true });
 });
 
 // ── Portal ──────────────────────────────────────────────────────────────

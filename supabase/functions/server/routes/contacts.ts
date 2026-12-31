@@ -19,7 +19,7 @@ import type { AuthedUser } from "../middleware/userAuth.ts";
 import {
   EMAIL_CONFIGURED, EMAIL_NOT_CONFIGURED_MESSAGE, contactInviteEmail, linkOrigin, sendEmail,
 } from "../lib/email.ts";
-import { CONTACT_LINK_DAYS, contactAcceptPath, issueContactLink } from "../lib/contactLink.ts";
+import { contactAcceptPath, issueContactLink } from "../lib/contactLink.ts";
 import { IDENTITY_DAYS, contactIdRequired, diditReady, recordInviteEvent } from "../lib/contactInvites.ts";
 
 const contacts = new Hono();
@@ -76,14 +76,15 @@ contacts.post("/:id/invite", async (c) => {
   const acceptUrl = `${linkOrigin(c.req.header("Origin"))}${contactAcceptPath(token)}`;
   try {
     await sendEmail({
-      to: contact.email,
+      to: contact.email, onBehalfOf: user.id,
       ...contactInviteEmail({
         contactName: contact.full_name,
         ownerName: owner?.full_name || user.email,
         type: contact.contact_type,
         acceptLink: `${acceptUrl}?answer=yes`,
         declineLink: `${acceptUrl}?answer=no`,
-        days: CONTACT_LINK_DAYS,
+        // The buttons outlive the invitation (30 days), but it is cancelled after IDENTITY_DAYS.
+        days: IDENTITY_DAYS,
         idDays: IDENTITY_DAYS,
       }),
     });

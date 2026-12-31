@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { adminApi } from "../../services/adminApi";
 import { useAdminFetch } from "../../hooks/useAdminFetch";
 import { usePlans } from "../../utils/planCatalog";
+import { AdminUserCard, type CardOnFile } from "./AdminUserCard";
 import { DEFAULT_WAIVER, WaiverLengthPicker, waiverBody, type WaiverLength } from "./WaiverLength";
 
 /* One account's billing for admins (GET /admin/user-billing/:id): what it
@@ -15,6 +16,7 @@ interface Billing {
   account: Row; subscriptions: Row[]; consents: Row[]; usagePeriods: Row[]; closures: Row[];
   refunds: Row[]; payments: Row[]; wgCard: Row | null; commissions: Row[]; invoices: Row[];
   invoiceError: string | null; livemode: boolean; stripeCustomerId: string | null;
+  card?: CardOnFile | null; cardError?: string | null;
 }
 
 const MONO: React.CSSProperties = { fontFamily: "var(--font-mono)" };
@@ -81,6 +83,9 @@ export function AdminUserBillingPanel({ userId, onChanged }: { userId: string; o
         <Btn onClick={() => refetch()}><RefreshCw size={12}/> Refresh</Btn>
       </div>
 
+      <AdminUserCard userId={userId} card={data.card ?? null} cardError={data.cardError ?? null} accountName={data.account.full_name}
+        deceased={Boolean(data.account.deceased_at)} onSaved={() => { refetch(); onChanged?.(); }}/>
+
       {/* Actions */}
       <div style={CARD}>
         <Title>ACTIONS</Title>
@@ -107,7 +112,7 @@ export function AdminUserBillingPanel({ userId, onChanged }: { userId: string; o
 
         {comped && (
           <div style={{ marginTop: 10, fontSize: 14.5, color: "#C9D3E6" }}>
-            Fee waived{planSub?.current_period_end ? <> until <strong>{day(planSub.current_period_end)}</strong>. The plan ends by itself then and the member is asked to choose a paid plan.</> : <> with <strong>no end date</strong>.</>}
+            Fee waived{planSub?.current_period_end ? <> until <strong>{day(planSub.current_period_end)}</strong>. The plan ends by itself then and the member is asked to choose a paid plan.</> : <>, <strong>no end date</strong>.</>}
           </div>
         )}
 
@@ -151,7 +156,7 @@ export function AdminUserBillingPanel({ userId, onChanged }: { userId: string; o
           <div key={s.id} className="flex flex-wrap items-center gap-3 py-2" style={{ borderTop: "1px solid rgba(255,255,255,0.05)", fontSize: 14.5, color: "#C9D3E6" }}>
             <span style={{ ...MONO, fontSize: 12.5, color: "#8A9AB8", minWidth: 190 }}>{s.id}</span>
             <span style={{ flex: 1 }}>
-              {s.product_line === "plan" ? planName(s.plan_id) : "Disaster Recovery"} {s.interval ? `· ${s.interval}ly` : ""} · <strong>{s.status}</strong>
+              {s.product_line === "plan" ? planName(s.plan_id) : "Disaster Recovery"} {s.interval ? `· ${s.interval === "year" ? "yearly" : "monthly"}` : ""} · <strong>{s.status}</strong>
               {s.current_period_end ? ` · ${!ACCESS.includes(s.status) ? "ended" : s.id.startsWith("comp_") ? "waived until" : s.cancel_at_period_end ? "ends" : "renews"} ${day(s.ended_at ?? s.current_period_end)}` : ""}
               {s.pending_plan_id ? ` · switching to ${planName(s.pending_plan_id)} on ${day(s.pending_change_at)}` : ""}
               {s.comp_reason ? ` · comp: ${s.comp_reason} (${s.comp_granted_by ?? "admin"})` : ""}
@@ -198,12 +203,12 @@ export function AdminUserBillingPanel({ userId, onChanged }: { userId: string; o
           <Title>STORAGE USAGE PERIODS</Title>
           {data.usagePeriods.map(u => (
             <div key={u.id} style={{ fontSize: 14, color: "#C9D3E6", padding: "4px 0" }}>
-              {day(u.period_start)} – {day(u.period_end)} · {u.status} · peak {(u.peak_bytes / 1024 ** 3).toFixed(2)} of {(u.included_bytes / 1024 ** 3).toFixed(0)} GB · {usd(u.billable_cents)}
+              {day(u.period_start)} – {day(u.period_end)} · {u.status === "open" ? "in progress" : u.status === "closed" ? "finished" : u.status} · peak {(u.peak_bytes / 1024 ** 3).toFixed(2)} of {(u.included_bytes / 1024 ** 3).toFixed(0)} GB · {usd(u.billable_cents)}
             </div>
           ))}
           {data.closures.filter(c => c.amount_cents > 0 || c.skipped_reason === "comped").map(c => (
             <div key={c.id} style={{ fontSize: 13.5, color: "#8A9AB8", padding: "2px 0", ...MONO }}>
-              closure {day(c.period_end)} {usd(c.amount_cents)} {c.skipped_reason ?? (c.paid_at ? "paid" : c.payment_failed_at ? "FAILED" : c.billed_at ? `billed (${c.billed_via})` : "unbilled")}
+              closure {day(c.period_end)} {usd(c.amount_cents)} {c.skipped_reason === "comped" ? "free plan" : c.skipped_reason ?? (c.paid_at ? "paid" : c.payment_failed_at ? "FAILED" : c.billed_at ? `billed (${c.billed_via})` : "unbilled")}
             </div>
           ))}
         </div>

@@ -159,9 +159,9 @@ export function SystemHealth() {
           <div className="flex items-center gap-2 flex-wrap" style={{ marginTop: 6, color: T.sub, fontSize: 14 }}>
             <Pill color={STATUS_META[overall].color}>
               {overall === "operational" ? <CheckCircle size={12}/> : overall === "none" ? <Clock size={12}/> : <AlertTriangle size={12}/>}
-              {overall === "operational" ? "All systems operational" : overall === "outage" ? "Service outage" : overall === "degraded" ? "Degraded performance" : "Waiting for the first check"}
+              {overall === "operational" ? "All systems operational" : overall === "outage" ? "Service outage" : overall === "degraded" ? "Degraded performance" : !o && overview.loading ? "Loading…" : "Waiting for the first check"}
             </Pill>
-            <span>Last check {ago(o?.lastRun ?? null)}</span>
+            {o && <span>Last check {ago(o.lastRun ?? null)}</span>}
             {o && !o.monitorRunning && (
               <span style={{ color: T.amber }}>· The 5-minute monitor hasn&apos;t run recently. Checks still run when you press &quot;Run checks now&quot;.</span>
             )}
@@ -279,7 +279,7 @@ function IncidentsPanel({ list, error, services, refetch }: { list: Incident[] |
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex gap-2">
+        <div className="flex gap-2" data-i18n="incidents">
           {(["active", "resolved", "all"] as const).map((f) => (
             <Btn key={f} tone={filter === f ? "primary" : "neutral"} onClick={() => setFilter(f)}>{f === "active" ? "Active" : f === "resolved" ? "Resolved" : "All"}</Btn>
           ))}

@@ -322,7 +322,7 @@ export function IDKeeper() {
         </div>
 
         {/* ── KPI ledger ── */}
-        <div className="kpi-stack">
+        <div className="kpi-stack" data-i18n="ids">
           {kpis.map(k => (
             <div key={k.label} className="kpi-mini">
               <span className="kpi-mini-ico" style={{ background:`linear-gradient(150deg,${k.dot}52,${k.dot}12)`, color: k.dot }}>{k.icon}</span>
@@ -396,7 +396,7 @@ export function IDKeeper() {
                   ))}
                 </div>
 
-                {r.notes && <div className="inotes">{r.notes}</div>}
+                {r.notes && <div translate="no" className="inotes">{r.notes}</div>}
 
                 {r.documentUrl && (
                   <div className="mt-3" style={{ borderRadius: 10, overflow: "hidden", maxHeight: 180 }}>

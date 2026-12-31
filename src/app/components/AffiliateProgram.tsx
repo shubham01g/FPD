@@ -1,3 +1,4 @@
+import { tr } from "../i18n/translate";
 import React, { useEffect, useState, useRef } from "react";
 import { Copy, TrendingUp, DollarSign, CheckCircle, Share2, Link, Info } from "lucide-react";
 import { copyWithToast } from "../utils/clipboard";
@@ -331,8 +332,8 @@ export function AffiliateProgram() {
           </div>
           <div className="share-row">
             {[
-              { label: "Share via Email", action: () => { window.open(`mailto:?subject=Join Final Pass Down&body=Use my referral link: ${affiliateLink}`); } },
-              { label: "Share via SMS",   action: () => { window.open(`sms:?body=Join Final Pass Down with my link: ${affiliateLink}`); } },
+              { label: "Share via Email", action: () => { window.open(`mailto:?subject=${encodeURIComponent(tr("Join Final Pass Down"))}&body=${encodeURIComponent(tr(`Use my referral link: ${affiliateLink}`))}`); } },
+              { label: "Share via SMS",   action: () => { window.open(`sms:?body=${encodeURIComponent(tr(`Join Final Pass Down with my link: ${affiliateLink}`))}`); } },
               // No downloadable kit exists yet, so this asks the affiliates team for it.
               { label: "Request Materials", action: () => { window.location.href = `mailto:${FPD_EMAIL.affiliates}?subject=${encodeURIComponent("Affiliate marketing materials")}&body=${encodeURIComponent(`Please send me the marketing kit. My link: ${affiliateLink}`)}`; } },
             ].map(btn => (

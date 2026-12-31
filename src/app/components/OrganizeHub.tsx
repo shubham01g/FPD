@@ -314,7 +314,7 @@ export function OrganizeHub({ onNavigate }: { onNavigate?: (page: string) => voi
                   <div className="rsection" key={key}>
                     <div className="rsec-head">
                       <span className="rsec-dot" style={{ background:s.color }}/>
-                      <span className="rsec-title" style={{ color:s.color }}>{sectionTitle}</span>
+                      <span className="rsec-title" data-i18n="reminders" style={{ color:s.color }}>{sectionTitle}</span>
                       <span className="rsec-count">{list.length}</span>
                     </div>
                     {list.map(r=>{
@@ -328,14 +328,14 @@ export function OrganizeHub({ onNavigate }: { onNavigate?: (page: string) => voi
                           <div style={{ flex:1, minWidth:0 }}>
                             <div className="rtop">
                               <CatIcon size={15} style={{ color:s.color, flexShrink:0 }}/>
-                              <span className="rtitle">{r.title}</span>
+                              <span translate="no" className="rtitle">{r.title}</span>
                               <span className="rcat">{r.category}</span>
                             </div>
                             <div className="rmeta">
                               <span>Due <strong>{r.dueDate}</strong></span>
                               <span>Repeats {r.frequency}</span>
                             </div>
-                            {r.notes && <div className="rnotes">{r.notes}</div>}
+                            {r.notes && <div translate="no" className="rnotes">{r.notes}</div>}
                           </div>
                           <div className="racts">
                             <span className="rbadge" style={{ background:`${s.color}22`, color:s.color }}>{s.label}</span>
@@ -382,7 +382,7 @@ export function OrganizeHub({ onNavigate }: { onNavigate?: (page: string) => voi
                   <div className="rsection" key={type}>
                     <div className="rsec-head">
                       <span className="rsec-dot" style={{ background:ot.color }}/>
-                      <span className="rsec-title" style={{ color:ot.color }}>{title}</span>
+                      <span className="rsec-title" data-i18n="reminders" style={{ color:ot.color }}>{title}</span>
                       <span className="rsec-count">{list.length}</span>
                     </div>
                     <div className="ogrid">
@@ -395,12 +395,12 @@ export function OrganizeHub({ onNavigate }: { onNavigate?: (page: string) => voi
                                 {chip ? <><span className="rdate-mon" style={{ color:ot.color }}>{chip.mon}</span><span className="rdate-day">{chip.day}</span></> : <ot.Icon size={16} style={{ color:ot.color }}/>}
                               </div>
                               <div style={{ flex:1, minWidth:0 }}>
-                                <div className="oname">{o.name}</div>
-                                <div className="orec">{o.recipient}</div>
+                                <div translate="no" className="oname">{o.name}</div>
+                                <div translate="no" className="orec">{o.recipient}</div>
                               </div>
                               {o.recurring && <span className="oannual"><ot.Icon size={11}/> ANNUAL</span>}
                             </div>
-                            {o.notes && <div className="onotes">{o.notes}</div>}
+                            {o.notes && <div translate="no" className="onotes">{o.notes}</div>}
                             <div style={{ display:"flex", gap:8, marginTop:8 }}>
                               <button aria-label="Edit occasion" onClick={()=>setEditOcc(o)} style={{ color:"#AEB9F5", background:"none", border:"none", cursor:"pointer" }}><Edit2 size={14}/></button>
                               <button aria-label="Delete occasion" onClick={()=>{ if (window.confirm(`Delete "${o.name}"?`)) void removeOccasion(o.id); }} style={{ color:NEG, background:"none", border:"none", cursor:"pointer" }}><Trash2 size={14}/></button>

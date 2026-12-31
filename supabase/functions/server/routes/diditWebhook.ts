@@ -15,6 +15,7 @@
 import { Hono } from "npm:hono";
 import { adminClient } from "../lib/supabaseAdmin.ts";
 import { mapStatus, verifyDiditSignature } from "../lib/didit.ts";
+import { applyClaimDecision, type ClaimIdentityRow } from "../lib/claimIdentity.ts";
 import { applyDecision, diditConfig, fetchDecision, type IdentityRow } from "../lib/identity.ts";
 
 const diditWebhook = new Hono();
@@ -42,19 +43,27 @@ diditWebhook.post("/webhook", async (c) => {
   }
 
   try {
-    const { data: row } = await db.from("identity_verifications").select("*").eq("didit_session_id", sessionId).maybeSingle();
-    if (!row) return c.json({ ok: true, ignored: "unknown session" });
+    // A member's check, a legacy claimant's (lib/claimIdentity.ts), or both:
+    // Didit hands back an unfinished face check of the same person, so one
+    // session can serve a claim and their own account.
+    const [{ data: row, error: rowErr }, { data: claimRow, error: claimErr }] = await Promise.all([
+      db.from("identity_verifications").select("*").eq("didit_session_id", sessionId).maybeSingle(),
+      db.from("legacy_claim_identity").select("*").eq("didit_session_id", sessionId).maybeSingle(),
+    ]);
+    if (rowErr || claimErr) throw new Error((rowErr ?? claimErr)!.message);
+    if (!row && !claimRow) return c.json({ ok: true, ignored: "unknown session" });
 
     const status = String(evt.status ?? "");
     if (mapStatus(status) === "pending") {
-      if (status && status !== row.didit_status && !row.override_at) {
+      if (row && status && status !== row.didit_status && !row.override_at) {
         await db.from("identity_verifications").update({ didit_status: status, updated_at: new Date().toISOString() }).eq("id", row.id);
       }
       return c.json({ ok: true });
     }
 
     const decision = (await fetchDecision(sessionId)) ?? evt.decision ?? { status };
-    await applyDecision(row as IdentityRow, decision);
+    if (row) await applyDecision(row as IdentityRow, decision);
+    if (claimRow) await applyClaimDecision(claimRow as ClaimIdentityRow, decision);
     return c.json({ ok: true });
   } catch (err) {
     console.error(`didit webhook: processing failed for session ${sessionId}`, err instanceof Error ? err.message : err);

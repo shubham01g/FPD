@@ -37,6 +37,7 @@ const REASON: Record<string, string> = {
   document_not_accepted: "Document type not accepted (refused automatically)",
   face_results_incomplete: "Didit approved, but not every face result passed",
   differs_from_id_on_file: "Name or date of birth differs from the ID already on file",
+  under_18: "Under 18 (refused automatically)",
   document_used_by_another: "The same document was used by another account",
 };
 const STATUS_STYLE: Record<string, { bg: string; fg: string }> = {
@@ -109,7 +110,7 @@ export function IdentityChecks({ showClearAll = true, refreshKey = 0 }: { showCl
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2 flex-wrap">
+      <div className="flex items-center gap-2 flex-wrap" data-i18n="id-checks">
         {FILTERS.map((f) => (
           <button key={f.id} onClick={() => setFilter(f.id)}
             style={{ fontSize: 13, fontWeight: 600, padding: "7px 13px", borderRadius: 99, cursor: "pointer",

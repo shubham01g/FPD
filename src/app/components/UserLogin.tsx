@@ -173,7 +173,7 @@ export function UserLogin({ onLogin, onGoSignup, onBackToSite, notice, variant =
             <FpdLogo width={240} glow style={{ marginBottom:14 }}/>
             <div style={{ color:"#34456A", fontSize:11, letterSpacing:"0.15em", ...MONO }}>{partner ? "PARTNER PORTAL" : "YOUR DIGITAL LEGACY VAULT"}</div>
           </div>
-          <h1 style={{ fontFamily:"var(--font-display)", fontSize:"clamp(2.5rem,5vw,3.8rem)", color:"#E8EDF5", lineHeight:1.15, marginBottom:20 }}>
+          <h1 data-i18n="sign-in" style={{ fontFamily:"var(--font-display)", fontSize:"clamp(2.5rem,5vw,3.8rem)", color:"#E8EDF5", lineHeight:1.15, marginBottom:20 }}>
             {partner ? <>Partner<br /><span style={{ color:"#6FAE8B" }}>Portal</span></> : <>Welcome<br /><span style={{ color:"#6FAE8B" }}>Back</span></>}
           </h1>
           <p style={{ color:"#6B7FA8", fontSize:19, lineHeight:1.8, maxWidth:380 }}>

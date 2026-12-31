@@ -13,8 +13,6 @@ export interface PlatformFlags {
   cryptoPayments: boolean;
   receiptOCR: boolean;
   disasterProtection: boolean;
-  /** Contacts can submit a photo ID for review (ContactsHub). */
-  idVerification: boolean;
   /** The Vital Clone launcher page and its one-click sign-in. */
   vitalClone: boolean;
   /** Optional "Connect your bank" (Plaid) in Financial Records. */
@@ -54,7 +52,7 @@ export interface PlatformState {
    setting says otherwise, including while that setting is still loading. */
 const DEFAULT_FLAGS: PlatformFlags = {
   publicSignup: true, aiAssistant: true, whiteGloveConcierge: true, affiliateProgram: true,
-  partnerPortal: true, cryptoPayments: false, receiptOCR: true, disasterProtection: true, idVerification: true,
+  partnerPortal: true, cryptoPayments: false, receiptOCR: true, disasterProtection: true,
   vitalClone: true,
   // Off until set: it only works once Plaid approves the account and the
   // secrets are in place, and the server refuses it while the flag is off.

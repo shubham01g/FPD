@@ -311,6 +311,9 @@ const CAL_CSS = `
 .fpd-cal .foot .ft em{color:#6FAE8B;font-style:normal;}
 `;
 
+/* "Passport expires" is our wording around a member's word; a reminder's title is all theirs. */
+const titleIsOurs = (e: CalendarEvent) => ["warranty", "document", "travel", "medical"].includes(e.source) ? "ours" : undefined;
+
 /* ── One event row — used in the day panel, upcoming rail and agenda ── */
 function EventRow({ ev, onNavigate, showDate, compact }: { ev: CalendarEvent; onNavigate?: (p: string) => void; showDate?: boolean; compact?: boolean }) {
   const { color, Icon } = SRC[ev.source];
@@ -321,7 +324,7 @@ function EventRow({ ev, onNavigate, showDate, compact }: { ev: CalendarEvent; on
       </div>
       <div className="evbody">
         <div className="evtop">
-          <span className="evt">{ev.title}</span>
+          <span className="evt" data-i18n={titleIsOurs(ev)}>{ev.title}</span>
           {ev.amount !== undefined && (
             <span className="evamt" style={{ color }}>${ev.amount.toFixed(2)}</span>
           )}
@@ -590,7 +593,7 @@ export function LifeCalendar({ onNavigate }: { onNavigate?: (page: string) => vo
             <button className="btn-today" onClick={goToday}>
               <CalendarClock size={13} /> Today
             </button>
-            <div className="seg">
+            <div className="seg" data-i18n="view">
               {([["month", <LayoutGrid size={13} key="g" />], ["agenda", <List size={13} key="l" />]] as const).map(([id, ic]) => (
                 <button
                   key={id}
@@ -689,7 +692,7 @@ export function LifeCalendar({ onNavigate }: { onNavigate?: (page: string) => vo
                             const c = SRC[e.source].color;
                             const Icon = SRC[e.source].Icon;
                             return (
-                              <div key={e.id} className="cevt" title={e.title} style={{ background: `${c}20`, color: c }}>
+                              <div key={e.id} className="cevt" data-i18n={titleIsOurs(e)} title={e.title} style={{ background: `${c}20`, color: c }}>
                                 <Icon size={9} />
                                 <span className="ct">{e.title}</span>
                               </div>

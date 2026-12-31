@@ -354,7 +354,7 @@ export function TravelPlanner() {
         </div>
 
         {/* ── KPI ledger ── */}
-        <div className="kpi-stack">
+        <div className="kpi-stack" data-i18n="trips">
           {kpis.map(k => (
             <div key={k.label} className="kpi-mini">
               <span className="kpi-mini-ico" style={{ background:`linear-gradient(150deg,${k.dot}52,${k.dot}12)`, color: k.dot }}>{k.icon}</span>
@@ -441,7 +441,7 @@ export function TravelPlanner() {
                     {trip.notes && (
                       <div className="callout" style={{ background: "rgba(217,165,94,0.06)", border: "1px solid rgba(217,165,94,0.15)" }}>
                         <div className="ck" style={{ color: WARN }}>NOTES</div>
-                        <div className="cv">{trip.notes}</div>
+                        <div translate="no" className="cv">{trip.notes}</div>
                       </div>
                     )}
 

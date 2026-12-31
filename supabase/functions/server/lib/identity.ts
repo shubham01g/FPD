@@ -10,12 +10,15 @@ import { EMAIL_CONFIGURED, identityDecisionEmail, recoveryOpenEmail, sendEmail }
 import { defaultOrigin } from "./origins.ts";
 import {
   checkCountsForGrant,
+  checkCountsForInvite,
   grantAwaitsIdentity,
   isRefusedDocument,
+  isUnderAge,
   mapStatus,
   namesMatch,
   nextCheckAt,
   REVIEW_REASON_TEXT,
+  samePerson,
   sha256Hex,
   summarizeDecision,
 } from "./didit.ts";
@@ -116,6 +119,12 @@ export async function lastVerifiedAt(userId: string): Promise<string | null> {
   return (data?.decided_at as string | undefined) ?? null;
 }
 
+/** Has this person passed a check since an invitation was sent (`sentAt`)? */
+export async function verifiedForInvite(userId: string, sentAt: string | null): Promise<boolean> {
+  const [idVerifiedAt, lastAt] = await Promise.all([identityVerifiedAt(userId), lastVerifiedAt(userId)]);
+  return checkCountsForInvite({ idVerifiedAt, lastVerifiedAt: lastAt, sentAt });
+}
+
 /**
  * The monthly face check schedule (client 12-19, item 2). identity_schedule
  * is server-only (RLS, no policies): the member never learns the date.
@@ -133,11 +142,48 @@ export async function recordVerified(userId: string, at = new Date()): Promise<{
   return row;
 }
 
-/** Same document approved (or in review) under another Final Pass Down account. */
-async function documentUsedByAnother(userId: string, docHash: string): Promise<boolean> {
-  const { count } = await adminClient().from("identity_verifications").select("id", { count: "exact", head: true })
+/** The same document, approved (or in review) under other Final Pass Down accounts. */
+async function documentOnOtherAccounts(userId: string, docHash: string): Promise<{ full_name: string | null; date_of_birth: string | null }[]> {
+  const { data, error } = await adminClient().from("identity_verifications").select("full_name, date_of_birth")
     .eq("doc_number_hash", docHash).neq("user_id", userId).in("status", ["approved", "in_review"]);
-  return (count ?? 0) > 0;
+  if (error) throw new Error(`identity document lookup failed: ${error.message}`);
+  return data ?? [];
+}
+
+/**
+ * A finished ID check that scanning again can't change: it waits for our team,
+ * or the ID shows someone under 18. Whatever it was started for, every screen
+ * must show this instead of "Verify" (the client's loop, 12-27). Null when
+ * there is none, or once an ID is approved.
+ */
+export async function settledCheck(userId: string): Promise<IdentityRow | null> {
+  if (await identityVerifiedAt(userId)) return null;
+  const { data } = await adminClient().from("identity_verifications").select("*")
+    .eq("user_id", userId).eq("workflow", "kyc").in("status", ["in_review", "declined"])
+    .order("created_at", { ascending: false }).limit(20);
+  return ((data ?? []) as IdentityRow[]).find((r) =>
+    r.status === "in_review" || (r.review_reason === "under_18" && isUnderAge(r.date_of_birth))) ?? null;
+}
+
+/**
+ * For a contact invitation: a check that waits only because the same document
+ * is on another account passes when every one of those accounts is clearly the
+ * same person. The same rule as applyDecision, for checks made earlier or for
+ * another purpose. Returns whether it was approved.
+ */
+export async function approveIfSamePerson(row: IdentityRow): Promise<boolean> {
+  if (row.status !== "in_review" || row.review_reason !== "document_used_by_another" || row.workflow !== "kyc"
+    || row.override_at || row.didit_status !== "Approved" || !row.doc_number_hash) return false;
+  const others = await documentOnOtherAccounts(row.user_id, row.doc_number_hash);
+  const me = { fullName: row.full_name, dateOfBirth: row.date_of_birth };
+  if (!others.every((o) => samePerson(me, { fullName: o.full_name, dateOfBirth: o.date_of_birth }))) return false;
+  const now = new Date().toISOString();
+  const { data } = await adminClient().from("identity_verifications")
+    .update({ status: "approved", review_reason: null, decided_at: now, updated_at: now })
+    .eq("id", row.id).eq("status", "in_review").select("*").maybeSingle();
+  if (!data) return false;
+  await onApproved(data as IdentityRow);
+  return true;
 }
 
 /**
@@ -158,6 +204,10 @@ export async function applyDecision(row: IdentityRow, decision: any): Promise<Id
   if (status !== "pending" && row.workflow === "kyc" && isRefusedDocument(s.docType)) {
     status = "declined"; reviewReason = "document_not_accepted";
   }
+  // 18 or older only, contacts included (client 12-27).
+  if ((status === "approved" || status === "in_review") && row.workflow === "kyc" && isUnderAge(s.dateOfBirth)) {
+    status = "declined"; reviewReason = "under_18";
+  }
   if (status === "approved" && row.workflow === "biometric" && !s.faceResultsApproved) {
     status = "in_review"; reviewReason = "face_results_incomplete";
   }
@@ -168,8 +218,16 @@ export async function applyDecision(row: IdentityRow, decision: any): Promise<Id
       if (!sameDob || !namesMatch(prior.full_name, s.fullName)) { status = "in_review"; reviewReason = "differs_from_id_on_file"; }
     }
   }
-  if (status === "approved" && docHash && await documentUsedByAnother(row.user_id, docHash)) {
-    status = "in_review"; reviewReason = "document_used_by_another";
+  if (status === "approved" && docHash) {
+    // Someone may have their own account and be invited at another address.
+    // For an invitation, the same person (name and date of birth match) passes
+    // on their own; anything else still waits for our team (client 12-27).
+    const others = await documentOnOtherAccounts(row.user_id, docHash);
+    const me = { fullName: s.fullName, dateOfBirth: s.dateOfBirth };
+    const allMe = others.every((o) => samePerson(me, { fullName: o.full_name, dateOfBirth: o.date_of_birth }));
+    if (others.length && !(row.purpose === "contact_invite" && allMe)) {
+      status = "in_review"; reviewReason = "document_used_by_another";
+    }
   }
 
   const now = new Date().toISOString();
@@ -196,15 +254,13 @@ export async function applyDecision(row: IdentityRow, decision: any): Promise<Id
 }
 
 /** What an approval unlocks. Every passed check moves the monthly check to a
- *  new random date; Emergency Recovery opens its window; any approved ID check
- *  verifies the contact invitations this person accepted. */
+ *  new random date; Emergency Recovery opens its window; any approved check of
+ *  someone with an approved ID verifies the contact invitations they accepted. */
 export async function onApproved(row: IdentityRow): Promise<void> {
   await recordVerified(row.user_id);
   if (row.purpose === "emergency_recovery") await openRecoveryWindow(row);
-  if (row.workflow === "kyc") {
-    const { markContactsVerified } = await import("./contactInvites.ts");
-    await markContactsVerified(row.user_id);
-  }
+  const { markContactsVerified } = await import("./contactInvites.ts");
+  await markContactsVerified(row.user_id);
 }
 
 /**

@@ -12,28 +12,34 @@ import { SERVER_BASE } from "./serverBase";
 const FUNCTIONS_BASE = SERVER_BASE ? `${SERVER_BASE}/account/access` : null;
 
 /** "cancelled": the 7 days passed. "id_required": accepting needs an approved ID check first (12-19). */
-export type InviteProblem = "invalid" | "expired" | "own_account" | "linked_other" | "declined" | "cancelled" | "id_required";
+export type InviteProblem = "invalid" | "expired" | "own_account" | "linked_other" | "declined" | "cancelled" | "id_required"
+  /** Signed in with a different email than the invited one / already holds this role for this member (12-27). */
+  | "wrong_account" | "already_connected";
 export type InviteCheck =
   | {
       ok: true; kind: "legacy" | "guardian"; contactName: string; ownerName: string; alreadyAccepted: boolean;
       verified?: boolean; idRequired?: boolean; idDays?: number;
-      /** An approved ID check is already on this sign-in. */
+      /** They passed a check since this invitation was sent: nothing left to verify. */
       idOnFile?: boolean;
+      /** Their ID was verified before, so the check is only a selfie (client 12-31). */
+      faceOnly?: boolean;
       /** Verify and accept by this date, or the invitation is cancelled. */
       identityDueAt?: string | null;
     }
-  | { ok: false; problem: InviteProblem };
+  | { ok: false; problem: InviteProblem; invitedEmail?: string | null };
 export type AcceptResult =
   | { ok: true; idRequired?: boolean; verified?: boolean; identityDueAt?: string | null; idDays?: number }
-  | { ok: false; problem: InviteProblem };
+  | { ok: false; problem: InviteProblem; invitedEmail?: string | null };
 
 export type GrantStatus = "active" | "awaiting_verification" | "awaiting_claim" | "awaiting_activation" | "expired" | "rejected";
 export interface SharedOwner {
-  ownerId: string; ownerName: string; kind: "legacy" | "guardian"; status: GrantStatus; expiresAt: string | null;
+  ownerId: string; ownerName: string; ownerEmail?: string | null; kind: "legacy" | "guardian"; status: GrantStatus; expiresAt: string | null;
   /** Legacy only: the owner's continuation fee is paid (it may still await activation). */
   feePaid?: boolean;
   /** Accepted, ID check still to do: the invitation is cancelled after this date. */
   identityDueAt?: string | null;
+  /** Accepted, but still without an approved ID check (there may be no deadline). */
+  identityNeeded?: boolean;
   /** Legacy only: may start a claim on the owner's passing (client 12-19, item 15). */
   canStartClaim?: boolean;
   /** Legacy only: their own claim waiting for documents (/legacy-claim/:token). */
@@ -93,7 +99,7 @@ export function acceptContactInvite(token: string) {
 
 /* "No, I decline" needs no sign-in (routes/public.ts /contact-invite). */
 const PUBLIC_BASE = SERVER_BASE ? `${SERVER_BASE}/public/contact-invite` : null;
-export interface PublicInvite { ok: boolean; problem: InviteProblem | null; kind?: "legacy" | "guardian"; contactName?: string; ownerName?: string }
+export interface PublicInvite { ok: boolean; problem: InviteProblem | null; kind?: "legacy" | "guardian"; contactName?: string; ownerName?: string; invitedEmail?: string | null }
 
 export async function getPublicInvite(token: string): Promise<PublicInvite> {
   if (!PUBLIC_BASE) throw new Error("No Supabase project connected (VITE_SUPABASE_URL is not set)");
@@ -120,6 +126,11 @@ export async function startContactFeeCheckout(ownerId: string) {
 /** A verified Legacy Contact starts a claim: returns the claim page token. */
 export async function startLegacyClaim(ownerId: string) {
   return request<{ token: string; claimRef?: string; existing?: boolean }>(`/${encodeURIComponent(ownerId)}/claim`, "POST");
+}
+
+/** Removes this sign-in as someone's contact. The member is told. */
+export function leaveSharedOwner(ownerId: string, kind: "legacy" | "guardian") {
+  return request<{ ok: true }>(`/${encodeURIComponent(ownerId)}/leave/${kind}`, "POST");
 }
 
 export async function listSharedOwners() {

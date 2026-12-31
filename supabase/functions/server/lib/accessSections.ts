@@ -30,9 +30,14 @@ export interface SectionSpec {
   tables: TableSpec[];
 }
 
+// One topic per section: joined names ("Taxes & Receipts") read as duplicates
+// (client 12-27). Sections split from one keep the same folders, so what a
+// folder opens hasn't changed.
 export const SECTIONS: SectionSpec[] = [
-  { key: "legal", label: "Legal & Final Wishes", folders: ["legal"], tables: [
+  { key: "legal", label: "Legal Documents", folders: ["legal"], tables: [
     { table: "wills_trusts", label: "Wills & Trusts" },
+  ] },
+  { key: "final_wishes", label: "Final Wishes", folders: ["legal"], tables: [
     { table: "final_wishes", label: "Final Wishes" },
     { table: "funeral_plans", label: "Funeral Plan" },
   ] },
@@ -43,8 +48,10 @@ export const SECTIONS: SectionSpec[] = [
   { key: "insurance", label: "Insurance", folders: ["insurance"], tables: [
     { table: "financial_records", label: "Policies", only: { column: "section", values: ["insurance"] } },
   ] },
-  { key: "taxes", label: "Taxes & Receipts", folders: ["taxes"], tables: [
+  { key: "taxes", label: "Taxes", folders: ["taxes"], tables: [
     { table: "financial_records", label: "Tax Records", only: { column: "section", values: ["taxes"] } },
+  ] },
+  { key: "receipts", label: "Receipts", folders: ["taxes"], tables: [
     { table: "receipts", label: "Receipts" },
   ] },
   { key: "business", label: "Business", folders: ["business"], tables: [
@@ -61,8 +68,10 @@ export const SECTIONS: SectionSpec[] = [
   { key: "vehicles", label: "Vehicles", folders: ["vehicles"], tables: [
     { table: "vehicles", label: "Vehicles" },
   ] },
-  { key: "utilities", label: "Utilities & Auto Pay", folders: ["utilities"], tables: [
+  { key: "utilities", label: "Utilities", folders: ["utilities"], tables: [
     { table: "utilities", label: "Utilities" },
+  ] },
+  { key: "autopay", label: "Auto Pay", folders: ["utilities"], tables: [
     { table: "subscription_tracker", label: "Auto Pay & Subscriptions" },
   ] },
   { key: "pets", label: "Pet Records", folders: ["pets"], tables: [
@@ -71,8 +80,10 @@ export const SECTIONS: SectionSpec[] = [
   { key: "memories", label: "Family Memories", folders: ["personal", "photos", "videos", "awards", "goals"], tables: [
     { table: "memories", label: "Memories" },
   ] },
-  { key: "digital", label: "Digital Assets & Passwords", folders: ["digital", "crypto"], tables: [
+  { key: "digital", label: "Digital Assets", folders: ["digital", "crypto"], tables: [
     { table: "digital_assets", label: "Digital Assets" },
+  ] },
+  { key: "passwords", label: "Passwords", folders: ["digital", "crypto"], tables: [
     { table: "password_vault", label: "Password Manager" },
   ] },
   // Legacy only. Messages to Loved Ones stay sealed while the owner is alive,
@@ -85,18 +96,24 @@ export const SECTIONS: SectionSpec[] = [
     { table: "kids_activities", label: "Kids' Activities" },
     { table: "daycare_records", label: "Daycare" },
   ] },
-  { key: "ids", label: "IDs & Work History", folders: ["ids"], tables: [
+  { key: "ids", label: "IDs", folders: ["ids"], tables: [
     { table: "id_keeper_records", label: "IDs" },
+  ] },
+  { key: "work", label: "Work History", folders: ["ids"], tables: [
     { table: "job_history", label: "Job History" },
   ] },
-  { key: "possessions", label: "Possessions & Warranties", folders: ["warranties", "firearms", "weapons_locker", "keepsakes"], tables: [
+  { key: "possessions", label: "Possessions", folders: ["warranties", "firearms", "weapons_locker", "keepsakes"], tables: [
     { table: "collectibles", label: "Collectibles" },
     { table: "weapons", label: "Firearms" },
     { table: "weapons_locker", label: "Weapons Locker" },
+  ] },
+  { key: "warranties", label: "Warranties", folders: ["warranties", "firearms", "weapons_locker", "keepsakes"], tables: [
     { table: "warranties", label: "Warranties" },
   ] },
-  { key: "places", label: "Travel & Favorite Places", folders: ["places"], tables: [
+  { key: "travel", label: "Travel", folders: ["places"], tables: [
     { table: "travel_trips", label: "Trips" },
+  ] },
+  { key: "places", label: "Favorite Places", folders: ["places"], tables: [
     { table: "favorite_places", label: "Favorite Places" },
   ] },
   { key: "diary", label: "Digital Diary", folders: [], tables: [

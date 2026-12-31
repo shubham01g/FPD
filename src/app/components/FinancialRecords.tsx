@@ -572,7 +572,7 @@ export function FinancialRecords({ insuranceOnly = false, onNavigate }: { insura
                   <div className="rgrid">
                     <div className="tile"><div className="tk">Account Number</div><div className="tv">{acct.accountNum}</div></div>
                     <div className="tile"><div className="tk">Beneficiary</div><div className="tv">{acct.beneficiary}</div></div>
-                    <div className="tile"><div className="tk">Notes</div><div className="tv">{acct.notes}</div></div>
+                    <div className="tile"><div className="tk">Notes</div><div translate="no" className="tv">{acct.notes}</div></div>
                   </div>
                   <ContactTiles r={acct} />
                   {(acct as any).attachedDoc && <button type="button" className="docpill" style={{ cursor: "pointer", border: "none" }} onClick={() => void openStoredFile((acct as any).attachedDoc, attachmentDisplayName((acct as any).attachedDoc))}><FileText size={12} /> {attachmentDisplayName((acct as any).attachedDoc)}</button>}
@@ -686,7 +686,7 @@ export function FinancialRecords({ insuranceOnly = false, onNavigate }: { insura
                     <div className="tile"><div className="tk">Interest Rate</div><div className="tv">{d.interestRate}</div></div>
                     <div className="tile"><div className="tk">Due</div><div className="tv">{d.dueDay}</div></div>
                     <div className="tile"><div className="tk">Co-signer / Joint</div><div className="tv">{d.cosigner}</div></div>
-                    <div className="tile"><div className="tk">Notes</div><div className="tv">{d.notes}</div></div>
+                    <div className="tile"><div className="tk">Notes</div><div translate="no" className="tv">{d.notes}</div></div>
                   </div>
                   <ContactTiles r={d} />
                   {d.attachedDoc && <button type="button" className="docpill" style={{ cursor: "pointer", border: "none" }} onClick={() => void openStoredFile(d.attachedDoc, attachmentDisplayName(d.attachedDoc))}><FileText size={12} /> {attachmentDisplayName(d.attachedDoc)}</button>}

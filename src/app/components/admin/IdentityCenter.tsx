@@ -94,7 +94,7 @@ function PerDay({ data }: { data: IdentityAnalytics["perDay"] }) {
     <div style={{ ...CARD, padding: 18 }}>
       <div className="flex items-center justify-between flex-wrap gap-2" style={{ marginBottom: 12 }}>
         <div style={{ color: TEXT, fontWeight: 700, fontSize: 15.5 }}>Checks per day</div>
-        <div className="flex gap-3" style={{ fontSize: 13, color: MUTED }}>
+        <div className="flex gap-3" data-i18n="id-checks" style={{ fontSize: 13, color: MUTED }}>
           <span><span style={{ display: "inline-block", width: 9, height: 9, borderRadius: 2, background: "rgba(143,160,240,0.45)", marginRight: 5 }}/>Started</span>
           <span><span style={{ display: "inline-block", width: 9, height: 9, borderRadius: 2, background: POS, marginRight: 5 }}/>Approved</span>
           <span><span style={{ display: "inline-block", width: 9, height: 9, borderRadius: 2, background: NEG, marginRight: 5 }}/>Declined</span>
@@ -226,7 +226,7 @@ export function IdentityCenter() {
 
       {/* Analytics */}
       {stats.error && <div style={{ ...CARD, padding: 14, color: NEG }}>{stats.error}</div>}
-      <div className="grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))" }}>
+      <div className="grid gap-4" data-i18n="id-checks" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))" }}>
         <Stat icon={<BarChart3 size={14}/>} label="Checks started" value={t ? String(t.started) : "…"} sub={t ? `${t.allTime} all time` : undefined}/>
         <Stat icon={<CheckCircle size={14}/>} label="Approved" value={t ? String(t.approved) : "…"} color={POS} sub={t ? `${t.approvedAllTime} all time` : undefined}/>
         <Stat icon={<XCircle size={14}/>} label="Declined" value={t ? String(t.declined) : "…"} color={NEG}/>
@@ -247,7 +247,7 @@ export function IdentityCenter() {
 
       <div style={{ ...CARD, padding: 18 }}>
         <div className="flex items-center gap-2" style={{ color: TEXT, fontWeight: 700, fontSize: 15.5, marginBottom: 12 }}><Users size={16} color={ACCENT}/> Contact invitations</div>
-        <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(130px,1fr))" }}>
+        <div className="grid gap-3" data-i18n="invitations" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(130px,1fr))" }}>
           {([
             ["Sent", ct?.sent, TEXT], ["Accepted", ct?.accepted, POS], ["Declined", ct?.declined, NEG],
             ["ID verified", ct?.verified, POS], ["Cancelled (7 days)", ct?.expired, WARN], ["Waiting for ID now", ct?.waitingForId, ACCENT],

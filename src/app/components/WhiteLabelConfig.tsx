@@ -1,3 +1,4 @@
+import { tr } from "../i18n/translate";
 import { copyToClipboard, copyWithToast } from "../utils/clipboard";
 import React, { useState } from "react";
 import {
@@ -28,8 +29,8 @@ const PRESET_COLORS = [
   { name: "Ocean Blue",    primary: "#5B6EE1", accent: "#5B6EE1" },
   { name: "Royal Purple",  primary: "#5BA7D6", accent: "#6F9E94" },
   { name: "Emerald",       primary: "#48BB78", accent: "#68D391" },
-  { name: "Amber",         primary: "#F6AD55", accent: "#FBD38D" },
-  { name: "Rose",          primary: "#FC8181", accent: "#FEB2B2" },
+  { name: "Amber Gold",    primary: "#F6AD55", accent: "#FBD38D" },
+  { name: "Rose Pink",     primary: "#FC8181", accent: "#FEB2B2" },
   { name: "Indigo",        primary: "#5B6EE1", accent: "#5BA7D6" },
   { name: "Teal",          primary: "#6F9E94", accent: "#6F9E94" },
   { name: "Crimson",       primary: "#E53E3E", accent: "#FC8181" },
@@ -322,7 +323,7 @@ export function WhiteLabelConfig() {
         {config.enabled && (
           <div className="status-banner">
             <div className="status-dot" />
-            <span>White label settings saved as <strong>ON</strong> for "<strong>{config.companyName}</strong>"{config.domain ? <> at {config.domain}</> : null}. They are applied when the partner's own site is set up; this site keeps the Final Pass Down branding.</span>
+            <span>White label settings saved as <strong>ON</strong> for "<strong>{config.companyName}{config.domain ? ` (${config.domain})` : ""}</strong>". They are applied when the partner's own site is set up; this site keeps the Final Pass Down branding.</span>
             {config.domain && (
               <a className="btn-ghost" href={/^https?:\/\//.test(config.domain) ? config.domain : `https://${config.domain}`} target="_blank" rel="noreferrer"
                 style={{ marginLeft: "auto", color: "#6FAE8B", background: "rgba(91,110,225,0.14)", borderColor: "rgba(91,110,225,0.3)", padding: "6px 12px", fontSize: 14 }}>
@@ -397,7 +398,7 @@ export function WhiteLabelConfig() {
                       <button key={p.name} onClick={() => { update({ primaryColor: p.primary, accentColor: p.accent }); toast.success(`Applied ${p.name} colors`); }}
                         title={p.name} className="color-preset"
                         style={{ background: `linear-gradient(135deg,${p.primary},${p.accent})`, borderColor: config.primaryColor === p.primary ? "white" : "transparent" }}>
-                        <span>{p.name.split(" ")[0]}</span>
+                        <span>{tr(p.name).split(" ")[0]}</span>
                       </button>
                     ))}
                   </div>

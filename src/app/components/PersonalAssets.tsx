@@ -658,7 +658,7 @@ export function PersonalAssets() {
                       </div>
                     </>
                   )}
-                  {v.notes && <div className="notewarn">{v.notes}</div>}
+                  {v.notes && <div translate="no" className="notewarn">{v.notes}</div>}
                   <div className="dacts">
                     <button className="btn-sec" onClick={() => editVehicle(v)}><Edit2 size={12} /> Edit</button>
                     <button className="btn-sec" style={{ color:"#FC8181" }} onClick={() => askDelete("vehicles", v.id, (([v?.year, v?.make, v?.model].filter(Boolean).join(" ")) || "this item"))}><Trash2 size={12} /> Delete</button>
@@ -743,7 +743,7 @@ export function PersonalAssets() {
                   {r.careInstructions && (
                     <div className="noteinfo"><strong>Special care: </strong>{r.careInstructions}</div>
                   )}
-                  {r.notes && <div className="notewarn">{r.notes}</div>}
+                  {r.notes && <div translate="no" className="notewarn">{r.notes}</div>}
                   <div className="dacts">
                     <button className="btn-sec" onClick={() => editRealEstate(r)}><Edit2 size={12} /> Edit</button>
                     <button className="btn-sec" style={{ color:"#FC8181" }} onClick={() => askDelete("realEstate", r.id, ((r?.name ?? r?.propertyName ?? r?.address) || "this item"))}><Trash2 size={12} /> Delete</button>
@@ -780,7 +780,7 @@ export function PersonalAssets() {
                   <Field label="Holdings" value={d.holdings} />
                   <Field label="Access Method" value={d.accessMethod} />
                 </div>
-                {d.notes && <div className="noteitalic">{d.notes}</div>}
+                {d.notes && <div translate="no" className="noteitalic">{d.notes}</div>}
                 <AttachmentChips paths={d.documents}/>
                 <div className="dacts">
                   <button className="btn-sec" onClick={() => editDigital(d)}><Edit2 size={12} /> Edit</button>
@@ -927,7 +927,7 @@ export function PersonalAssets() {
                       <Field key={label as string} label={label as string} value={value as string} />
                     ))}
                   </div>
-                  {c.notes && <div className="noteinfo">{c.notes}</div>}
+                  {c.notes && <div translate="no" className="noteinfo">{c.notes}</div>}
                   <div className="dacts">
                     <button className="btn-sec" onClick={() => editCollectible(c)}><Edit2 size={12} /> Edit</button>
                     <button className="btn-sec" style={{ color:"#FC8181" }} onClick={() => askDelete("collectibles", c.id, ((c?.name ?? c?.itemName) || "this item"))}><Trash2 size={12} /> Delete</button>

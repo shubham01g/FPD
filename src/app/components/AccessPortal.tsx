@@ -21,11 +21,12 @@ import {
 import { signOut } from "../services/auth";
 import { buildContactExport } from "../services/contactExport";
 import {
-  documentUrl, getOwnerSections, getSection, listOwnerDocuments, listSharedOwners, startContactFeeCheckout, startLegacyClaim,
+  documentUrl, getOwnerSections, getSection, leaveSharedOwner, listOwnerDocuments, listSharedOwners, startContactFeeCheckout, startLegacyClaim,
   type GrantStatus, type OwnerSections, type PortalDocument, type SectionData, type SharedOwner,
 } from "../services/contactAccess";
 import { usePlatform } from "../services/platform";
 import { IdentityVerifyDialog } from "./identity/IdentityVerifyDialog";
+import { getIdentityStatus, reviewReasonText, type IdentityLatest } from "../services/identityApi";
 
 const TEXT = "#EFF2F9";
 const SOFT = "#BCC5DA";
@@ -47,6 +48,7 @@ const CSS = `
 .fpd-access p{color:${MUTED};font-size:15.5px;line-height:1.6;margin:0;}
 .fpd-access .btn{display:inline-flex;align-items:center;gap:7px;padding:9px 14px;border-radius:12px;border:1px solid ${BORDER};background:rgba(255,255,255,0.04);color:${SOFT};font-size:14.5px;font-weight:600;cursor:pointer;font-family:var(--font-body);}
 .fpd-access .btn:hover{background:rgba(255,255,255,0.08);}
+.fpd-access .leave{align-self:flex-start;padding:6px 4px;background:none;border:none;cursor:pointer;color:${MUTED};font-size:14px;font-family:var(--font-body);text-decoration:underline;text-underline-offset:3px;}
 .fpd-access .card{background:#101728;border:1px solid ${BORDER};border-radius:18px;padding:18px;}
 .fpd-access .owners{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px;}
 .fpd-access .owner{cursor:default;text-align:left;width:100%;font-family:var(--font-body);color:${TEXT};}
@@ -83,7 +85,7 @@ function statusLine(o: SharedOwner): { text: string; color: string } {
       : { text: "View-only access is open", color: GUARDIAN },
     awaiting_verification: o.identityDueAt
       ? { text: `Verify your identity by ${fmtDate(o.identityDueAt)} to finish accepting`, color: WARN }
-      : { text: "Waiting for Final Pass Down to verify you", color: WARN },
+      : { text: o.identityNeeded ? "Verify your identity to open what they shared" : "Waiting for Final Pass Down to verify you", color: WARN },
     awaiting_claim: { text: "Nothing is shared yet. Opens only after a claim on their passing is approved.", color: MUTED },
     awaiting_activation: o.feePaid
       ? { text: "Claim approved and the Legacy Continuation Fee is paid. Final Pass Down is opening access.", color: WARN }
@@ -110,11 +112,31 @@ export function AccessPortal() {
 
   const loadOwners = () => listSharedOwners().then(setOwners).catch(e => setErr((e as Error).message));
   useEffect(() => { void loadOwners(); }, []);
-  const idDue = (owners ?? []).filter(o => o.identityDueAt).sort((a, b) => a.identityDueAt!.localeCompare(b.identityDueAt!))[0];
+  // The nearest deadline first; someone who accepted before the ID check was
+  // switched on has none, and still gets the button.
+  const idDue = (owners ?? []).filter(o => o.identityDueAt || o.identityNeeded)
+    .sort((a, b) => (a.identityDueAt ?? "9999").localeCompare(b.identityDueAt ?? "9999"))[0];
+  const idDueBy = idDue?.identityDueAt ? fmtDate(idDue.identityDueAt) : "";
+  // With our team already, or under 18: no "Verify" button (client 12-27).
+  // undefined until asked, so the button never flashes up first.
+  const [idCheck, setIdCheck] = useState<IdentityLatest | null | undefined>(undefined);
+  const [faceOnly, setFaceOnly] = useState(false); // their ID was verified before (client 12-31)
+  useEffect(() => {
+    if (!idDue) return;
+    let alive = true;
+    getIdentityStatus({ purpose: "contact_invite" }).then(s => {
+      if (!alive) return;
+      setIdCheck(s.latest);
+      setFaceOnly(s.idOnFile);
+      if (s.satisfied) void listSharedOwners().then(setOwners).catch(() => {});
+    }).catch(() => { if (alive) setIdCheck(null); });
+    return () => { alive = false; };
+  }, [!!idDue]);
+  const idBlocked = idCheck?.status === "in_review" || idCheck?.reviewReason === "under_18";
   // From the reminder email (?verify=1): open the check straight away.
   useEffect(() => {
-    if (idDue && new URLSearchParams(window.location.search).get("verify") === "1") setVerifyOpen(true);
-  }, [idDue?.identityDueAt]);
+    if (idDue && idCheck !== undefined && !idBlocked && new URLSearchParams(window.location.search).get("verify") === "1") setVerifyOpen(true);
+  }, [!!idDue, idDue?.identityDueAt, idCheck === undefined, idBlocked]);
 
   // Back from Stripe: the webhook records the fee within seconds.
   const payment = new URLSearchParams(window.location.search).get("payment");
@@ -123,6 +145,18 @@ export function AccessPortal() {
   // A Legacy Contact reports a passing and starts the claim (client 12-19,
   // item 15). Asked twice: the first press only opens the confirmation.
   const [claimFor, setClaimFor] = useState<string | null>(null);
+  // "Remove me" (client 12-27): asked twice as well.
+  const [leaveFor, setLeaveFor] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const leave = async (o: SharedOwner) => {
+    setErr(""); setLeaving(true);
+    try {
+      await leaveSharedOwner(o.ownerId, o.kind);
+      setLeaveFor(null);
+      await loadOwners();
+    } catch (e) { setErr((e as Error).message); }
+    setLeaving(false);
+  };
   const [claiming, setClaiming] = useState(false);
   const startClaim = async (o: SharedOwner) => {
     setErr(""); setClaiming(true);
@@ -276,7 +310,7 @@ export function AccessPortal() {
                 <div className="doc" key={d.id}>
                   <FileText size={18} color={ACCENT} style={{ flexShrink: 0 }} />
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 15.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{d.name}</div>
+                    <div translate="no" style={{ fontSize: 15.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{d.name}</div>
                     <div style={{ color: MUTED, fontSize: 13.5 }}>{d.folder} · {fmtSize(d.sizeBytes)} · {fmtDate(d.uploadedAt)}</div>
                   </div>
                   <button className="btn" onClick={() => openDoc(d, false)}><Eye size={14} /> View</button>
@@ -302,16 +336,29 @@ export function AccessPortal() {
     body = (
       <>
         {err && <p className="err" style={{ marginBottom: 12 }}>{err}</p>}
-        {idDue && (
+        {idDue && idBlocked && (
+          <div className="card" style={{ marginBottom: 14, borderColor: "rgba(217,165,94,0.45)", background: "rgba(217,165,94,0.08)" }}>
+            <div style={{ fontSize: 16.5, fontWeight: 650, marginBottom: 4 }}>{idCheck?.status === "in_review" ? "Your ID is with our team" : "We couldn't verify you"}</div>
+            <p style={{ margin: 0 }}>{reviewReasonText(idCheck?.reviewReason) ?? "Your identity check is being reviewed by our team."}{idCheck?.status === "in_review" ? " You don't need to scan it again. We'll email you when it's decided." : ""}</p>
+          </div>
+        )}
+        {idDue && idCheck !== undefined && !idBlocked && (
           <div className="card" style={{ marginBottom: 14, borderColor: "rgba(217,165,94,0.45)", background: "rgba(217,165,94,0.08)" }}>
             <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
               <Shield size={20} color={WARN} style={{ flexShrink: 0, marginTop: 2 }} />
               <div style={{ flex: 1 }}>
-                <div style={{ fontSize: 16.5, fontWeight: 650, marginBottom: 4 }}>Verify your identity by {fmtDate(idDue.identityDueAt ?? null)}</div>
-                <p style={{ margin: "0 0 12px" }}>
-                  We put security first. To finish accepting {idDue.ownerName}'s invitation, verify your identity with a photo ID and a selfie.
-                  If it isn't done by {fmtDate(idDue.identityDueAt ?? null)}, the invitation is cancelled.
-                </p>
+                <div style={{ fontSize: 16.5, fontWeight: 650, marginBottom: 4 }}>Verify your identity{idDueBy ? ` by ${idDueBy}` : ""}</div>
+                {faceOnly ? (
+                  <p style={{ margin: "0 0 12px" }}>
+                    We put security first. We verified your ID before, so you only need a quick selfie to finish accepting {idDue.ownerName}'s invitation.
+                    {idDueBy ? ` If it isn't done by ${idDueBy}, the invitation is cancelled.` : ""}
+                  </p>
+                ) : (
+                  <p style={{ margin: "0 0 12px" }}>
+                    We put security first. To finish accepting {idDue.ownerName}'s invitation, verify your identity with a photo ID and a selfie.
+                    {idDueBy ? ` If it isn't done by ${idDueBy}, the invitation is cancelled.` : ""}
+                  </p>
+                )}
                 <button className="btn" onClick={() => setVerifyOpen(true)}>Verify my identity</button>
               </div>
             </div>
@@ -325,15 +372,21 @@ export function AccessPortal() {
           </p>
         )}
         <div className="owners">
-          {owners.map(o => {
-            const s = statusLine(o);
+          {owners.map((o, i) => {
+            // Never "Verify" on the card while the box above says it is with our team.
+            const s = idBlocked && o.status === "awaiting_verification"
+              ? { text: idCheck?.status === "in_review" ? "Waiting for our team to review your ID" : "Your identity could not be verified", color: WARN }
+              : statusLine(o);
             const live = o.status === "active";
             const canPay = o.kind === "legacy" && o.status === "awaiting_activation" && !o.feePaid;
             return (
-              <div key={`${o.ownerId}-${o.kind}`} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div key={`${o.ownerId}-${o.kind}-${i}`} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               <button className={`card owner${live ? " open" : ""}`} disabled={!live || busy} onClick={() => openOwner(o)}>
                 <div style={{ marginBottom: 10 }}>{kindChip(o.kind)}</div>
-                <div style={{ fontSize: 18, fontWeight: 650, marginBottom: 6 }}>{o.ownerName}</div>
+                <div style={{ fontSize: 18, fontWeight: 650, marginBottom: o.ownerEmail && o.ownerEmail !== o.ownerName ? 2 : 6 }}>{o.ownerName}</div>
+                {o.ownerEmail && o.ownerEmail !== o.ownerName && (
+                  <div style={{ color: MUTED, fontSize: 14, marginBottom: 8, overflowWrap: "anywhere" }}>{o.ownerEmail}</div>
+                )}
                 <div style={{ display: "flex", gap: 7, alignItems: "flex-start", color: s.color, fontSize: 14.5, lineHeight: 1.5 }}>
                   {live ? <Eye size={15} style={{ flexShrink: 0, marginTop: 2 }} />
                     : o.status === "expired" || o.status === "rejected" ? <TriangleAlert size={15} style={{ flexShrink: 0, marginTop: 2 }} />
@@ -372,6 +425,24 @@ export function AccessPortal() {
                     </div>
                   </div>
                 ) : null
+              )}
+              {!(o.kind === "legacy" && (o.claimToken || o.claimInReview || !["awaiting_claim", "awaiting_verification"].includes(o.status))) && (
+                leaveFor === `${o.ownerId}-${o.kind}` ? (
+                  <div className="card" style={{ padding: 16 }}>
+                    <div style={{ fontSize: 15.5, fontWeight: 650, marginBottom: 6 }}>Stop being {o.ownerName}'s {o.kind === "legacy" ? "Legacy Contact" : "Guardian Contact"}?</div>
+                    <p style={{ margin: "0 0 12px", fontSize: 14.5 }}>
+                      This account disappears from your list and you can't open it any more. {o.ownerName} is told, and can invite you again.
+                    </p>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      <button className="btn" disabled={leaving} onClick={() => void leave(o)}>
+                        {leaving ? <><LoaderCircle size={15} className="animate-spin" /> Removing…</> : "Yes, remove me"}
+                      </button>
+                      <button className="btn" disabled={leaving} onClick={() => setLeaveFor(null)}>Cancel</button>
+                    </div>
+                  </div>
+                ) : (
+                  <button className="leave" onClick={() => setLeaveFor(`${o.ownerId}-${o.kind}`)}>Remove me</button>
+                )
               )}
               </div>
             );

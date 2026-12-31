@@ -7,12 +7,12 @@ import { EMAIL_CONFIGURED, MAILBOX, reviewDecisionEmail, sendEmail } from "../li
 async function emailIdDecision(contactId: string, approved: boolean, reason?: string | null) {
   if (!EMAIL_CONFIGURED) return;
   const { data: contact } = await adminClient().from("contacts")
-    .select("full_name, email, owner:owner_user_id(full_name)").eq("id", contactId).maybeSingle();
+    .select("full_name, email, owner_user_id, owner:owner_user_id(full_name)").eq("id", contactId).maybeSingle();
   if (!contact?.email) return;
   const owner = (contact.owner as { full_name?: string } | null)?.full_name || "the account holder";
   try {
     await sendEmail({
-      to: contact.email,
+      to: contact.email, onBehalfOf: contact.owner_user_id,
       ...reviewDecisionEmail(approved
         ? { name: contact.full_name ?? "", heading: "Your ID was verified", mailbox: MAILBOX.verify, category: "id_decision",
             lead: `Your identity check as a contact for ${owner} on Final Pass Down was approved.`,

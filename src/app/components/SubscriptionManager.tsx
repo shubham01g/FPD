@@ -567,7 +567,7 @@ export function SubscriptionManager() {
                 </div>
                 <div style={{ flex:1, minWidth:0 }}>
                   <div className="ptitle-row">
-                    <span className="ptitle">{sub.title}</span>
+                    <span translate="no" className="ptitle">{sub.title}</span>
                     <span className="pbadge" style={{ background:statusColor[sub.status].bg, color:statusColor[sub.status].color }}>{sub.status.toUpperCase()}</span>
                     {sub.autoPay && <span className="autotag">AUTO-PAY</span>}
                   </div>
@@ -588,7 +588,7 @@ export function SubscriptionManager() {
             {selected ? (
               <div className="card pad dpanel">
                 <div className="dhead">
-                  <div className="dname">{selected.title}</div>
+                  <div translate="no" className="dname">{selected.title}</div>
                   <button className="icon-btn" onClick={() => setSelected(null)}><X size={13}/></button>
                 </div>
                 <div className="damt">
@@ -632,7 +632,7 @@ export function SubscriptionManager() {
                 {selected.notes && (
                   <div className="notes-box">
                     <div className="tk">NOTES</div>
-                    <div className="tv">{selected.notes}</div>
+                    <div translate="no" className="tv">{selected.notes}</div>
                   </div>
                 )}
                 <AttachmentChips paths={selected.documents}/>

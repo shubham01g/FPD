@@ -3,6 +3,7 @@
    polls our server for the decision and returns them to `returnPath`.
    Used by the Settings card and Disaster Protection. */
 import React, { useEffect, useState } from "react";
+import { LegalLanguageNote } from "../../i18n/LanguageSwitcher";
 import { CheckCircle, Loader2, ShieldCheck, X } from "lucide-react";
 import {
   ACCEPTED_DOCUMENTS,
@@ -49,7 +50,7 @@ export interface IdentityVerifyDialogProps {
   onSatisfied?: () => void;
 }
 
-type Step = "consent" | "starting" | "satisfied" | "error";
+type Step = "consent" | "starting" | "satisfied" | "error" | "blocked";
 
 export function IdentityVerifyDialog({ open, onClose, purpose, returnPath, onSatisfied }: IdentityVerifyDialogProps) {
   const [step, setStep] = useState<Step>("consent");
@@ -66,9 +67,9 @@ export function IdentityVerifyDialog({ open, onClose, purpose, returnPath, onSat
 
   if (!open) return null;
 
-  // Emergency Recovery and the monthly check need only a selfie when an ID is
-  // on file (the server decides: lib/didit.ts chooseWorkflow).
-  const faceOnly = (purpose === "emergency_recovery" || purpose === "periodic") && idOnFile === true;
+  // With an ID on file every check is only a selfie (the server decides:
+  // lib/didit.ts chooseWorkflow).
+  const faceOnly = idOnFile === true;
 
   async function start() {
     setStep("starting"); setError("");
@@ -79,7 +80,8 @@ export function IdentityVerifyDialog({ open, onClose, purpose, returnPath, onSat
       window.location.href = r.url;
     } catch (e) {
       setError(e instanceof IdentityApiError || e instanceof Error ? e.message : "Couldn't start the identity check.");
-      setStep("error");
+      // Already with our team, or under 18: trying again can't help.
+      setStep(e instanceof IdentityApiError && (e.code === "in_review" || e.code === "under_18") ? "blocked" : "error");
     }
   }
 
@@ -96,6 +98,11 @@ export function IdentityVerifyDialog({ open, onClose, purpose, returnPath, onSat
             <>
               <div className="msg ok"><CheckCircle size={15} style={{ verticalAlign: -2, marginRight: 6 }}/>Your identity is already verified. Nothing else to do.</div>
               <div className="acts"><button className="btn pri" onClick={onClose}>Done</button></div>
+            </>
+          ) : step === "blocked" ? (
+            <>
+              <div>{error}</div>
+              <div className="acts"><button className="btn pri" onClick={onClose}>OK</button></div>
             </>
           ) : (
             <>
@@ -121,7 +128,7 @@ export function IdentityVerifyDialog({ open, onClose, purpose, returnPath, onSat
               </ul>
               <label className="consent">
                 <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} disabled={step === "starting"}/>
-                <span>{IDENTITY_CONSENT_TEXT}</span>
+                <span><LegalLanguageNote/><span translate="no">{IDENTITY_CONSENT_TEXT}</span></span>
               </label>
               {step === "error" && <div className="msg err">{error}</div>}
               <div className="acts">

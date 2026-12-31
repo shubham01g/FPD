@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
 import { useLocation, useNavigate } from "react-router";
 import { useWLPackages } from "../context/WLPackagesContext";
 import type { WLPackage } from "../services/wlPackages";
@@ -206,6 +207,8 @@ function TopNav({ onStart, onSignIn, page, onNavigate }: { onStart: () => void; 
           <Mail size={14} /> Contact Us
         </button>
         <div className="hidden lg:block flex-shrink-0"><DownloadAppButton compact /></div>
+        {/* Phones have no room here: the language is at the top of the menu. */}
+        <div className="hidden sm:block flex-shrink-0"><LanguageSwitcher/></div>
         <button onClick={onSignIn} className={`fpd-shine hidden sm:block ${NAV_ITEM}`} style={NAV_ITEM_STYLE}>Sign In</button>
         <div className="flex-shrink-0"><PrimaryBtn onClick={onStart} compact className="fpd-nav-cta">Get Started</PrimaryBtn></div>
         <button className="xl:hidden flex-shrink-0 flex items-center justify-center rounded-xl ml-1" aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open}
@@ -216,6 +219,7 @@ function TopNav({ onStart, onSignIn, page, onNavigate }: { onStart: () => void; 
         /* Scrolls on short phones; Download App comes first so it and its
            instructions are on screen (they opened below the edge before). */
         <div className="xl:hidden px-6 pb-4 flex flex-col gap-1" style={{ background: "rgba(7,10,18,0.98)", borderBottom: "1px solid rgba(91,110,225,0.14)", maxHeight: "calc(100dvh - 84px)", overflowY: "auto", overscrollBehavior: "contain" }}>
+          <div className="sm:hidden px-3 pt-3"><LanguageSwitcher wide/></div>
           <div className="lg:hidden px-3 pt-3 pb-2"><DownloadAppButton menu /></div>
           {NAV_LINKS.map(([l, id]) => (
             <button key={l} onClick={() => go(id)} className="fpd-shine text-left px-3 py-2.5 rounded-lg transition-colors active:bg-[rgba(91,110,225,0.28)]" style={{ color: page === id ? "#FFFFFF" : SOFT, background: page === id ? "rgba(91,110,225,0.2)" : "transparent", fontSize: 17.5, borderLeft: page === id ? "3px solid " + ACCENT : "3px solid transparent" }}>{l}</button>
@@ -367,7 +371,7 @@ function Hero(_props: { onStart: () => void; onNavigate: (id: string) => void })
           <h1 className="fpd-seq" style={{ ...DISPLAY, fontSize: "clamp(2.75rem,6.5vw,5rem)", fontWeight: 800, lineHeight: 1.08, letterSpacing: "-0.03em", color: TEXT, margin: "22px 0 20px", ...seq(1) }}>
             Get Your Life Together
             <br />
-            <span style={{ background: `linear-gradient(120deg,${ACCENT},${HILITE})`, WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent", backgroundClip: "text", whiteSpace: "nowrap" }}>and Keep It</span>
+            <span style={{ background: `linear-gradient(120deg,${ACCENT},${HILITE})`, WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent", backgroundClip: "text" }}>and Keep It</span>
             <br />That Way
           </h1>
           <p className="fpd-seq" style={{ color: SOFT, fontSize: "clamp(1.05rem,3.6vw,1.5rem)", lineHeight: 1.7, maxWidth: 640, marginBottom: 20, ...seq(2) }}>
@@ -723,7 +727,7 @@ function FamilyStory({ onStart }: { onStart: () => void }) {
         </div>
         <div className="order-1 lg:order-2">
           <Kicker className="fpd-seq" style={seq(0)}>When You're Gone</Kicker>
-          <h2 className="fpd-seq" style={{ ...DISPLAY, fontSize: "clamp(2.5rem,5vw,3.8rem)", fontWeight: 700, color: TEXT, lineHeight: 1.15, margin: "18px 0 20px", letterSpacing: "-0.02em", ...seq(1) }}>
+          <h2 className="fpd-seq" style={{ ...DISPLAY, fontSize: "clamp(2.5rem,5vw,3.8rem)", fontWeight: 700, color: TEXT, lineHeight: 1.15, margin: "18px 0 20px", letterSpacing: "-0.02em", ...seq(1) }} data-i18n="family">
             What Happens to Your<br />
             <span style={{ color: "#6FAE8B" }}>Family When You're Gone?</span>
           </h2>
@@ -863,7 +867,7 @@ function Pricing({ onStart }: { onStart: () => void }) {
                   {rows.map(r => (
                     <div key={r.label} className="flex items-center justify-between gap-3 py-2.5" style={{ borderBottom: "1px solid rgba(91,110,225,0.08)" }}>
                       <dt style={{ color: MUTED, fontSize: 14 }}>{r.label}</dt>
-                      <dd className="text-right" style={{ color: r.accent ? plan.color : TEXT, fontSize: 14.5, fontWeight: 600, margin: 0 }}>{r.value}</dd>
+                      <dd className="text-right" data-i18n={r.label === "Contacts" ? "contacts" : undefined} style={{ color: r.accent ? plan.color : TEXT, fontSize: 14.5, fontWeight: 600, margin: 0 }}>{r.value}</dd>
                     </div>
                   ))}
                 </dl>
@@ -1039,7 +1043,7 @@ function Partnerships({ onStart }: { onStart: () => void }) {
   return (
     <>
     <PageBanner poster="/media/partners-bg.jpg" tone="blue" overlay={0.6}
-      kicker="Strategic partnerships" title={<>Recurring <span style={{ color: "#6FAE8B" }}>Lifetime</span> Commissions</>}
+      kicker="Strategic partnerships" title={<span data-i18n="commissions">Recurring <span style={{ color: "#6FAE8B" }}>Lifetime</span> Commissions</span>}
       sub="Built for professionals who serve clients going through major life transitions. Refer once, earn forever." />
     <SiteAdBanner placement="site-partners" />
     <section id="partners" className="relative py-16 sm:py-28 px-6">
@@ -1436,7 +1440,7 @@ function Help() {
           </div>
         </div>
 
-        <div className="grid lg:grid-cols-[1.15fr_1fr] gap-10 mb-20">
+        <div data-i18n="departments" className="grid lg:grid-cols-[1.15fr_1fr] gap-10 mb-20">
           <div>
             <div style={{ ...DISPLAY, fontSize: 27, fontWeight: 700, color: TEXT, marginBottom: 20 }}>Send Us a Message</div>
             <div className="p-6 sm:p-7 rounded-2xl glow-surface" style={{ background: CARD, border: "1px solid rgba(91,110,225,0.16)" }}>
@@ -1453,7 +1457,7 @@ function Help() {
                     <div style={{ color: TEXT, fontSize: 17, fontWeight: 600 }}>{d.label}</div>
                     <div style={{ color: MUTED, fontSize: 14.5, marginBottom: 2 }}>{d.note}</div>
                     {/* Break only after the "@" (break-all split "…finalpassdown.co / m"). */}
-                    <a href={`mailto:${d.email}`} className="transition-colors hover:text-white" style={{ color: HILITE, fontSize: 14.5, overflowWrap: "anywhere" }}>{d.email.split("@")[0]}@<wbr />{d.email.split("@")[1]}</a>
+                    <a translate="no" href={`mailto:${d.email}`} className="transition-colors hover:text-white" style={{ color: HILITE, fontSize: 14.5, overflowWrap: "anywhere" }}>{d.email.split("@")[0]}@<wbr />{d.email.split("@")[1]}</a>
                   </div>
                 </div>
               ))}
@@ -1528,7 +1532,7 @@ function Footer({ onStart, onNavigate, onAdminLogin, onPartnerPortal, onConcierg
           {FOOTER_COLS.map(([title, links]) => (
             <div key={title}>
               <div style={{ color: FAINT, fontSize: 14, letterSpacing: "0.1em", textTransform: "uppercase", ...MONO, marginBottom: 14 }}>{title}</div>
-              <div className="flex flex-col gap-2.5">
+              <div data-i18n="footer" className="flex flex-col gap-2.5">
                 {links.map((l, i) => FOOTER_PAGES[l] ? (
                   <a key={`${l}-${i}`} href={FOOTER_PAGES[l]} className="text-left transition-colors hover:text-white" style={{ color: MUTED, fontSize: 17.5 }}>{l}</a>
                 ) : (

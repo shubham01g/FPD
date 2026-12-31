@@ -116,7 +116,7 @@ export function ClearAllChecksDialog({ onClose, onDone }: { onClose: () => void;
         • This can't be undone. The clear itself is recorded in the Audit Log.
       </div>
       <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Reason (5+ characters)" maxLength={500} style={INPUT} autoFocus disabled={busy}/>
-      <div style={{ fontSize: 13, color: "#8A9AB8" }}>Type <strong style={{ color: "#FC8181" }}>{CLEAR_ALL_PHRASE}</strong> to confirm.</div>
+      <div data-i18n="confirm" style={{ fontSize: 13, color: "#8A9AB8" }}>Type <strong style={{ color: "#FC8181" }}>{CLEAR_ALL_PHRASE}</strong> to confirm.</div>
       <input value={typed} onChange={(e) => setTyped(e.target.value)} aria-label={`Type ${CLEAR_ALL_PHRASE} to confirm`} disabled={busy}
         style={{ ...INPUT, borderColor: "rgba(252,129,129,0.4)" }}/>
       {progress && <div style={{ fontSize: 13, color: "#BCC5DA" }}>{progress}</div>}

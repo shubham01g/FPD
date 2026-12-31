@@ -18,6 +18,7 @@ import {
 } from "../services/twoFactor";
 import { TwoFactorEnrollModal } from "./twofa/TwoFactorEnrollModal";
 import { IdentityStatusCard } from "./identity/IdentityStatusCard";
+import { birthdateProblem } from "../utils/age";
 import heroAccountPhoto from "../../imports/accountsettings_hero_photo_v2.webp";
 
 /* ── Royal Vault Blue palette (matched to the redesigned dashboard, calendar, AI assistant, file cabinet, legacy vault, folders, final wishes & wills) ── */
@@ -446,6 +447,9 @@ export function AccountSettings() {
   async function saveProfile() {
     const newEmail = email.trim();
     if (!name.trim() || !newEmail) { toast.error("Name and email are required"); return; }
+    // Optional here (older accounts may have none), but never under 18.
+    const ageProblem = birthdate && birthdate !== user.birthdate ? birthdateProblem(birthdate) : null;
+    if (ageProblem) { toast.error(ageProblem); return; }
     setSaving(true);
     await updateUser({
       name: name.trim(), phone: phone.trim(),
@@ -590,7 +594,7 @@ export function AccountSettings() {
         </div>
 
         {/* ── KPI ledger ── */}
-        <div className="kpi-stack">
+        <div className="kpi-stack" data-i18n="two-step">
           {kpis.map(k => (
             <div key={k.label} className="kpi-mini">
               <span className="kpi-mini-ico" style={{ background:`linear-gradient(150deg,${k.dot}52,${k.dot}12)`, color: k.dot }}>{k.icon}</span>
@@ -631,7 +635,7 @@ export function AccountSettings() {
                   <input ref={photoRef} type="file" accept="image/*" className="hidden" onChange={handlePhotoUpload}/>
                 </div>
                 <div>
-                  <div className="avatar-name">{user.name}</div>
+                  <div translate="no" className="avatar-name">{user.name}</div>
                   <div className="avatar-email">{user.email}</div>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
                     <button onClick={() => photoRef.current?.click()} disabled={photoBusy} className="btn-ghost">
@@ -694,7 +698,7 @@ export function AccountSettings() {
                 </div>
                 <div className="field">
                   <label>COUNTRY</label>
-                  <select value={country} onChange={e => {
+                  <select data-i18n="address" value={country} onChange={e => {
                     setCountry(e.target.value);
                     // A region typed for another country isn't in the US list: the
                     // dropdown would look empty while still saving it.
@@ -709,7 +713,7 @@ export function AccountSettings() {
                 <div className="field">
                   <label>{country === "United States" ? "STATE" : "STATE / PROVINCE / REGION"}</label>
                   {country === "United States" ? (
-                    <select value={usState} onChange={e => setUsState(e.target.value)}>
+                    <select data-i18n="address" value={usState} onChange={e => setUsState(e.target.value)}>
                       <option value="">Select...</option>
                       {US_STATES.map(s => <option key={s} value={s}>{s}</option>)}
                     </select>
@@ -863,7 +867,8 @@ export function AccountSettings() {
             </div>
 
             {/* Identity verification (Didit) — voluntary; Emergency Recovery asks for it */}
-            <IdentityStatusCard/>
+            {/* The ID check comes with a plan (or a contact invitation). */}
+            {user.plan !== "none" && <IdentityStatusCard/>}
 
             {/* Change password */}
             <div className="card pad" style={{ display: "flex", flexDirection: "column", gap: 14 }}>

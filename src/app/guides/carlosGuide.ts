@@ -16,8 +16,8 @@
    Pure TypeScript (no React, no imports) so node --test can load it. */
 
 export interface GuideContext {
-  /** Markdown table of the plans on sale, from /public/plans. */
-  plansTable?: string | null;
+  /** The plans on sale, from /public/plans. */
+  plans?: GuidePlan[] | null;
   feeAmount?: number | null;
   feeMonths?: number | null;
   wgSetup?: number | null;
@@ -26,26 +26,105 @@ export interface GuideContext {
   drMonthly?: number | null;
   drYearly?: number | null;
   supportEmail?: string | null;
+  /** Languages switched on besides English ("es"); none = English only. */
+  languages?: string[];
 }
+
+export interface GuidePlan { name: string; price_monthly: number; price_annual: number; storage_gb: number; max_contacts: number; overage_rate: number; pass_days?: number | null }
+
+/** "English or Spanish", in the guide's own language. */
+const languageNames = (codes: string[], lang: string) => {
+  const names = ["en", ...codes].map((c) => new Intl.DisplayNames(lang, { type: "language" }).of(c) ?? c);
+  // "Tiếng Anh" is written "tiếng Anh" inside a sentence.
+  return new Intl.ListFormat(lang, { type: "disjunction" }).format(lang === "vi" ? names.map((n) => n.replace(/^T/, "t")) : names);
+};
+
+/** The answer about languages while only English is switched on. */
+export const ENGLISH_ONLY = "Final Pass Down is in **English** only for now.";
+
+/** The words around live values, and the answers that are not a topic. */
+export interface GuideWords {
+  lang: string;
+  fee: string; feeMonths: (n: number) => string; feeMonthsUnknown: string;
+  wgSetup: string; wgSession: (price: string) => string; wgSessionUnknown: string;
+  partnerFee: (price: string) => string; partnerFeeUnknown: string;
+  drPrice: (monthly: string, yearly: string) => string; drPriceUnknown: string;
+  tableHead: string[]; unlimited: string; perYear: string;
+  once: (price: string, days: number) => string; stopsAt: (size: string) => string;
+  plansTitle: string; plansAfter: string;
+  notFound: (question: string) => string;
+}
+
+/** The guide in another language: carlosGuide.es.ts, joshGuide.es.ts. */
+export interface GuidePack {
+  words: GuideWords;
+  topics: Record<string, string>;
+  /** Tried first; the English rules follow, so either language finds the answer. */
+  rules: [RegExp, string][];
+  suggestions: string[];
+}
+
+const EN_WORDS: GuideWords = {
+  lang: "en",
+  fee: "a one-time fee (the amount is on that page)",
+  feeMonths: (n) => `${n} months`, feeMonthsUnknown: "the period shown on that page",
+  wgSetup: "a one-time setup fee",
+  wgSession: (p) => `${p} per 30-minute block`, wgSessionUnknown: "a charge per 30-minute block",
+  partnerFee: (p) => `a ${p} one-time setup fee`, partnerFeeUnknown: "a one-time setup fee",
+  drPrice: (m, y) => `${m} a month, or ${y} a year`, drPriceUnknown: "a monthly or yearly price (shown on that page)",
+  tableHead: ["Plan", "Monthly", "Yearly", "Storage", "Contacts", "Overage"],
+  unlimited: "Unlimited", perYear: "/yr",
+  once: (p, days) => `${p} once for ${days} days (no renewal, then choose a plan)`, stopsAt: (s) => `Stops at ${s}`,
+  plansTitle: "Final Pass Down plans:",
+  plansAfter: `Every plan includes every feature; plans differ in storage and how many contacts you can add. There is no free plan.\n\nChange plan in **Billing & Earn → Usage & Billing**. Upgrades apply right away (prorated); downgrades start when your current period ends.`,
+  notFound: (q) => `I don't have an answer for "${q}" in my guide.\n\nTry asking about:\n• A section by name (e.g. "How does the File Cabinet work?")\n• A task (e.g. "How do I add a legacy contact?")\n• Plans, storage or cancelling\n• What happens to my vault after I pass\n\nFor anything about your own account, email **{SUPPORT}** and a person will answer.`,
+};
 
 const usd = (v: number) =>
   `$${v.toLocaleString("en-US", { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 })}`;
 
 /** Replace {TOKENS} with live values, or with wording that needs no number. */
-export function fillTokens(text: string, ctx: GuideContext = {}): string {
+export function fillTokens(text: string, ctx: GuideContext = {}, w: GuideWords = EN_WORDS): string {
   const has = (v: number | null | undefined): v is number => typeof v === "number" && v > 0;
   const map: Record<string, string> = {
-    FEE: has(ctx.feeAmount) ? `**${usd(ctx.feeAmount)}**` : "a one-time fee (the amount is on that page)",
-    FEE_MONTHS: has(ctx.feeMonths) ? `${ctx.feeMonths} months` : "the period shown on that page",
-    WG_SETUP: has(ctx.wgSetup) ? usd(ctx.wgSetup) : "a one-time setup fee",
-    WG_SESSION: has(ctx.wgSession) ? `${usd(ctx.wgSession)} per 30-minute block` : "a charge per 30-minute block",
-    PARTNER_FEE: has(ctx.partnerFee) ? `a ${usd(ctx.partnerFee)} one-time setup fee` : "a one-time setup fee",
+    FEE: has(ctx.feeAmount) ? `**${usd(ctx.feeAmount)}**` : w.fee,
+    FEE_MONTHS: has(ctx.feeMonths) ? w.feeMonths(ctx.feeMonths) : w.feeMonthsUnknown,
+    WG_SETUP: has(ctx.wgSetup) ? usd(ctx.wgSetup) : w.wgSetup,
+    WG_SESSION: has(ctx.wgSession) ? w.wgSession(usd(ctx.wgSession)) : w.wgSessionUnknown,
+    PARTNER_FEE: has(ctx.partnerFee) ? w.partnerFee(usd(ctx.partnerFee)) : w.partnerFeeUnknown,
     DR_PRICE: has(ctx.drMonthly) && has(ctx.drYearly)
-      ? `${usd(ctx.drMonthly)} a month, or ${usd(ctx.drYearly)} a year`
-      : "a monthly or yearly price (shown on that page)",
+      ? w.drPrice(usd(ctx.drMonthly), usd(ctx.drYearly))
+      : w.drPriceUnknown,
+    LANGUAGES: languageNames(ctx.languages ?? [], w.lang),
     SUPPORT: ctx.supportEmail || "support@finalpassdown.com",
   };
   return text.replace(/\{([A-Z_]+)\}/g, (m, k: string) => map[k] ?? m);
+}
+
+/** The plans on sale as a table. Starter (pass_days) is paid once and never renews. */
+function plansTable(plans: GuidePlan[], w: GuideWords): string {
+  const gb = (n: number) => (n >= 1024 ? `${n / 1024} TB` : `${n} GB`);
+  const price = (n: number) => `$${Number(n).toFixed(2)}`;
+  const rows = plans.map((p) => [
+    p.name,
+    p.pass_days ? w.once(price(p.price_monthly), p.pass_days) : price(p.price_monthly),
+    p.pass_days ? "—" : price(p.price_annual) + w.perYear,
+    gb(p.storage_gb),
+    p.max_contacts < 0 ? w.unlimited : p.max_contacts,
+    p.pass_days ? w.stopsAt(gb(p.storage_gb)) : `${price(p.overage_rate)}/GB`,
+  ]);
+  return [w.tableHead, w.tableHead.map(() => "------"), ...rows].map((r) => `| ${r.join(" | ")} |`).join("\n");
+}
+
+/** Accents are dropped, so "póliza" and "poliza", "đổi gói" and "doi goi" reach the same rule. */
+export function findTopic(query: string, rules: [RegExp, string][], pack?: GuidePack | null): string | null {
+  const q = query.toLowerCase();
+  if (pack) {
+    const plain = q.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
+    for (const [pattern, key] of pack.rules) if (pattern.test(plain)) return key;
+  }
+  for (const [pattern, key] of rules) if (pattern.test(q)) return key;
+  return null;
 }
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -117,7 +196,7 @@ export const CARLOS_TOPICS: Record<string, string> = {
   "kids": `**Kids' Activities** tracks every activity for every child: type (soccer, dance, swimming, piano…), child, team or organisation, coach and phone, schedule, season dates, cost and due date, uniform or equipment, **transportation and pickup notes** (who drives, carpools), emergency contact and documents.\n\nUse the buttons at the top to filter by child.\n\nFind it at **Family Life → Kids' Activities**.`,
 
   // ── People & Contacts ──────────────────────────────────────────────
-  "legacy contact": `**Legacy Contacts** get access to your vault only after your passing or incapacitation is confirmed.\n\n**Order:** Legacy Contact #1 is the primary and is contacted first. #2 is the contingent and steps in if #1 can't. #3 and later are further backups, in order.\n\n**Invite:** adding one emails them an invitation to create their own free login linked to your account (contacts don't buy a plan).\n\n**What's always required to release access:** official end-of-life or incapacitation documents (death certificate, coroner's or police report, or medical documents).\n**Extra checks you can add:** a preset security word, a security question, a government photo ID, a notarized affidavit, an attorney's certification, a published obituary, or a hospital or hospice record.\n\n**ID check:** when you require it, the contact uploads a photo ID and Final Pass Down reviews it. Their status reads Not sent → Invite sent → ID submitted → Verified (or Rejected).\n\nAdd them at **Overview → Legacy Contacts**. How many you can add depends on your plan.`,
+  "legacy contact": `**Legacy Contacts** get access to your vault only after your passing or incapacitation is confirmed.\n\n**Order:** Legacy Contact #1 is the primary and is contacted first. #2 is the contingent and steps in if #1 can't. #3 and later are further backups, in order.\n\n**Invite:** adding one emails them an invitation to create their own free login linked to your account (contacts don't buy a plan).\n\n**What's always required to release access:** official end-of-life or incapacitation documents (death certificate, coroner's or police report, or medical documents).\n**Extra checks you can add:** a preset security word, a security question, a government photo ID, a notarized affidavit, an attorney's certification, a published obituary, or a hospital or hospice record.\n\n**ID check:** the contact verifies with Didit, our identity partner: a photo ID and a short live selfie, right after opening your invitation. When they make a claim later, a selfie on the claim page is enough. Someone who already verified with us only takes the selfie each time.\n\nAdd them at **Overview → Legacy Contacts**. How many you can add depends on your plan.`,
 
   "guardian contact": `**Guardian Contacts** can **view** the folders you personally assign to them, while you're alive. They can never download files.\n\nGood for a spouse who may need to act if you're incapacitated, an attorney who needs to see legal documents now, or an adult child you want to keep informed.\n\n• View only, always\n• You choose exactly which folders they see\n• Access starts once they've accepted your invitation and been verified\n\nThey see it on their own **Shared with me** page. Add them at **Overview → Guardian Contacts** → Add Guardian Contact, then pick the folders.`,
 
@@ -143,6 +222,8 @@ export const CARLOS_TOPICS: Record<string, string> = {
   "identity check": `**Identity verification** confirms it's really you, through our provider **Didit**:\n\n• **First time:** a photo of a **passport, driving licence or national ID card**, plus a short live selfie (about 2 minutes)\n• **After that:** just a selfie, matched to your verified ID (about 30 seconds)\n• Health insurance, tax, Social Security and firearm cards can't be used, because they don't show your photo\n\n**When it's used:** before an Emergency Recovery window opens on **Disaster Protection**, and any time you choose to verify from **Account & Profile → Security & 2FA → Identity Verification** (doing it early means Emergency Recovery later only needs a selfie).\n\n**Your data:** Didit handles the ID images and face check. Final Pass Down keeps only the result (name, date of birth, document type and country, and a one-way fingerprint of the document number), never the images. It's erased when your account is deleted.\n\nIf a check goes to review, our team decides and emails you.`,
 
   "2fa": `**Two-step verification** adds a 6-digit code at sign-in. Choose one method:\n\n1. **SMS text message** — a code texted to your phone\n2. **Email OTP** — a code emailed to you (only as strong as your email account)\n3. **Authenticator app** — Google Authenticator, Authy and the like (the strongest)\n\n**To turn it on:** **Billing & Earn → Account & Profile → Security & 2FA**, pick a method, then enter the code you receive to confirm.\n\n**Encryption:** files are encrypted in transit (TLS) and at rest (AES-256). Password Manager and Auto Pay logins are also encrypted on your device with your vault passphrase (PBKDF2, 600,000 rounds), so Final Pass Down can't read them.`,
+
+  "language": `**You can read the whole site in {LANGUAGES}.**\n\n• **On a computer:** use the language menu (the globe) at the top of the page\n• **On a phone:** open the menu; the language choice is inside it\n\nYour choice is saved on your account, so it follows you to other devices, and I answer in the same language. The emails we send you follow it too. What you type and upload is never changed. Legal documents, consent wording and exported files stay in English.`,
 
   "account": `**Account & Profile** has 4 tabs:\n\n• **Profile** — photo, name, email and phone\n• **Security & 2FA** — two-step verification and changing your password\n• **Encryption** — how your files and passwords are protected\n• **Notifications** — Email, Push and Storage Alerts (text-message notifications aren't available yet; texts are only used for sign-in codes)\n\n**Forgot your sign-in password?** Use "Forgot password" on the sign-in page to get a reset email.\n\nFind it at **Billing & Earn → Account & Profile**.`,
 
@@ -192,6 +273,7 @@ export const CARLOS_TOPICS: Record<string, string> = {
 ═══════════════════════════════════════════════════════════════════ */
 export const CARLOS_RULES: [RegExp, string][] = [
   [/\b(ask carlos)\b/, "default"],
+  [/\b(languages?|translat\w+|(in|to) (spanish|english)|spanish)\b/, "language"],
   [/\b(refunds?|money back|(delete|close|remove) (my )?account)\b/, "cancel"],
   [/\b(terms of service|privacy policy|terms|arbitration|clickwrap)\b/, "legal"],
   [/\b(death cert\w*|coroner|probate|funeral home letters?|proof of (death|passing)|confirm\w* (of )?(passing|death)|legacy claims?|claim links?|submit (a )?claim)\b/, "confirmation of passing"],
@@ -303,19 +385,14 @@ export const PAGE_TOPICS: Record<string, string> = {
 };
 
 /** The topic a question reaches, or null when nothing matches. */
-export function carlosTopic(query: string): string | null {
-  const q = query.toLowerCase();
-  for (const [pattern, key] of CARLOS_RULES) if (pattern.test(q)) return key;
-  return null;
-}
+export const carlosTopic = (query: string, pack?: GuidePack | null) => findTopic(query, CARLOS_RULES, pack);
 
-export function carlosAnswer(query: string, ctx: GuideContext = {}): string {
-  const topic = carlosTopic(query);
-  if (topic === "plans" && ctx.plansTable) {
-    return fillTokens(`**Final Pass Down plans:**\n\n${ctx.plansTable}\n\nEvery plan includes every feature; plans differ in storage and how many contacts you can add. There is no free plan.\n\nChange plan in **Billing & Earn → Usage & Billing**. Upgrades apply right away (prorated); downgrades start when your current period ends.`, ctx);
-  }
-  if (topic) return fillTokens(CARLOS_TOPICS[topic], ctx);
-  return fillTokens(`I don't have an answer for "${query}" in my guide.\n\nTry asking about:\n• A section by name (e.g. "How does the File Cabinet work?")\n• A task (e.g. "How do I add a legacy contact?")\n• Plans, storage or cancelling\n• What happens to my vault after I pass\n\nFor anything about your own account, email **{SUPPORT}** and a person will answer.`, ctx);
+export function carlosAnswer(query: string, ctx: GuideContext = {}, pack?: GuidePack | null, known?: string | null): string {
+  const topic = carlosTopic(query, pack) ?? known, w = pack?.words ?? EN_WORDS;
+  if (topic === "plans" && ctx.plans?.length) return fillTokens(`**${w.plansTitle}**\n\n${plansTable(ctx.plans, w)}\n\n${w.plansAfter}`, ctx, w);
+  if (topic === "language" && !ctx.languages?.length) return ENGLISH_ONLY;
+  if (topic) return fillTokens(pack?.topics[topic] ?? CARLOS_TOPICS[topic], ctx, w);
+  return fillTokens(w.notFound(query), ctx, w);
 }
 
 /* Suggestion chips and the page's popular questions. The test makes sure

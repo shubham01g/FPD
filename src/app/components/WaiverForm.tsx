@@ -6,6 +6,7 @@
  * keep waivers in an in-memory array that was empty on every load.
  */
 import React, { useState, useRef, useEffect } from "react";
+import { LegalLanguageNote } from "../i18n/LanguageSwitcher";
 import { Shield, CheckCircle, Edit3, X, Clock } from "lucide-react";
 import { toast } from "sonner";
 import { FPD_EMAIL } from "../utils/fpdEmails";
@@ -45,7 +46,7 @@ const SCOPE_LABELS: Record<string, string> = {
 };
 function WaiverText({ waiver }: { waiver: WaiverRecord }) {
   return (
-    <div className="space-y-5" style={{ color:"rgba(255,255,255,0.8)", fontSize:16, lineHeight:1.9 }}>
+    <div className="space-y-5" translate="no" style={{ color:"rgba(255,255,255,0.8)", fontSize:16, lineHeight:1.9 }}>
       <div className="text-center pb-4 border-b" style={{ borderColor:"rgba(91,110,225,0.1)" }}>
         <div style={{ ...DISPLAY, fontSize:22.5, color:"#FFFFFF", marginBottom:4 }}>
           White Glove Concierge Service
@@ -306,6 +307,7 @@ export function WaiverPublicPage({ token }: { token: string }) {
         {!problem && !w && <p style={{ color: "#A3ADC9" }}>Loading…</p>}
         {w && record && (
           <div className="rounded-2xl p-6" style={{ background: "#101728", border: "1px solid rgba(255,255,255,0.08)" }}>
+            <LegalLanguageNote/>
             <WaiverText waiver={record}/>
             {w.status === "signed" ? (
               <div className="flex items-center gap-2 mt-6" style={{ color: "#48BB78", fontSize: 16 }}>

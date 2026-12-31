@@ -4,9 +4,11 @@
 //   declined  the contact answers "No" (no sign-in needed: routes/public.ts)
 //   accepted  the contact answers "Yes" and signs in (routes/contactAccess.ts).
 //             If ID checks for contacts are on (Admin → Identity Checks) they
-//             must pass a Didit ID + face check FIRST (client 12-19, item 12):
-//             accepting is refused until an approved ID is on file, and the
-//             whole thing must be done within IDENTITY_DAYS of the email.
+//             must pass a Didit check FIRST (client 12-19, item 12): photo ID
+//             + face for someone new, only the face for someone whose ID is
+//             already on file (client 12-31). Accepting is refused until a
+//             check has passed since the invitation was sent, and the whole
+//             thing must be done within IDENTITY_DAYS of the email.
 //   id_verified  the contact is verified: at acceptance (new order), or when
 //             Didit approves someone who accepted under the old order
 //             (lib/identity.ts onApproved → markContactsVerified)
@@ -20,8 +22,10 @@ import {
   EMAIL_CONFIGURED, contactExpiredEmail, contactIdReminderEmail, contactResponseEmail, contactVerifiedEmail, sendEmail,
 } from "./email.ts";
 import { defaultOrigin } from "./origins.ts";
-import { contactAcceptPath, issueContactLink } from "./contactLink.ts";
+import { contactAcceptPath, issueContactLink, sameEmail } from "./contactLink.ts";
+import { checkCountsForInvite } from "./didit.ts";
 import { diditReady, identitySwitches } from "./identitySettings.ts";
+import { identityVerifiedAt, lastVerifiedAt, verifiedForInvite } from "./identity.ts";
 
 type DB = SupabaseClient;
 export type InviteEvent = "sent" | "accepted" | "declined" | "id_verified" | "expired";
@@ -66,18 +70,18 @@ async function inApp(db: DB, userId: string, title: string, message: string, typ
   if (error) console.error("contact invite: in-app notification failed:", error.message);
 }
 
-async function mail(to: string | null | undefined, msg: ReturnType<typeof contactResponseEmail>) {
+async function mail(to: string | null | undefined, msg: ReturnType<typeof contactResponseEmail>, onBehalfOf?: string) {
   if (!to || !EMAIL_CONFIGURED) return false;
-  try { await sendEmail({ to, ...msg }); return true; }
+  try { await sendEmail({ to, ...msg, onBehalfOf }); return true; }
   catch (err) { console.error("contact invite email failed:", err); return false; }
 }
 
 /** Tells the member their contact answered. `verified`: they passed the Didit
  *  check before accepting (the order since 12-19), so this one message says both. */
-export async function notifyOwnerAnswer(db: DB, contact: InviteContact, accepted: boolean, idRequired: boolean, verified = false) {
+export async function notifyOwnerAnswer(db: DB, contact: InviteContact, accepted: boolean, idRequired: boolean, verified = false, withdrew = false) {
   const o = await owner(db, contact.owner_user_id);
   const link = contactsLink(contact.contact_type);
-  const verb = accepted ? "accepted" : "declined";
+  const verb = accepted ? "accepted" : withdrew ? "withdrew from" : "declined";
   const tail = accepted
     ? (verified ? " They verified their identity with Didit first, so they are now verified."
       : idRequired ? ` They have ${IDENTITY_DAYS} days to verify their identity.` : "")
@@ -87,19 +91,42 @@ export async function notifyOwnerAnswer(db: DB, contact: InviteContact, accepted
     accepted ? "success" : "warning", `/dashboard?page=${contact.contact_type === "legacy" ? "contacts-legacy" : "contacts-guardian"}`);
   const msg = contactResponseEmail({
     ownerName: o?.full_name ?? "", contactName: contact.full_name, contactEmail: contact.email ?? "",
-    type: contact.contact_type, accepted, when: fmtDate(new Date()), idDays: IDENTITY_DAYS, link, idRequired, verified,
+    type: contact.contact_type, accepted, when: fmtDate(new Date()), idDays: IDENTITY_DAYS, link, idRequired, verified, withdrew,
   });
   await mail(o?.email, msg);
 }
 
-/** Didit approved a contact: every accepted invitation of theirs waiting for the check is now verified. */
+/**
+ * Does an open invitation of this person still need a check? Theirs are the
+ * ones linked to their sign-in, and the unanswered ones sent to their address.
+ */
+export async function inviteCheckPassed(user: { id: string; email: string }): Promise<boolean> {
+  const db = adminClient();
+  const open = () => db.from("contacts").select("email, invite_sent_at").eq("verification_status", "pending").in("contact_type", ["legacy", "guardian"]);
+  const address = user.email.trim().replace(/[\\%_]/g, "\\$&");
+  const [linked, unanswered] = await Promise.all([
+    open().eq("contact_user_id", user.id),
+    open().is("contact_user_id", null).ilike("email", `%${address}%`),
+  ]);
+  if (linked.error || unanswered.error) throw new Error(`open invitations lookup failed: ${(linked.error ?? unanswered.error)!.message}`);
+  const sent = [...(linked.data ?? []), ...(unanswered.data ?? []).filter((r) => sameEmail(r.email, user.email))]
+    .map((r) => r.invite_sent_at as string | null).filter((v): v is string => !!v)
+    .sort((a, b) => Date.parse(b) - Date.parse(a));
+  return verifiedForInvite(user.id, sent[0] ?? null);
+}
+
+/** A contact passed a check: every accepted invitation of theirs that was sent
+ *  before it and waits for it is now verified. */
 export async function markContactsVerified(contactUserId: string): Promise<number> {
   const db = adminClient();
   const now = new Date().toISOString();
+  const [idAt, lastAt] = await Promise.all([identityVerifiedAt(contactUserId), lastVerifiedAt(contactUserId)]);
+  if (!checkCountsForInvite({ idVerifiedAt: idAt, lastVerifiedAt: lastAt, sentAt: null })) return 0;
   const { data, error } = await db.from("contacts")
     .update({ verification_status: "verified", id_verified_at: now, identity_due_at: null })
     .eq("contact_user_id", contactUserId).eq("verification_status", "pending").not("accepted_at", "is", null)
     .in("contact_type", ["legacy", "guardian"])
+    .or(`invite_sent_at.is.null,invite_sent_at.lte."${lastAt}"`)
     .select("id, full_name, email, contact_type, owner_user_id");
   if (error) { console.error("contact verify failed:", error.message); return 0; }
   for (const c of (data ?? []) as InviteContact[]) {
@@ -130,7 +157,8 @@ async function reviewExtension(db: DB, c: InviteContact & { contact_user_id?: st
   }
   if (!userId) return null;
   const { data: check } = await db.from("identity_verifications").select("status, decided_at")
-    .eq("user_id", userId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+    .eq("user_id", userId).in("status", ["in_review", "approved"])
+    .order("created_at", { ascending: false }).limit(1).maybeSingle();
   if (check?.status === "in_review") return new Date(now + 86_400_000).toISOString();
   const until = Date.parse(check?.decided_at ?? "") + AFTER_REVIEW_DAYS * 86_400_000;
   return check?.status === "approved" && until > now ? new Date(until).toISOString() : null;
@@ -175,7 +203,7 @@ export async function runContactInviteSweep(): Promise<{ reminded: number; expir
     if (await mail(to, contactIdReminderEmail({
       contactName: c.full_name, ownerName: o?.full_name || o?.email || "A Final Pass Down member", type: c.contact_type,
       link, daysLeft, accepted: !!c.accepted_at,
-    }))) reminded++;
+    }), c.owner_user_id)) reminded++;
   }
 
   // Expiry: the window has passed. The invitation is cancelled and the link to

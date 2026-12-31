@@ -451,7 +451,7 @@ export function DaycareInfo() {
                         {rec.notes && (
                           <div className="notebox">
                             <div className="nk">NOTES</div>
-                            <div className="nv">{rec.notes}</div>
+                            <div translate="no" className="nv">{rec.notes}</div>
                           </div>
                         )}
                       </>

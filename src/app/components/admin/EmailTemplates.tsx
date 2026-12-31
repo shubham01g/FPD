@@ -256,7 +256,7 @@ export function EmailTemplates() {
                 </button>
                 {selected.customized && (
                   <>
-                    <button onClick={() => void toggleActive()} disabled={busy !== null} title="Off sends the standard wording, without deleting your edit"
+                    <button data-i18n="two-step" onClick={() => void toggleActive()} disabled={busy !== null} title="Off sends the standard wording, without deleting your edit"
                       className="px-3 py-2 rounded-2xl text-sm" style={{ background: selected.is_active ? "rgba(72,187,120,0.1)" : "rgba(246,173,85,0.1)", color: selected.is_active ? "#48BB78" : "#F6AD55", border: `1px solid ${selected.is_active ? "rgba(72,187,120,0.3)" : "rgba(246,173,85,0.3)"}` }}>
                       {selected.is_active ? "On" : "Off"}
                     </button>

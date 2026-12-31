@@ -16,6 +16,7 @@
  *   - documents go straight into the client's vault once it is signed.
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
 import {
   Star, LogOut, Phone, Video, Calendar, CheckCircle, Plus, X, ChevronDown, ChevronUp, Send, Clock,
   FileText, Users, Shield, Upload, AlertCircle, ExternalLink, RefreshCw,
@@ -215,7 +216,7 @@ function ClientDocuments({ client }: { client: WgClientRow }) {
           <div key={d.id} className="flex items-center gap-3 p-3 rounded-2xl" style={{ background:"rgba(255,255,255,0.03)", border:"1px solid rgba(255,255,255,0.06)" }}>
             <FileText size={14} color="#9CC7E6"/>
             <div className="flex-1 min-w-0">
-              <div className="truncate" style={{ color:"#E8EDF5", fontSize:14.5 }}>{d.name}</div>
+              <div translate="no" className="truncate" style={{ color:"#E8EDF5", fontSize:14.5 }}>{d.name}</div>
               <div style={{ color:"#8A9AB8", fontSize:12.5, ...MONO }}>{d.category.toUpperCase()} · {new Date(d.uploaded_at).toLocaleDateString("en-US", { month:"short", day:"numeric", year:"numeric" })}</div>
             </div>
             {d.url
@@ -313,7 +314,7 @@ function ClientCard({ client, onChanged }: { client: WgClientRow; onChanged: () 
                     <span style={{ color:"#E8EDF5", fontSize:14.5 }}>{fmtWhen(s.scheduled_at)}</span>
                     <span style={{ color:"#8A9AB8", fontSize:12.5, ...MONO }}>{s.status.toUpperCase()}{s.duration_minutes ? ` · ${s.duration_minutes} MIN` : ""}</span>
                   </div>
-                  {s.notes && <div style={{ color:"#8A9AB8", fontSize:13.5, marginTop:4, whiteSpace:"pre-wrap" }}>{s.notes}</div>}
+                  {s.notes && <div translate="no" style={{ color:"#8A9AB8", fontSize:13.5, marginTop:4, whiteSpace:"pre-wrap" }}>{s.notes}</div>}
                   {s.status === "scheduled" && (
                     <div className="flex gap-2 mt-2 flex-wrap">
                       <StartButton session={s} client={client}/>
@@ -520,7 +521,7 @@ export function ConciergePortal({ employee, onSignOut }: { employee: ConciergeEm
             <h1 style={{ ...DISPLAY, fontSize:22.5, color:"#E8EDF5" }}>{tab === "clients" ? "My Assigned Clients" : tab === "schedule" ? "Upcoming Sessions" : "Authorization Waivers"}</h1>
             <div style={{ color:"#6B7FA8", fontSize:12.5, ...MONO }}>{employee.name} · {ROLE_LABELS[employee.role]}</div>
           </div>
-          <button onClick={() => void load()} style={{ ...BTN, background:"rgba(91,167,214,0.08)", color:"#9CC7E6" }}><RefreshCw size={13}/> Refresh</button>
+          <div className="flex items-center gap-2"><LanguageSwitcher/><button onClick={() => void load()} style={{ ...BTN, background:"rgba(91,167,214,0.08)", color:"#9CC7E6" }}><RefreshCw size={13}/> Refresh</button></div>
         </header>
 
         <main className="flex-1 overflow-y-auto p-5 space-y-4" style={{ background:"#070A12" }}>

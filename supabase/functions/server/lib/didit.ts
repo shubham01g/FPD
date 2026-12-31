@@ -129,6 +129,25 @@ export function namesMatch(a: string | null | undefined, b: string | null | unde
   return x.some((t) => y.has(t));
 }
 
+/** Accounts are for adults only (client 12-27). */
+export const MIN_AGE = 18;
+
+/** Under 18 on `now`? Unknown or unreadable dates are not called under age. */
+export function isUnderAge(dateOfBirth: string | null | undefined, now = new Date()): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateOfBirth ?? "");
+  if (!m) return false;
+  const turns = `${Number(m[1]) + MIN_AGE}-${m[2]}-${m[3]}`;
+  return turns > now.toISOString().slice(0, 10);
+}
+
+/** The same document on two accounts: clearly one person only when both
+ *  records have the same date of birth and a matching name. */
+export function samePerson(
+  a: { fullName: string | null; dateOfBirth: string | null }, b: { fullName: string | null; dateOfBirth: string | null },
+): boolean {
+  return !!a.dateOfBirth && a.dateOfBirth === b.dateOfBirth && namesMatch(a.fullName, b.fullName);
+}
+
 function num(v: unknown): number | null {
   const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN;
   return Number.isFinite(n) ? n : null;
@@ -185,11 +204,30 @@ export function summarizeDecision(decision: any): DecisionSummary {
   };
 }
 
+/**
+ * The outcome of a claimant's ID check on a legacy claim. Anything unclear goes
+ * to the claim's human reviewer rather than blocking a grieving family.
+ */
+export function claimIdentityOutcome(
+  s: Pick<DecisionSummary, "status" | "docType" | "dateOfBirth" | "fullName">,
+  o: { expectedName: string; holdersDocument: boolean; faceIncomplete?: boolean },
+): { status: string; reviewReason: string | null } {
+  if (s.status === "pending") return { status: "pending", reviewReason: null };
+  if (isRefusedDocument(s.docType)) return { status: "declined", reviewReason: "document_not_accepted" };
+  if (s.status !== "approved" && s.status !== "in_review") return { status: s.status, reviewReason: null };
+  if (isUnderAge(s.dateOfBirth)) return { status: "declined", reviewReason: "under_18" };
+  if (o.faceIncomplete) return { status: "in_review", reviewReason: "face_results_incomplete" };
+  if (o.holdersDocument) return { status: "in_review", reviewReason: "document_of_account_holder" };
+  if (!namesMatch(o.expectedName, s.fullName)) return { status: "in_review", reviewReason: "name_differs_from_claim" };
+  return { status: s.status, reviewReason: null };
+}
+
 /** Review reasons, worded for admins and for the member's email. */
 export const REVIEW_REASON_TEXT: Record<string, string> = {
   document_not_accepted: "This type of document isn't accepted. Please use a passport, driving licence or national ID card.",
   face_results_incomplete: "Didit approved the session but not every face result passed.",
   differs_from_id_on_file: "The name or date of birth differs from the ID already on file for this member.",
+  under_18: "Final Pass Down is only for people aged 18 or older.",
   document_used_by_another: "The same document was already used by another Final Pass Down account.",
 };
 
@@ -232,12 +270,24 @@ export function checkCountsForGrant(checkCreatedAt: string | null | undefined, g
 }
 
 /**
- * Which Didit workflow a new check uses. A first check is always the full ID
- * check. With an approved ID on file, Emergency Recovery and the monthly check
- * need only "same face as before" (biometric), if that workflow is configured.
+ * Which Didit workflow a new check uses (client 12-31): the first check scans
+ * the ID (front and back) and the face. With an approved ID on file, every
+ * later check, whatever it is for, only scans the face (biometric).
  */
-export function chooseWorkflow(o: { purpose: IdentityPurpose; kycOnFile: boolean; biometricConfigured: boolean }): "kyc" | "biometric" {
-  return o.kycOnFile && o.biometricConfigured && (o.purpose === "emergency_recovery" || o.purpose === "periodic") ? "biometric" : "kyc";
+export function chooseWorkflow(o: { kycOnFile: boolean; biometricConfigured: boolean }): "kyc" | "biometric" {
+  return o.kycOnFile && o.biometricConfigured ? "biometric" : "kyc";
+}
+
+/**
+ * Has this person proved who they are for an invitation sent at `sentAt`
+ * (client 12-31)? Being verified already isn't enough: they scan their face
+ * once more for a new invitation. Any check passed since it was sent counts,
+ * so someone new who just did the full ID check isn't asked twice.
+ */
+export function checkCountsForInvite(o: { idVerifiedAt: string | null; lastVerifiedAt: string | null; sentAt: string | null }): boolean {
+  if (!o.idVerifiedAt || !o.lastVerifiedAt) return false;
+  const sent = Date.parse(o.sentAt ?? "");
+  return !Number.isFinite(sent) || Date.parse(o.lastVerifiedAt) >= sent;
 }
 
 // ─── Monthly face check on a random date (client 12-19, item 2) ───────────
