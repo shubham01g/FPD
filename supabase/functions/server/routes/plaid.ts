@@ -9,8 +9,9 @@
 //   DELETE /items/:id?deleteRecords=1        disconnect; rows kept unless deleteRecords
 //
 // Every route requires: the plaidConnect flag on (System → Settings →
-// Feature Flags), Plaid configured, an active plan, and an account that is
-// not marked deceased. Mounted behind requireSecondFactor (index.tsx).
+// Feature Flags) or an account on PLAID_TEST_EMAILS, Plaid configured, an
+// active plan, and an account that is not marked deceased. Mounted behind
+// requireSecondFactor (index.tsx).
 //
 // Owner decisions 2026-12-08: snapshot model (Identity at link, Balance only
 // on Refresh), every paid plan including Starter, connection cut on death.
@@ -29,10 +30,12 @@ import {
   getIdentity,
   getInstitutionName,
   isPlaidConfigured,
+  isPlaidTester,
   PlaidError,
   plaidEnv,
   plaidRedirectUri,
   plaidWebhookUrl,
+  removeItem,
 } from "../lib/plaid.ts";
 import { PLAID_CONSENT_VERSION, plaidConsent, plaidConsentText } from "../lib/plaidConsent.ts";
 import { applyBalances, type PlaidItemRow, removeConnection, syncAccounts } from "../lib/plaidItems.ts";
@@ -54,6 +57,11 @@ async function flagOn(): Promise<boolean> {
   return flags.plaidConnect === true;
 }
 
+/** Open to everyone by the flag, or to this account as a tester. */
+async function availableTo(user: AuthedUser): Promise<boolean> {
+  return isPlaidTester(user.email) || await flagOn();
+}
+
 /** Same rule as the plan wall in App.tsx: no plan, a cancelled plan, or an
  *  ended Starter pass means no access. Deceased accounts are frozen. */
 export function memberBlockReason(
@@ -70,7 +78,7 @@ export function memberBlockReason(
 }
 
 async function gate(c: Context, user: AuthedUser): Promise<Response | null> {
-  if (!(await flagOn())) return c.json({ error: "Bank connections are not available yet.", code: "disabled" }, 403);
+  if (!(await availableTo(user))) return c.json({ error: "Bank connections are not available yet.", code: "disabled" }, 403);
   if (!isPlaidConfigured()) return c.json({ error: "Bank connections aren't set up yet.", code: "not_configured" }, 503);
   const db = adminClient();
   const [{ data: u }, { data: pass }] = await Promise.all([
@@ -137,7 +145,7 @@ function publicItem(i: PlaidItemRow, linkedCount: number) {
 // ── GET /status ─────────────────────────────────────────────────────────
 plaidRoute.get("/status", async (c) => {
   const user = c.get("user" as never) as AuthedUser;
-  const enabled = (await flagOn()) && isPlaidConfigured();
+  const enabled = isPlaidConfigured() && (await availableTo(user));
   if (!enabled) return c.json({ enabled: false });
   try {
     const db = adminClient();
@@ -224,6 +232,8 @@ plaidRoute.post("/exchange", async (c) => {
     return c.json({ error: "Missing bank sign-in" }, 400);
   }
   const db = adminClient();
+  // Set while Plaid holds a connection that isn't saved here yet.
+  let unsavedToken: string | null = null;
   try {
     const consentId = await hasConsented(user.id);
     if (!consentId) return c.json({ error: "Please accept the agreement first.", code: "consent_required" }, 409);
@@ -243,6 +253,7 @@ plaidRoute.post("/exchange", async (c) => {
     }
 
     const { access_token, item_id } = await exchangePublicToken(body.public_token);
+    unsavedToken = access_token;
     const identity = await getIdentity(access_token);
     const institutionId = identity.item?.institution_id ?? claimedInstitution;
     const institutionName = (institutionId ? await getInstitutionName(institutionId) : null)
@@ -260,11 +271,17 @@ plaidRoute.post("/exchange", async (c) => {
       last_refreshed_at: null,
     }).select("*").single();
     if (error || !inserted) throw new Error(`plaid_items insert: ${error?.message}`);
+    unsavedToken = null;
 
     const result = await syncAccounts(inserted as PlaidItemRow, identity.accounts, institutionName);
     await audit(user, "plaid.link", inserted.id, { institution: institutionName, accounts: identity.accounts.length, env: plaidEnv() });
     return c.json({ item: publicItem(inserted as PlaidItemRow, result.added + result.updated), ...result });
   } catch (err) {
+    // Nothing here points at the connection, so nobody could ever disconnect
+    // it: end it at Plaid rather than leave the bank linked.
+    if (unsavedToken) {
+      await removeItem(unsavedToken).catch((e) => console.error("plaid: could not remove an unsaved item:", (e as Error).message));
+    }
     return plaidFailure(c, err);
   }
 });
@@ -285,7 +302,7 @@ plaidRoute.post("/items/:id/refresh", async (c) => {
       nextRefreshAt: new Date(last + REFRESH_INTERVAL_MS).toISOString() }, 429);
   }
   try {
-    const res = await getBalance(await decryptAccessToken(item.access_token_encrypted));
+    const res = await getBalance(await decryptAccessToken(item.access_token_encrypted), item.institution_id);
     const now = new Date();
     const { updated } = await applyBalances(item, res.accounts, now);
     await adminClient().from("plaid_items").update({ last_refreshed_at: now.toISOString(), error_code: null }).eq("id", item.id);
