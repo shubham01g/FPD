@@ -503,7 +503,7 @@ const T_contact_invite = (v: Vars, r: Vars): Rendered => ({
         <td style="padding-right:10px;"><a href="${v.accept_link}" style="display:inline-block;padding:12px 26px;background:${BRAND};color:#ffffff;text-decoration:none;border-radius:8px;font-weight:700;">Yes, I accept</a></td>
         <td><a href="${v.decline_link}" style="display:inline-block;padding:11px 24px;background:#ffffff;color:#1f2328;text-decoration:none;border-radius:8px;font-weight:600;border:1px solid #c9ced6;">No, I decline</a></td>
       </tr></table>
-      <p style="margin:0 0 16px;padding:14px 16px;background:#f4f5f7;border-radius:8px;line-height:1.6;"><strong>If you accept:</strong> we put security first. After pressing Yes you sign in (or create a free sign-in) with this email address and verify your identity with a quick scan of your photo ID (passport, driving licence or national ID card) and a selfie, through our verification partner Didit. Then you confirm that you accept. Please verify right away: you have <strong>${v.id_days} days</strong> from this email to finish, or the invitation is cancelled. You must be 18 or older to accept.</p>
+      <p style="margin:0 0 16px;padding:14px 16px;background:#f4f5f7;border-radius:8px;line-height:1.6;"><strong>If you accept:</strong> we put security first. After pressing Yes you sign in (or create a free sign-in) with this email address and verify your identity with a quick scan of your photo ID (passport, driving licence or national ID card) and a selfie, through our verification partner Didit. If we verified you before, it's only the selfie. Then you confirm that you accept. Please verify right away: you have <strong>${v.id_days} days</strong> from this email to finish, or the invitation is cancelled. You must be 18 or older to accept.</p>
       ${P(`Either way, ${v.owner_name} is told your answer, and it is kept on record.`)}
       ${SMALL(`These buttons work for ${v.days} days. If you don't know ${v.owner_name}, choose "No, I decline" or ignore this email.`)}
       <p style="margin:0;color:#6e7781;font-size:13px;word-break:break-all;">Accept link: ${v.accept_link}</p>`,
@@ -602,8 +602,8 @@ export function contactIdReminderEmail(o: { contactName: string; ownerName: stri
     : `You have ${o.daysLeft} days left. After that the invitation is cancelled.`;
   // Accepted under the old order (before 12-19): only the ID check is left.
   const lead = o.accepted
-    ? `You accepted ${o.ownerName}'s invitation to be their ${roleName(o.type)}. To finish, verify your identity with a photo ID and a selfie. It takes about two minutes.`
-    : `${o.ownerName} named you as their ${roleName(o.type)}. To accept, sign in, verify your identity with a photo ID and a selfie (about two minutes), then confirm. This link replaces the one in the first email.`;
+    ? `You accepted ${o.ownerName}'s invitation to be their ${roleName(o.type)}. To finish, verify your identity with a photo ID and a selfie, or only the selfie if we verified you before. It takes about two minutes.`
+    : `${o.ownerName} named you as their ${roleName(o.type)}. To accept, sign in, verify your identity with a photo ID and a selfie (about two minutes), or only the selfie if we verified you before, then confirm. This link replaces the one in the first email.`;
   return build("contact_id_reminder", {
     contact_name: o.contactName, owner_name: o.ownerName, role: roleName(o.type), link: o.link, deadline, lead,
   }, T_contact_id_reminder);
@@ -796,7 +796,7 @@ export const EMAIL_CATALOG: Record<string, CatalogEntry> = {
   },
   contact_id_reminder: {
     render: T_contact_id_reminder, vars: ["contact_name", "link", "deadline", "lead"], note: "{{lead}} says what is left to do, and changes if they accepted before the ID check came first.",
-    sample: { contact_name: "Sarah Johnson", link: LINK("/contact-accept/example?answer=yes"), deadline: "You have 2 days left. After that the invitation is cancelled.", lead: "James Doe named you as their Legacy Contact. To accept, sign in, verify your identity with a photo ID and a selfie (about two minutes), then confirm. This link replaces the one in the first email." },
+    sample: { contact_name: "Sarah Johnson", link: LINK("/contact-accept/example?answer=yes"), deadline: "You have 2 days left. After that the invitation is cancelled.", lead: "James Doe named you as their Legacy Contact. To accept, sign in, verify your identity with a photo ID and a selfie (about two minutes), or only the selfie if we verified you before, then confirm. This link replaces the one in the first email." },
   },
   legacy_claim: {
     render: T_claim_link, vars: ["claimant_name", "deceased_name", "claim_ref", "link", "expires", "note", "lead", "button_label", "more_docs"],

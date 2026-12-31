@@ -1,6 +1,7 @@
 // deno test --no-config supabase/functions/server/lib/didit.test.ts
 import {
   checkCountsForGrant,
+  checkCountsForInvite,
   claimIdentityOutcome,
   chooseWorkflow,
   deleteWarnings,
@@ -165,17 +166,20 @@ Deno.test("emergency recovery: window length, pending grant, fresh check per gra
 });
 
 Deno.test("workflow: first check is the full ID check; recovery with an ID on file is face-only", () => {
-  eq(chooseWorkflow({ purpose: "settings", kycOnFile: false, biometricConfigured: true }), "kyc", "settings, no ID");
-  eq(chooseWorkflow({ purpose: "emergency_recovery", kycOnFile: false, biometricConfigured: true }), "kyc", "recovery, no ID");
-  eq(chooseWorkflow({ purpose: "emergency_recovery", kycOnFile: true, biometricConfigured: true }), "biometric", "recovery, ID on file");
-  eq(chooseWorkflow({ purpose: "emergency_recovery", kycOnFile: true, biometricConfigured: false }), "kyc", "no biometric workflow set");
+  eq(chooseWorkflow({ kycOnFile: false, biometricConfigured: true }), "kyc", "someone new: ID + face");
+  eq(chooseWorkflow({ kycOnFile: true, biometricConfigured: true }), "biometric", "ID on file: only the face");
+  eq(chooseWorkflow({ kycOnFile: true, biometricConfigured: false }), "kyc", "no biometric workflow set");
   ok(isPurpose("settings") && isPurpose("emergency_recovery") && !isPurpose("live") && !isPurpose(undefined), "purposes");
 });
 
-Deno.test("workflow: the monthly check is face-only with an ID on file, a full ID check without", () => {
-  eq(chooseWorkflow({ purpose: "periodic", kycOnFile: true, biometricConfigured: true }), "biometric", "periodic, ID on file");
-  eq(chooseWorkflow({ purpose: "periodic", kycOnFile: false, biometricConfigured: true }), "kyc", "periodic, no ID");
-  eq(chooseWorkflow({ purpose: "onboarding", kycOnFile: true, biometricConfigured: true }), "kyc", "onboarding stays a full ID check");
+Deno.test("invitation: a verified person still scans their face, someone who just verified isn't asked twice", () => {
+  const sentAt = "2026-12-31T10:00:00Z", before = "2026-12-20T10:00:00Z", after = "2026-12-31T10:05:00+00:00";
+  eq(checkCountsForInvite({ idVerifiedAt: null, lastVerifiedAt: null, sentAt }), false, "nobody verified yet");
+  eq(checkCountsForInvite({ idVerifiedAt: before, lastVerifiedAt: before, sentAt }), false, "verified before the invitation");
+  eq(checkCountsForInvite({ idVerifiedAt: before, lastVerifiedAt: after, sentAt }), true, "face check since the invitation");
+  eq(checkCountsForInvite({ idVerifiedAt: after, lastVerifiedAt: after, sentAt }), true, "full ID check since the invitation");
+  eq(checkCountsForInvite({ idVerifiedAt: null, lastVerifiedAt: after, sentAt }), false, "a face check without an approved ID");
+  eq(checkCountsForInvite({ idVerifiedAt: before, lastVerifiedAt: before, sentAt: null }), true, "no date on the invitation");
   ok(isPurpose("periodic"), "periodic is a purpose");
 });
 
@@ -227,13 +231,15 @@ Deno.test("same document on two accounts: one person only with the same birth da
 
 Deno.test("legacy claim: a clean pass, and what goes to the claim reviewer instead", () => {
   const pass = { status: "approved", docType: "Passport", dateOfBirth: "1980-05-01", fullName: "Sarah J Doe" };
-  const o = { expectedName: "Sarah Doe", holdersDocument: false };
+  const o = { expectedName: "Sarah Doe", holdersDocument: false, faceIncomplete: false };
   const out = (s: Partial<typeof pass>, over: Partial<typeof o> = {}) => claimIdentityOutcome({ ...pass, ...s }, { ...o, ...over });
   eq(out({}), { status: "approved", reviewReason: null }, "clean pass");
   eq(out({}, { expectedName: "Mark Smith" }), { status: "in_review", reviewReason: "name_differs_from_claim" }, "someone else's name");
   eq(out({}, { holdersDocument: true }), { status: "in_review", reviewReason: "document_of_account_holder" }, "the account holder's own ID");
   eq(out({ dateOfBirth: "2015-01-01" }), { status: "declined", reviewReason: "under_18" }, "a child");
   eq(out({ docType: "Tax card" }), { status: "declined", reviewReason: "document_not_accepted" }, "no photo on the document");
+  eq(out({}, { faceIncomplete: true }), { status: "in_review", reviewReason: "face_results_incomplete" }, "face check not fully passed");
+  eq(out({ status: "declined" }, { faceIncomplete: true }), { status: "declined", reviewReason: null }, "a declined face check stays declined");
   eq(out({ status: "declined" }), { status: "declined", reviewReason: null }, "declined by Didit");
   eq(out({ status: "abandoned" }), { status: "abandoned", reviewReason: null }, "not finished");
   eq(out({ status: "pending" }, { expectedName: "Mark Smith" }), { status: "pending", reviewReason: null }, "still running");

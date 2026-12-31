@@ -19,8 +19,10 @@ export type InviteCheck =
   | {
       ok: true; kind: "legacy" | "guardian"; contactName: string; ownerName: string; alreadyAccepted: boolean;
       verified?: boolean; idRequired?: boolean; idDays?: number;
-      /** An approved ID check is already on this sign-in. */
+      /** They passed a check since this invitation was sent: nothing left to verify. */
       idOnFile?: boolean;
+      /** Their ID was verified before, so the check is only a selfie (client 12-31). */
+      faceOnly?: boolean;
       /** Verify and accept by this date, or the invitation is cancelled. */
       identityDueAt?: string | null;
     }

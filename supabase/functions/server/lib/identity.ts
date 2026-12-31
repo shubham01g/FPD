@@ -10,6 +10,7 @@ import { EMAIL_CONFIGURED, identityDecisionEmail, recoveryOpenEmail, sendEmail }
 import { defaultOrigin } from "./origins.ts";
 import {
   checkCountsForGrant,
+  checkCountsForInvite,
   grantAwaitsIdentity,
   isRefusedDocument,
   isUnderAge,
@@ -116,6 +117,12 @@ export async function lastVerifiedAt(userId: string): Promise<string | null> {
     .eq("user_id", userId).eq("status", "approved").not("decided_at", "is", null)
     .order("decided_at", { ascending: false }).limit(1).maybeSingle();
   return (data?.decided_at as string | undefined) ?? null;
+}
+
+/** Has this person passed a check since an invitation was sent (`sentAt`)? */
+export async function verifiedForInvite(userId: string, sentAt: string | null): Promise<boolean> {
+  const [idVerifiedAt, lastAt] = await Promise.all([identityVerifiedAt(userId), lastVerifiedAt(userId)]);
+  return checkCountsForInvite({ idVerifiedAt, lastVerifiedAt: lastAt, sentAt });
 }
 
 /**
@@ -247,15 +254,13 @@ export async function applyDecision(row: IdentityRow, decision: any): Promise<Id
 }
 
 /** What an approval unlocks. Every passed check moves the monthly check to a
- *  new random date; Emergency Recovery opens its window; any approved ID check
- *  verifies the contact invitations this person accepted. */
+ *  new random date; Emergency Recovery opens its window; any approved check of
+ *  someone with an approved ID verifies the contact invitations they accepted. */
 export async function onApproved(row: IdentityRow): Promise<void> {
   await recordVerified(row.user_id);
   if (row.purpose === "emergency_recovery") await openRecoveryWindow(row);
-  if (row.workflow === "kyc") {
-    const { markContactsVerified } = await import("./contactInvites.ts");
-    await markContactsVerified(row.user_id);
-  }
+  const { markContactsVerified } = await import("./contactInvites.ts");
+  await markContactsVerified(row.user_id);
 }
 
 /**

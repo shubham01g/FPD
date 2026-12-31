@@ -428,7 +428,7 @@ pub.get("/legacy-claim/:token", async (c) => {
   }
 
   const { contact_id: _c, secret_attempts: _a, secret_verified_at: _v, secret_locked_at: _l, ...rest } = claim;
-  return c.json({ claim: { ...rest, open: CLAIM_OPEN_STATUSES.includes(claim.status), security: await claimSecurity(claim), identity: publicClaimIdentity(await claimIdentity(claim.id)) } });
+  return c.json({ claim: { ...rest, open: CLAIM_OPEN_STATUSES.includes(claim.status), security: await claimSecurity(claim), identity: await publicClaimIdentity(claim) } });
 });
 
 // POST /public/legacy-claim/:token/verify { word, answer } — the claimant's
@@ -487,7 +487,7 @@ pub.post("/legacy-claim/:token/verify", async (c) => {
 // The claimant's ID check with Didit (client 12-30, item 1), in place of an
 // uploaded photo of their ID.
 //   POST /public/legacy-claim/:token/identity { consentText } → { satisfied } | { url }
-//   GET  /public/legacy-claim/:token/identity → { status, reviewReason, done }
+//   GET  /public/legacy-claim/:token/identity → { status, reviewReason, done, faceOnly }
 // The page opens Didit in a new tab and polls the GET until it's decided.
 pub.post("/legacy-claim/:token/identity", async (c) => {
   const { data: claim, error } = await claimByToken(c.req.param("token"));
@@ -502,7 +502,7 @@ pub.post("/legacy-claim/:token/identity", async (c) => {
   if (!security.passed) return c.json({ error: "Please answer the security check first." }, 403);
 
   const { consentText } = await c.req.json().catch(() => ({}));
-  const r = await startClaimIdentity(claim.id, typeof consentText === "string" ? consentText : "", returnSite(c.req.header("Origin")));
+  const r = await startClaimIdentity(claim, typeof consentText === "string" ? consentText : "", returnSite(c.req.header("Origin")));
   if (!r.ok) return c.json({ error: r.error }, r.status);
   return c.json(r.satisfied ? { satisfied: true } : { satisfied: false, url: r.url });
 });
@@ -512,7 +512,7 @@ pub.get("/legacy-claim/:token/identity", async (c) => {
   if (error) return c.json({ error: error.message }, 500);
   if (!claim) return c.json({ error: "This claim link is not valid." }, 404);
   if (new Date(claim.token_expires_at).getTime() < Date.now()) return c.json({ error: "This claim link has expired." }, 410);
-  return c.json(publicClaimIdentity(await claimIdentity(claim.id)));
+  return c.json(await publicClaimIdentity(claim));
 });
 
 // POST /public/legacy-claim/:token — multipart form: fullName, email, phone,

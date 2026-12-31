@@ -544,7 +544,7 @@ function ClaimForm({ t, token }: { t: ClaimToken; token: string }) {
               <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                 {[
                   { icon: <FileText size={14} />,       label: "End-of-Life / Incapacitation Documents", req: true, note: "Official certified coroner's report, police report, death certificate, or medical documents" },
-                  { icon: <UserCheck size={14} />,      label: "Verify Your Identity",        req: true,  note: "A passport, driver's license or ID card and a short selfie, checked online by Didit" },
+                  { icon: <UserCheck size={14} />,      label: "Verify Your Identity",        req: true,  note: t.identity.faceOnly ? "A short live selfie, matched to the ID you verified before (about 30 seconds)." : "A passport, driver's license or ID card and a short selfie, checked online by Didit" },
                   { icon: <FileCheck size={14} />,      label: "Last Will & Testament",       req: false, note: "Notarized copy if you have one"                                },
                   { icon: <FilePlus size={14} />,       label: "Power of Attorney",           req: false, note: "If applicable to your role"                                    },
                   { icon: <Archive size={14} />,        label: "Obituary",                    req: false, note: "Newspaper, funeral home listing, or news article"              },

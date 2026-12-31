@@ -67,9 +67,9 @@ export function IdentityVerifyDialog({ open, onClose, purpose, returnPath, onSat
 
   if (!open) return null;
 
-  // Emergency Recovery and the monthly check need only a selfie when an ID is
-  // on file (the server decides: lib/didit.ts chooseWorkflow).
-  const faceOnly = (purpose === "emergency_recovery" || purpose === "periodic") && idOnFile === true;
+  // With an ID on file every check is only a selfie (the server decides:
+  // lib/didit.ts chooseWorkflow).
+  const faceOnly = idOnFile === true;
 
   async function start() {
     setStep("starting"); setError("");
