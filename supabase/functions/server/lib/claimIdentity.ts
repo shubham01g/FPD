@@ -1,17 +1,24 @@
 // The Didit ID check inside a legacy claim (client 12-30, item 1). The
-// claimant has no account: the secret claim link is their credential, so the
+// claimant doesn't sign in: the secret claim link is their credential, so the
 // check belongs to the claim (table legacy_claim_identity), not to a user.
+//
+// Someone new scans their ID and face. A Legacy Contact whose ID we verified
+// before (when they accepted the invitation, or as a member) only scans their
+// face, matched to that ID check (client 12-31).
 //
 // Outcome rules are pure and tested (didit.ts claimIdentityOutcome). A check
 // "in review" lets the claimant submit: a person reviews every claim anyway,
 // and sees why the check wasn't a clean pass (Admin → Legacy Claims).
 import { adminClient } from "./supabaseAdmin.ts";
-import { claimIdentityOutcome, mapStatus, sha256Hex, summarizeDecision } from "./didit.ts";
-import { diditConfig, diditFetch, eraseDiditSession, fetchDecision, RECONCILE_AFTER_MS } from "./identity.ts";
+import { chooseWorkflow, claimIdentityOutcome, mapStatus, sha256Hex, summarizeDecision } from "./didit.ts";
+import { diditConfig, diditFetch, eraseDiditSession, fetchDecision, type IdentityRow, kycOnFile, RECONCILE_AFTER_MS } from "./identity.ts";
 
 export interface ClaimIdentityRow {
   id: string;
   claim_id: string;
+  workflow: string;
+  /** Face checks only: the claimant's own ID check the selfie is matched to. */
+  reference_id: string | null;
   didit_session_id: string | null;
   status: string;
   didit_status: string | null;
@@ -32,9 +39,24 @@ const UNAVAILABLE = "The identity check service is temporarily unavailable. Plea
 export const claimIdentityDone = (row: Pick<ClaimIdentityRow, "status"> | null) =>
   row?.status === "approved" || row?.status === "in_review";
 
+/**
+ * The claimant's own approved ID check, if they are a contact with a sign-in
+ * that has one. Then the claim only needs their face.
+ */
+async function referenceCheck(contactId: string | null): Promise<IdentityRow | null> {
+  if (!contactId || !diditConfig().biometricWorkflowId) return null;
+  const { data } = await adminClient().from("contacts").select("contact_user_id").eq("id", contactId).maybeSingle();
+  const kyc = data?.contact_user_id ? await kycOnFile(data.contact_user_id as string) : null;
+  return kyc?.status === "approved" ? kyc : null;
+}
+
 /** What the claim page may know. Never the name or date of birth on the ID. */
-export const publicClaimIdentity = (row: ClaimIdentityRow | null) =>
-  row ? { status: row.status, reviewReason: row.review_reason, done: claimIdentityDone(row) } : { status: "none", reviewReason: null, done: false };
+export async function publicClaimIdentity(claim: { id: string; contact_id: string | null }) {
+  const row = await claimIdentity(claim.id);
+  const done = claimIdentityDone(row);
+  const faceOnly = done ? row?.workflow === "biometric" : !!(await referenceCheck(claim.contact_id));
+  return { status: row?.status ?? "none", reviewReason: row?.review_reason ?? null, done, faceOnly };
+}
 
 /** The check that counts for this claim: a pass, else one in review, else the newest. */
 export async function claimIdentity(claimId: string): Promise<ClaimIdentityRow | null> {
@@ -80,8 +102,21 @@ export async function applyClaimDecision(row: ClaimIdentityRow, decision: any): 
   if (claimErr) throw new Error(`claim lookup failed: ${claimErr.message}`);
   if (!claim) return row;
 
+  // A face check carries no document: who they are comes from the ID check the
+  // selfie was matched to, and is held to the same rules below.
+  const face = row.workflow === "biometric";
+  let reference: IdentityRow | null = null;
+  if (face && row.reference_id) {
+    const { data, error } = await db.from("identity_verifications").select("*").eq("id", row.reference_id).maybeSingle();
+    if (error) throw new Error(`claim reference lookup failed: ${error.message}`);
+    reference = data as IdentityRow | null;
+  }
+  const id = face
+    ? { docType: reference?.doc_type ?? null, docCountry: reference?.doc_country ?? null, fullName: reference?.full_name ?? null, dateOfBirth: reference?.date_of_birth ?? null }
+    : { docType: s.docType, docCountry: s.docCountry, fullName: s.fullName, dateOfBirth: s.dateOfBirth };
   const { pepper } = diditConfig();
-  const docHash = s.docNumber && pepper ? await sha256Hex(`${pepper}:${s.docNumber}`) : null;
+  const docHash = face ? reference?.doc_number_hash ?? null
+    : s.docNumber && pepper ? await sha256Hex(`${pepper}:${s.docNumber}`) : null;
   let holdersDocument = false;
   if (docHash) {
     const { data, error } = await db.from("identity_verifications").select("id")
@@ -89,12 +124,16 @@ export async function applyClaimDecision(row: ClaimIdentityRow, decision: any): 
     if (error) throw new Error(`claim document lookup failed: ${error.message}`);
     holdersDocument = Boolean(data?.length);
   }
-  const { status, reviewReason } = claimIdentityOutcome(s, { expectedName: await expectedName(claim), holdersDocument });
+  const { status, reviewReason } = claimIdentityOutcome({ status: s.status, ...id }, {
+    expectedName: await expectedName(claim), holdersDocument,
+    // The ID check was deleted or withdrawn meanwhile, or not every face result passed.
+    faceIncomplete: face && (reference?.status !== "approved" || (s.status === "approved" && !s.faceResultsApproved)),
+  });
 
   const now = new Date().toISOString();
   const { data: updated, error } = await db.from("legacy_claim_identity").update({
     status, review_reason: reviewReason, didit_status: s.diditStatus || row.didit_status,
-    doc_type: s.docType, doc_country: s.docCountry, full_name: s.fullName, date_of_birth: s.dateOfBirth, doc_number_hash: docHash,
+    doc_type: id.docType, doc_country: id.docCountry, full_name: id.fullName, date_of_birth: id.dateOfBirth, doc_number_hash: docHash,
     liveness_score: s.livenessScore, face_match_score: s.faceMatchScore, warnings: s.warnings,
     updated_at: now, ...(status !== "pending" ? { decided_at: now } : {}),
     // The webhook and the page's own check can arrive together: only one writes.
@@ -106,9 +145,9 @@ export async function applyClaimDecision(row: ClaimIdentityRow, decision: any): 
   }
 
   const event = ({
-    approved: "Claimant's ID and selfie confirmed by Didit",
-    in_review: "Claimant's ID check needs a look by the claim reviewer (Didit)",
-    declined: "Claimant's ID check was not approved (Didit)",
+    approved: face ? "Claimant's face matched to their verified ID by Didit" : "Claimant's ID and selfie confirmed by Didit",
+    in_review: `Claimant's ${face ? "face" : "ID"} check needs a look by the claim reviewer (Didit)`,
+    declined: `Claimant's ${face ? "face" : "ID"} check was not approved (Didit)`,
   } as Record<string, string>)[status];
   if (event) {
     await db.from("legacy_claim_events").insert({
@@ -124,7 +163,8 @@ export type StartClaimCheck =
   | { ok: false; error: string; status: 400 | 409 | 429 | 500 | 502 | 503 };
 
 /** Opens a Didit session for the claimant, or says it isn't needed. */
-export async function startClaimIdentity(claimId: string, consent: string, site: string): Promise<StartClaimCheck> {
+export async function startClaimIdentity(claim: { id: string; contact_id: string | null }, consent: string, site: string): Promise<StartClaimCheck> {
+  const claimId = claim.id;
   const current = await claimIdentity(claimId);
   if (claimIdentityDone(current)) return { ok: true, satisfied: true };
 
@@ -142,26 +182,42 @@ export async function startClaimIdentity(claimId: string, consent: string, site:
   }
 
   const now = new Date().toISOString();
+  const reference = await referenceCheck(claim.contact_id);
+  let kind: { workflow: string; reference_id: string | null } = {
+    workflow: chooseWorkflow({ kycOnFile: !!reference, biometricConfigured: !!cfg.biometricWorkflowId }), reference_id: reference?.id ?? null,
+  };
   const { data: row, error: insErr } = await db.from("legacy_claim_identity")
-    .insert({ claim_id: claimId, consent_text: consentText, consented_at: now }).select("id").single();
+    .insert({ claim_id: claimId, consent_text: consentText, consented_at: now, ...kind }).select("id").single();
   if (insErr || !row) {
     console.error("claim identity insert failed:", insErr?.message);
     return { ok: false, error: "Couldn't start the identity check. Please try again.", status: 500 };
   }
   const drop = () => db.from("legacy_claim_identity").delete().eq("id", row.id);
 
+  // Didit finds the face to match by the vendor_data of the ID check.
+  const create = () => diditFetch("/session/", {
+    method: "POST",
+    body: JSON.stringify({
+      workflow_id: kind.workflow === "biometric" ? cfg.biometricWorkflowId : cfg.kycWorkflowId,
+      vendor_data: kind.workflow === "biometric" ? (reference!.vendor_data || reference!.user_id) : `claim:${claimId}`,
+      // No claim token here: Didit must never hold the secret link.
+      callback: `${site}/verify/return?claim=1`,
+      metadata: { purpose: "legacy_claim", verificationId: row.id },
+    }),
+  });
+
   let session: { session_id?: string; url?: string; status?: string } = {};
   try {
-    const res = await diditFetch("/session/", {
-      method: "POST",
-      body: JSON.stringify({
-        workflow_id: cfg.kycWorkflowId,
-        vendor_data: `claim:${claimId}`,
-        // No claim token here: Didit must never hold the secret link.
-        callback: `${site}/verify/return?claim=1`,
-        metadata: { purpose: "legacy_claim", verificationId: row.id },
-      }),
-    });
+    let res = await create();
+    // Didit no longer has the face (400): the full ID check instead.
+    if (kind.workflow === "biometric" && res.status === 400) {
+      await res.body?.cancel();
+      console.warn("claim identity: face check refused by Didit, falling back to a full ID check");
+      kind = { workflow: "kyc", reference_id: null };
+      const { error } = await db.from("legacy_claim_identity").update(kind).eq("id", row.id);
+      if (error) throw new Error(error.message);
+      res = await create();
+    }
     if (!res.ok) {
       console.error(`claim identity: Didit session create ${res.status}`, (await res.text().catch(() => "")).slice(0, 300));
       await drop();
@@ -182,7 +238,7 @@ export async function startClaimIdentity(claimId: string, consent: string, site:
   if (existing) {
     await drop();
     const { error } = await db.from("legacy_claim_identity")
-      .update({ status: "pending", consent_text: consentText, consented_at: now, created_at: now, updated_at: now }).eq("id", existing.id);
+      .update({ ...kind, status: "pending", consent_text: consentText, consented_at: now, created_at: now, updated_at: now }).eq("id", existing.id);
     if (error) return { ok: false, error: "Couldn't start the identity check. Please try again.", status: 500 };
     return { ok: true, satisfied: false, url };
   }
@@ -194,7 +250,7 @@ export async function startClaimIdentity(claimId: string, consent: string, site:
     await drop();
     return { ok: false, error: "Couldn't start the identity check. Please try again.", status: 500 };
   }
-  await db.from("legacy_claim_events").insert({ claim_id: claimId, actor: "System", type: "system", event: "Claimant started the ID check (Didit)" });
+  await db.from("legacy_claim_events").insert({ claim_id: claimId, actor: "System", type: "system", event: `Claimant started the ${kind.workflow === "biometric" ? "face" : "ID"} check (Didit)` });
   return { ok: true, satisfied: false, url };
 }
 

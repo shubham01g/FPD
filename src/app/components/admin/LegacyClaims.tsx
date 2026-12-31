@@ -110,6 +110,8 @@ interface ClaimRow {
 
 interface ClaimIdentity {
   id: string;
+  /** "biometric": only a selfie, matched to the ID the contact verified before. */
+  workflow?: "kyc" | "biometric";
   status: "pending" | "approved" | "declined" | "in_review" | "abandoned" | "expired";
   review_reason: string | null;
   doc_type: string | null;
@@ -155,6 +157,7 @@ const ID_REVIEW_REASON: Record<string, string> = {
   document_of_account_holder: "the ID belongs to the account holder",
   document_not_accepted: "the document has no photo of the holder",
   under_18: "the ID shows someone under 18",
+  face_results_incomplete: "the face check didn't fully pass",
 };
 
 /* The check that counts: a pass, else one in review, else the newest. */
@@ -169,7 +172,7 @@ function idCheck(row: ClaimRow): DeathClaim["idCheck"] {
   }
   const who = [c.full_name, c.doc_type, c.doc_country].filter(Boolean).join(" · ");
   const why = c.review_reason ? ID_REVIEW_REASON[c.review_reason] ?? c.review_reason : "";
-  if (c.status === "approved") return { label: "Verified by Didit ✓", detail: who, color: "#48BB78", warn: false };
+  if (c.status === "approved") return { label: "Verified by Didit ✓", detail: c.workflow === "biometric" ? `Selfie matched to the ID they verified before: ${who}` : who, color: "#48BB78", warn: false };
   if (c.status === "in_review") return { label: "Needs your review ⚠", detail: [who, why || "Didit couldn't decide on its own"].filter(Boolean).join(" — "), color: "#F6AD55", warn: true };
   if (c.status === "declined") return { label: "Declined by Didit", detail: [who, why].filter(Boolean).join(" — ") || "The check didn't pass", color: "#FC8181", warn: true };
   if (c.status === "pending") return { label: "Check started", detail: "Waiting for the claimant to finish on Didit", color: "#F6AD55", warn: true };

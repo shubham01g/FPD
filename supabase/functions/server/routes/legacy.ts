@@ -47,7 +47,7 @@ const CLAIM_SELECT =
   "*, owner:owner_user_id(id, full_name, email, plan, country, created_at, deceased_at), " +
   "contact:contact_id(id, verification_status, id_verified_at, secret:contact_secrets(methods)), " +
   "documents:legacy_claim_documents(id, doc_type, file_name, uploaded_at), " +
-  "identity:legacy_claim_identity(id, status, review_reason, doc_type, doc_country, full_name, liveness_score, face_match_score, created_at, decided_at), " +
+  "identity:legacy_claim_identity(id, workflow, status, review_reason, doc_type, doc_country, full_name, liveness_score, face_match_score, created_at, decided_at), " +
   "events:legacy_claim_events(id, event, actor, type, created_at)";
 
 const newToken = newClaimToken;

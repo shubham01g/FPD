@@ -120,12 +120,14 @@ export function AccessPortal() {
   // With our team already, or under 18: no "Verify" button (client 12-27).
   // undefined until asked, so the button never flashes up first.
   const [idCheck, setIdCheck] = useState<IdentityLatest | null | undefined>(undefined);
+  const [faceOnly, setFaceOnly] = useState(false); // their ID was verified before (client 12-31)
   useEffect(() => {
     if (!idDue) return;
     let alive = true;
     getIdentityStatus({ purpose: "contact_invite" }).then(s => {
       if (!alive) return;
       setIdCheck(s.latest);
+      setFaceOnly(s.idOnFile);
       if (s.satisfied) void listSharedOwners().then(setOwners).catch(() => {});
     }).catch(() => { if (alive) setIdCheck(null); });
     return () => { alive = false; };
@@ -346,10 +348,17 @@ export function AccessPortal() {
               <Shield size={20} color={WARN} style={{ flexShrink: 0, marginTop: 2 }} />
               <div style={{ flex: 1 }}>
                 <div style={{ fontSize: 16.5, fontWeight: 650, marginBottom: 4 }}>Verify your identity{idDueBy ? ` by ${idDueBy}` : ""}</div>
-                <p style={{ margin: "0 0 12px" }}>
-                  We put security first. To finish accepting {idDue.ownerName}'s invitation, verify your identity with a photo ID and a selfie.
-                  {idDueBy ? ` If it isn't done by ${idDueBy}, the invitation is cancelled.` : ""}
-                </p>
+                {faceOnly ? (
+                  <p style={{ margin: "0 0 12px" }}>
+                    We put security first. We verified your ID before, so you only need a quick selfie to finish accepting {idDue.ownerName}'s invitation.
+                    {idDueBy ? ` If it isn't done by ${idDueBy}, the invitation is cancelled.` : ""}
+                  </p>
+                ) : (
+                  <p style={{ margin: "0 0 12px" }}>
+                    We put security first. To finish accepting {idDue.ownerName}'s invitation, verify your identity with a photo ID and a selfie.
+                    {idDueBy ? ` If it isn't done by ${idDueBy}, the invitation is cancelled.` : ""}
+                  </p>
+                )}
                 <button className="btn" onClick={() => setVerifyOpen(true)}>Verify my identity</button>
               </div>
             </div>

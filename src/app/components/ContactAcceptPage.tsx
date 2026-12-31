@@ -10,9 +10,10 @@
  * (?answer=no). Declining needs no sign-in.
  *
  * Since 12-19 (item 12) the order is: Accept → sign in or create a sign-in →
- * verify the ID with Didit → only then accept. The ID stays on this sign-in,
- * so buying a plan later doesn't ask for it again. All within 7 days of the
- * email, or the invitation is cancelled.
+ * verify with Didit → only then accept. The ID stays on this sign-in, so
+ * buying a plan later doesn't ask for it again, and someone whose ID is
+ * already on file only scans their face (client 12-31). All within 7 days of
+ * the email, or the invitation is cancelled.
  */
 import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
@@ -200,7 +201,7 @@ export function ContactAcceptPage({ token }: { token: string }) {
         {icon(ACCENT, <LogIn size={22} />)}
         <h2>Accept your invitation</h2>
         <p>You were named as a trusted contact on Final Pass Down. Sign in, or create a sign-in, to connect this invitation to you. You won't be asked to pay.</p>
-        <p>We put security first: after signing in you verify your identity with a photo ID and a selfie, then accept. Please do it right away: you have 7 days from the invitation. You must be 18 or older.</p>
+        <p>We put security first: after signing in you verify your identity with a photo ID and a selfie, then accept. If we verified you before, it's only the selfie. Please do it right away: you have 7 days from the invitation. You must be 18 or older.</p>
         {pub?.invitedEmail && <p>Use the email address this invitation was sent to: <strong style={{ color: TEXT }}>{pub.invitedEmail}</strong></p>}
         <button className="go" onClick={() => navigate(`/login?next=${here}`)}><LogIn size={16} /> Sign in</button>
         <button className="go alt" onClick={() => navigate(`/signup?next=${here}`)}><UserPlus size={16} /> Create a sign-in</button>
@@ -276,10 +277,17 @@ export function ContactAcceptPage({ token }: { token: string }) {
           return (
             <>
               <div style={{ fontWeight: 700, color: TEXT, margin: "0 0 6px" }}>Step 1 of 2: verify your identity</div>
-              <p style={{ margin: "0 0 14px" }}>
-                We put security first. Verify with a photo ID (passport, driving licence or national ID card) and a selfie, then accept. You must be 18 or older.{" "}
-                {due ? `Please do it now: it must be done${due}, or the invitation is cancelled.` : "Please do it now to finish accepting."}
-              </p>
+              {check.faceOnly ? (
+                <p style={{ margin: "0 0 14px" }}>
+                  We put security first. We verified your ID before, so you only need a quick selfie (about 30 seconds), then accept.{" "}
+                  {due ? `Please do it now: it must be done${due}, or the invitation is cancelled.` : "Please do it now to finish accepting."}
+                </p>
+              ) : (
+                <p style={{ margin: "0 0 14px" }}>
+                  We put security first. Verify with a photo ID (passport, driving licence or national ID card) and a selfie, then accept. You must be 18 or older.{" "}
+                  {due ? `Please do it now: it must be done${due}, or the invitation is cancelled.` : "Please do it now to finish accepting."}
+                </p>
+              )}
               {latest?.status === "pending" ? (
                 <p style={{ color: "#E6C07B" }}><Clock size={14} style={{ verticalAlign: -2, marginRight: 6 }} />A check is in progress. If you finished it, it updates in a few seconds.
                   <button className="link" style={{ display: "inline", margin: "0 0 0 6px" }} onClick={() => void reloadCheck()}>Check again</button></p>

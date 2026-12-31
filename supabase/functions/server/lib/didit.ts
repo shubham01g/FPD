@@ -210,12 +210,13 @@ export function summarizeDecision(decision: any): DecisionSummary {
  */
 export function claimIdentityOutcome(
   s: Pick<DecisionSummary, "status" | "docType" | "dateOfBirth" | "fullName">,
-  o: { expectedName: string; holdersDocument: boolean },
+  o: { expectedName: string; holdersDocument: boolean; faceIncomplete?: boolean },
 ): { status: string; reviewReason: string | null } {
   if (s.status === "pending") return { status: "pending", reviewReason: null };
   if (isRefusedDocument(s.docType)) return { status: "declined", reviewReason: "document_not_accepted" };
   if (s.status !== "approved" && s.status !== "in_review") return { status: s.status, reviewReason: null };
   if (isUnderAge(s.dateOfBirth)) return { status: "declined", reviewReason: "under_18" };
+  if (o.faceIncomplete) return { status: "in_review", reviewReason: "face_results_incomplete" };
   if (o.holdersDocument) return { status: "in_review", reviewReason: "document_of_account_holder" };
   if (!namesMatch(o.expectedName, s.fullName)) return { status: "in_review", reviewReason: "name_differs_from_claim" };
   return { status: s.status, reviewReason: null };
@@ -269,12 +270,24 @@ export function checkCountsForGrant(checkCreatedAt: string | null | undefined, g
 }
 
 /**
- * Which Didit workflow a new check uses. A first check is always the full ID
- * check. With an approved ID on file, Emergency Recovery and the monthly check
- * need only "same face as before" (biometric), if that workflow is configured.
+ * Which Didit workflow a new check uses (client 12-31): the first check scans
+ * the ID (front and back) and the face. With an approved ID on file, every
+ * later check, whatever it is for, only scans the face (biometric).
  */
-export function chooseWorkflow(o: { purpose: IdentityPurpose; kycOnFile: boolean; biometricConfigured: boolean }): "kyc" | "biometric" {
-  return o.kycOnFile && o.biometricConfigured && (o.purpose === "emergency_recovery" || o.purpose === "periodic") ? "biometric" : "kyc";
+export function chooseWorkflow(o: { kycOnFile: boolean; biometricConfigured: boolean }): "kyc" | "biometric" {
+  return o.kycOnFile && o.biometricConfigured ? "biometric" : "kyc";
+}
+
+/**
+ * Has this person proved who they are for an invitation sent at `sentAt`
+ * (client 12-31)? Being verified already isn't enough: they scan their face
+ * once more for a new invitation. Any check passed since it was sent counts,
+ * so someone new who just did the full ID check isn't asked twice.
+ */
+export function checkCountsForInvite(o: { idVerifiedAt: string | null; lastVerifiedAt: string | null; sentAt: string | null }): boolean {
+  if (!o.idVerifiedAt || !o.lastVerifiedAt) return false;
+  const sent = Date.parse(o.sentAt ?? "");
+  return !Number.isFinite(sent) || Date.parse(o.lastVerifiedAt) >= sent;
 }
 
 // ─── Monthly face check on a random date (client 12-19, item 2) ───────────

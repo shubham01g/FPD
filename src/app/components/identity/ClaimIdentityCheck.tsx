@@ -1,6 +1,8 @@
 /* The claimant's ID check inside a legacy claim (client 12-30, item 1). It
    replaced the "Your Government ID" upload: Didit checks a photo ID and a live
    selfie on its own page, and "Review Submission" opens once that's done.
+   A Legacy Contact whose ID was verified before only takes the selfie
+   (client 12-31; the server decides: lib/claimIdentity.ts).
 
    Didit opens in a NEW tab on purpose. Leaving this page would lose the files
    the claimant already chose, and there is no account to save them to. This
@@ -9,13 +11,15 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { LegalLanguageNote } from "../../i18n/LanguageSwitcher";
 import { AlertTriangle, CheckCircle, Clock, ExternalLink, Loader2, ShieldCheck, UserCheck } from "lucide-react";
 import { publicApi } from "../../services/publicApi";
-import { ACCEPTED_DOCUMENTS, reviewReasonText } from "../../services/identityApi";
+import { ACCEPTED_DOCUMENTS, IDENTITY_CONSENT_TEXT, reviewReasonText } from "../../services/identityApi";
 
 export interface ClaimIdentityState {
   status: "none" | "pending" | "approved" | "declined" | "in_review" | "abandoned" | "expired";
   reviewReason: string | null;
   /** Good enough to go on: passed, or waiting for the claim reviewer. */
   done: boolean;
+  /** Their ID was verified before: only a selfie, matched to it. */
+  faceOnly?: boolean;
 }
 export const NO_IDENTITY: ClaimIdentityState = { status: "none", reviewReason: null, done: false };
 
@@ -36,6 +40,8 @@ export function ClaimIdentityCheck({ token, state, onState, preview }: {
   const [error, setError] = useState("");
   const path = `/legacy-claim/${encodeURIComponent(token)}/identity`;
   const waiting = url !== null && !state.done;
+  // The wording a member agreed to at their ID check already covers later face checks.
+  const consentText = state.faceOnly ? IDENTITY_CONSENT_TEXT : CLAIM_CONSENT_TEXT;
   // Also after a reload, when the check was started before it.
   const watching = waiting || state.status === "pending";
 
@@ -69,7 +75,7 @@ export function ClaimIdentityCheck({ token, state, onState, preview }: {
     // Opened inside the click, before any waiting, or browsers block it.
     const tab = window.open("", "_blank");
     try {
-      const r = await publicApi.post<{ satisfied: boolean; url?: string }>(path, { consentText: CLAIM_CONSENT_TEXT });
+      const r = await publicApi.post<{ satisfied: boolean; url?: string }>(path, { consentText });
       if (r.satisfied || !r.url) { tab?.close(); await refresh(); return; }
       if (tab) { tab.opener = null; tab.location.href = r.url; }
       setUrl(r.url);
@@ -105,7 +111,7 @@ export function ClaimIdentityCheck({ token, state, onState, preview }: {
               {passed ? "Identity verified" : "Identity check received"}
             </div>
             <div style={{ fontSize: 13, color: "#A3ADC9", marginTop: 3, lineHeight: 1.6 }}>
-              {passed ? "Didit confirmed your ID and selfie. You can continue."
+              {passed ? (state.faceOnly ? "Didit matched your selfie to the ID you verified before. You can continue." : "Didit confirmed your ID and selfie. You can continue.")
                 : "Our team will look at it together with your claim. You can continue."}
             </div>
           </div>
@@ -135,7 +141,7 @@ export function ClaimIdentityCheck({ token, state, onState, preview }: {
               background: "rgba(252,129,129,0.07)", border: "1px solid rgba(252,129,129,0.25)", fontSize: 13, color: "#FC8181", lineHeight: 1.6 }}>
               <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: 3 }} />
               <span>{state.status === "declined"
-                ? (reviewReasonText(state.reviewReason) ?? "The check didn't pass. Please try again in good light, with your ID in hand.")
+                ? (reviewReasonText(state.reviewReason) ?? (state.faceOnly ? "The check didn't pass. Please try again in good light." : "The check didn't pass. Please try again in good light, with your ID in hand."))
                 : "The check wasn't finished. You can start it again."}</span>
             </div>
           )}
@@ -147,12 +153,14 @@ export function ClaimIdentityCheck({ token, state, onState, preview }: {
             </div>
           )}
           <div style={{ fontSize: 13, color: "#A3ADC9", lineHeight: 1.6, marginBottom: 14 }}>
-            Didit, our identity partner, checks a photo of {ACCEPTED_DOCUMENTS} and a short live selfie. It takes about two minutes and opens in a new tab.
+            {state.faceOnly
+              ? <>We verified your ID before, so you only need a short live selfie. Didit, our identity partner, matches it to that ID. It takes about 30 seconds and opens in a new tab.</>
+              : <>Didit, our identity partner, checks a photo of {ACCEPTED_DOCUMENTS} and a short live selfie. It takes about two minutes and opens in a new tab.</>}
           </div>
           <label style={{ display: "flex", gap: 11, alignItems: "flex-start", cursor: "pointer", marginBottom: 14, fontSize: 12.5, color: "#A3ADC9", lineHeight: 1.6 }}>
             <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} disabled={starting}
               style={{ marginTop: 3, width: 17, height: 17, flexShrink: 0, accentColor: "#5B6EE1" }} />
-            <span><LegalLanguageNote/><span translate="no">{CLAIM_CONSENT_TEXT}</span></span>
+            <span><LegalLanguageNote/><span translate="no">{consentText}</span></span>
           </label>
           {error && <div role="alert" style={{ fontSize: 13, color: "#FC8181", marginBottom: 12 }}>{error}</div>}
           <button type="button" onClick={() => void start()} disabled={!agreed || starting}

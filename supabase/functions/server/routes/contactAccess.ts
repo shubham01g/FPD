@@ -5,8 +5,9 @@
 //   GET  /invite/:token        can the signed-in user accept this invite?
 //   POST /invite/:token        accept it: link the contact row to this login
 //                              and tell the member. When contacts must verify
-//                              their ID, only once an approved Didit ID check
-//                              is on file (client 12-19, item 12)
+//                              their ID, only once they passed a Didit check
+//                              for this invitation: ID + face the first time,
+//                              only the face after that (client 12-31)
 //   POST /:ownerId/claim       a verified Legacy Contact starts a claim on the
 //                              owner's passing (client 12-19, item 15)
 //   GET  /owners               every account that named this login, and
@@ -37,7 +38,7 @@ import {
 import { claimLinkExpiry, newClaimToken, nextClaimRef, openClaimFor } from "../lib/legacyClaims.ts";
 import { EMAIL_CONFIGURED, MAILBOX, claimStartedOwnerEmail, claimStartedTeamEmail, sendEmail } from "../lib/email.ts";
 import { defaultOrigin } from "../lib/origins.ts";
-import { approveIfSamePerson, identityVerifiedAt, settledCheck } from "../lib/identity.ts";
+import { approveIfSamePerson, kycOnFile, settledCheck, verifiedForInvite } from "../lib/identity.ts";
 import { formatRow, ownerColumn, sectionsFor, type PortalRow } from "../lib/accessSections.ts";
 import { stripe, stripeMode } from "../lib/stripe.ts";
 import { billingPaused, returnOrigin } from "../lib/billingConfig.ts";
@@ -210,12 +211,12 @@ type InviteProblem = "invalid" | "expired" | "own_account" | "linked_other" | "d
 async function inspectInvite(db: DB, token: string, user: AuthedUser) {
   if (!/^[0-9a-f]{64}$/.test(token)) return { row: null, problem: "invalid" as InviteProblem };
   const { data } = await db.from("contacts")
-    .select("id, full_name, email, contact_type, owner_user_id, contact_user_id, verification_status, invite_token_expires_at, identity_due_at, owner:owner_user_id(full_name, email)")
+    .select("id, full_name, email, contact_type, owner_user_id, contact_user_id, verification_status, invite_token_expires_at, invite_sent_at, identity_due_at, owner:owner_user_id(full_name, email)")
     .eq("invite_token_hash", await sha256Hex(token))
     .in("contact_type", ["legacy", "guardian"])
     .maybeSingle<{
       id: string; full_name: string; email: string | null; contact_type: Kind; owner_user_id: string; contact_user_id: string | null;
-      verification_status: string; invite_token_expires_at: string | null; identity_due_at: string | null;
+      verification_status: string; invite_token_expires_at: string | null; invite_sent_at: string | null; identity_due_at: string | null;
       owner: { full_name: string | null; email: string } | null;
     }>();
   if (!data) return { row: null, problem: "invalid" as InviteProblem };
@@ -256,8 +257,10 @@ access.get("/invite/:token", async (c) => {
     verified: row.verification_status === "verified",
     idDays: IDENTITY_DAYS,
     idRequired: (await contactIdRequired()) && diditReady(),
-    // An approved ID on this login (from any earlier check): nothing to verify.
-    idOnFile: !!(await identityVerifiedAt(user.id)),
+    // They passed a check since this invitation was sent: nothing left to verify.
+    idOnFile: await verifiedForInvite(user.id, row.invite_sent_at),
+    // Their ID was scanned before, so the check is only a selfie (client 12-31).
+    faceOnly: !!(await kycOnFile(user.id)),
     identityDueAt: row.verification_status === "pending" ? row.identity_due_at : null,
   });
 });
@@ -270,20 +273,21 @@ access.post("/invite/:token", async (c) => {
 
   // ID check (Admin → Identity Checks → "Contacts must verify their ID").
   // Since 12-19 the order is: sign in → verify with Didit → accept. So the
-  // answer is refused until this login has an approved ID check on file; a
+  // answer is refused until this login has passed a check since the invitation
+  // was sent (only the face when their ID is already on file, client 12-31); a
   // check still in review waits for our team's decision. Only when Didit is
   // set up, or nobody could ever pass it.
   const idRequired = (await contactIdRequired(db)) && diditReady();
   const alreadyVerified = row.verification_status === "verified";
-  const idOnFile = alreadyVerified || !!(await identityVerifiedAt(user.id));
-  if (idRequired && !idOnFile) return c.json({ ok: false, problem: "id_required" as InviteProblem }, 409);
+  const checked = alreadyVerified || await verifiedForInvite(user.id, row.invite_sent_at);
+  if (idRequired && !checked) return c.json({ ok: false, problem: "id_required" as InviteProblem }, 409);
 
   const firstAnswer = row.contact_user_id !== user.id;
   const now = new Date();
   const patch: Record<string, unknown> = {
     contact_user_id: user.id, accepted_at: now.toISOString(), invite_token_hash: null, invite_token_expires_at: null,
   };
-  // Verified at acceptance: the ID is already on file.
+  // Verified at acceptance: the check was done just before.
   const verifiedNow = idRequired && !alreadyVerified;
   if (verifiedNow) {
     Object.assign(patch, { verification_status: "verified", id_verified_at: now.toISOString(), identity_due_at: null, identity_reminded_at: null });
@@ -309,7 +313,7 @@ access.post("/invite/:token", async (c) => {
     await notifyOwnerAnswer(db, contact, true, idRequired, verifiedNow);
   }
   // Other invitations this person accepted under the old order and still
-  // owe the check for are verified by the same ID.
+  // owe the check for are verified by the same check.
   if (idRequired) await markContactsVerified(user.id);
 
   return c.json({
