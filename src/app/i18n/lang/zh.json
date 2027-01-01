@@ -3384,6 +3384,7 @@
  "ID": "证件",
  "ID + face": "证件 + 人脸",
  "ID + face checks through Didit: new members after choosing a plan, Legacy and Guardian Contacts after accepting an invitation, voluntary checks from Settings, and the check before an Emergency Recovery window opens. Images stay at Didit; only the result is kept here.": "通过 Didit 进行的证件 + 人脸验证：新会员选择套餐后、传承联系人和守护联系人接受邀请后、从“设置”中自愿进行的验证，以及紧急恢复时限开放前的验证。图像保存在 Didit；此处仅保留结果。",
+ "The ID this selfie was matched to has been deleted. Decline this check, and the person can scan their ID again.": "与此自拍比对的证件已被删除。请拒绝此次验证，对方即可重新扫描证件。",
  "ID + face workflow": "证件 + 人脸工作流",
  "ID / Document Number": "证件号码",
  "ID CHECK": "身份验证",

@@ -25,7 +25,7 @@ export const NO_IDENTITY: ClaimIdentityState = { status: "none", reviewReason: n
 
 /** The exact wording a claimant agrees to. Stored with the check. */
 const CLAIM_CONSENT_TEXT =
-  "Final Pass Down uses Didit, an identity verification provider, to check a government ID (passport, driving licence or national ID card) and a short live selfie, to confirm that I am a real person and that I match my ID. Didit processes my ID images and face data on Final Pass Down's behalf. Final Pass Down keeps only the result with this claim — my name, date of birth, document type and country, and a one-way fingerprint of the document number — never the images. I agree to this identity check and to the processing of my biometric data for it.";
+  "Final Pass Down uses Didit, an identity verification provider, to check a government ID (passport, driving licence or national ID card) and a short live selfie, to confirm that I am a real person and that I match my ID. Didit processes my ID images and face data on Final Pass Down's behalf. Final Pass Down keeps only the result with this claim — my name, date of birth, document type and country, and a one-way fingerprint of the document number — never the images. Later face checks, on another claim or an invitation sent to my email address, compare a new selfie with the face from this check. I agree to this identity check and to the processing of my biometric data for it.";
 
 const POLL_MS = 3000;
 const SLOW_AFTER_MS = 5 * 60_000; // then only every fifth time

@@ -3384,6 +3384,7 @@
  "ID": "identificación",
  "ID + face": "documento + rostro",
  "ID + face checks through Didit: new members after choosing a plan, Legacy and Guardian Contacts after accepting an invitation, voluntary checks from Settings, and the check before an Emergency Recovery window opens. Images stay at Didit; only the result is kept here.": "Verificaciones de documento y rostro con Didit: miembros nuevos tras elegir un plan, Contactos de Legado y Guardianes tras aceptar una invitación, verificaciones voluntarias desde Configuración y la previa a abrir una Recuperación de Emergencia. Las imágenes quedan en Didit; aquí solo se guarda el resultado.",
+ "The ID this selfie was matched to has been deleted. Decline this check, and the person can scan their ID again.": "El documento con el que se comparó esta selfie se ha eliminado. Rechace esta verificación y la persona podrá escanear su documento de nuevo.",
  "ID + face workflow": "Flujo de documento + rostro",
  "ID / Document Number": "Número de identificación o documento",
  "ID CHECK": "IDENTIDAD",

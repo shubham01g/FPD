@@ -14,8 +14,8 @@ import { adminClient } from "../lib/supabaseAdmin.ts";
 import { returnSite } from "../lib/origins.ts";
 import { chooseWorkflow, grantAwaitsIdentity, isPurpose, nextCheckAt, periodicState, type IdentityPurpose } from "../lib/didit.ts";
 import {
-  approveIfSamePerson, diditConfig, diditFetch, identityEnforced, identitySchedule, identityVerifiedAt, type IdentityRow, kycOnFile, lastVerifiedAt, reconcile,
-  settledCheck,
+  approveIfSamePerson, diditConfig, diditFetch, identityEnforced, identitySchedule, identityVerifiedAt, type IdentityRow, lastVerifiedAt, reconcile,
+  referenceFor, settledCheck,
 } from "../lib/identity.ts";
 import type { AuthedUser } from "../middleware/userAuth.ts";
 import { diditReady, identitySwitches } from "../lib/identitySettings.ts";
@@ -160,10 +160,10 @@ identity.post("/session", async (c) => {
     return c.json({ error: "Too many identity checks started. Please wait an hour and try again.", code: "rate_limited" }, 429);
   }
 
-  const prior = await kycOnFile(user.id);
+  const prior = await referenceFor(user, purpose);
   let workflow = chooseWorkflow({ kycOnFile: !!prior, biometricConfigured: !!cfg.biometricWorkflowId });
   // The reference face is found by vendor_data: reuse the approved ID check's.
-  let vendorData = workflow === "biometric" ? (prior?.vendor_data || user.id) : user.id;
+  let vendorData = workflow === "biometric" ? (prior?.vendorData ?? user.id) : user.id;
   const now = new Date().toISOString();
 
   const { data: row, error: insErr } = await db.from("identity_verifications").insert({
@@ -259,7 +259,7 @@ identity.post("/status", async (c) => {
     if (settled && !(purpose === "contact_invite" && await approveIfSamePerson(settled))) latest = settled;
   }
   const [satisfied, verifiedAt, prior, state, lastAt, applies] = await Promise.all([
-    isSatisfied(user, purpose), identityVerifiedAt(user.id), kycOnFile(user.id), recoveryState(user.id),
+    isSatisfied(user, purpose), identityVerifiedAt(user.id), referenceFor(user, purpose), recoveryState(user.id),
     lastVerifiedAt(user.id), memberChecksApply(user.id),
   ]);
   // Account & Profile → Security shows only the last date, and "Verify" only

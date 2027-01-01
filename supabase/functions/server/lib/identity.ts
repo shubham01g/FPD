@@ -103,6 +103,99 @@ export async function kycOnFile(userId: string, exceptId?: string): Promise<Iden
   return (data as IdentityRow | null) ?? null;
 }
 
+// ─── An ID scanned inside a legacy claim (client 01-01) ───────────────────
+// A claimant needs no sign-in, so that scan lives on the claim. It still
+// counts later: the person is found by the address the contact was invited at,
+// and the selfie is matched to that scan at Didit. The address only picks
+// which face to compare with; the face match is the proof.
+
+const CLAIM_VENDOR = "claim:";
+/** What Didit was given for an ID scanned inside this claim. */
+export const claimVendorData = (claimId: string) => `${CLAIM_VENDOR}${claimId}`;
+export const normalEmail = (email: string | null | undefined) => (email ?? "").trim().toLowerCase();
+
+export interface ClaimScan {
+  id: string;
+  claim_id: string;
+  didit_session_id: string | null;
+  doc_type: string | null;
+  doc_country: string | null;
+  full_name: string | null;
+  date_of_birth: string | null;
+  doc_number_hash: string | null;
+  consent_text: string;
+  consented_at: string;
+  decided_at: string | null;
+  created_at: string;
+}
+
+const claimScans = () => adminClient().from("legacy_claim_identity").select("*")
+  .eq("workflow", "kyc").eq("status", "approved").eq("didit_status", "Approved")
+  .order("decided_at", { ascending: false, nullsFirst: false });
+
+/** The newest ID approved inside a claim for this address. Families share
+ *  addresses, so the name must fit too, when we know it. */
+export async function claimScanFor(email: string | null | undefined, name: string | null | undefined): Promise<ClaimScan | null> {
+  const address = normalEmail(email);
+  if (!address) return null;
+  const { data, error } = await claimScans().eq("contact_email", address).limit(20);
+  if (error) throw new Error(`claim ID lookup failed: ${error.message}`);
+  return ((data ?? []) as ClaimScan[]).find((r) => !name || namesMatch(name, r.full_name)) ?? null;
+}
+
+/**
+ * The ID a new check of this member or contact is matched to: their own, else
+ * one they scanned inside a claim. Null = they scan their ID. A claim's scan
+ * is not used once any check on this sign-in was decided: a selfie that didn't
+ * match, or an ID our team cleared, needs the full ID check.
+ */
+export async function referenceFor(user: { id: string; email: string }, purpose: string): Promise<{ vendorData: string } | null> {
+  const own = await kycOnFile(user.id);
+  if (own) return { vendorData: own.vendor_data || user.id };
+  if (!diditConfig().biometricWorkflowId) return null;
+
+  const db = adminClient();
+  const [decided, profile] = await Promise.all([
+    db.from("identity_verifications").select("id").eq("user_id", user.id)
+      .in("status", ["approved", "in_review", "declined", "cleared"]).limit(1),
+    db.from("users").select("full_name").eq("id", user.id).maybeSingle(),
+  ]);
+  if (decided.error) throw new Error(`identity history lookup failed: ${decided.error.message}`);
+  if (decided.data?.length) return null;
+  const scan = await claimScanFor(user.email, profile.data?.full_name);
+  if (!scan) return null;
+  // The same document on another account: the full check decides, as before.
+  if (scan.doc_number_hash && await documentTaken(user.id, scan.doc_number_hash, purpose, { fullName: scan.full_name, dateOfBirth: scan.date_of_birth })) return null;
+  return { vendorData: claimVendorData(scan.claim_id) };
+}
+
+/**
+ * A selfie matched to an ID scanned inside a claim passed: that ID becomes the
+ * one on file for this sign-in. Call it BEFORE the selfie is marked approved.
+ * False when the scan is gone (the claim was deleted meanwhile): the selfie
+ * then proves nothing.
+ */
+export async function adoptClaimScan(row: Pick<IdentityRow, "user_id" | "workflow" | "vendor_data" | "purpose">): Promise<boolean> {
+  if (row.workflow !== "biometric" || !row.vendor_data?.startsWith(CLAIM_VENDOR)) return true;
+  if (await kycOnFile(row.user_id)) return true;
+  const { data, error } = await claimScans().eq("claim_id", row.vendor_data.slice(CLAIM_VENDOR.length)).limit(1).maybeSingle();
+  if (error) throw new Error(`claim ID lookup failed: ${error.message}`);
+  const scan = data as ClaimScan | null;
+  if (!scan) return false;
+  const { error: insErr } = await adminClient().from("identity_verifications").insert({
+    user_id: row.user_id, purpose: row.purpose, workflow: "kyc", vendor_data: row.vendor_data,
+    didit_session_id: scan.didit_session_id, status: "approved", didit_status: "Approved",
+    doc_type: scan.doc_type, doc_country: scan.doc_country, full_name: scan.full_name,
+    date_of_birth: scan.date_of_birth, doc_number_hash: scan.doc_number_hash,
+    consent_text: scan.consent_text, consented_at: scan.consented_at,
+    decided_at: scan.decided_at, created_at: scan.created_at,
+  });
+  // The webhook and the page's own check can arrive together: one of them adds it.
+  if (insErr?.code === "23505") return !!(await kycOnFile(row.user_id));
+  if (insErr) throw new Error(`claim ID adoption failed: ${insErr.message}`);
+  return true;
+}
+
 /** When the member's identity was last confirmed by an approved ID check (KYC, status approved). */
 export async function identityVerifiedAt(userId: string): Promise<string | null> {
   const { data } = await adminClient().from("identity_verifications").select("decided_at")
@@ -148,6 +241,18 @@ async function documentOnOtherAccounts(userId: string, docHash: string): Promise
     .eq("doc_number_hash", docHash).neq("user_id", userId).in("status", ["approved", "in_review"]);
   if (error) throw new Error(`identity document lookup failed: ${error.message}`);
   return data ?? [];
+}
+
+/**
+ * Is this document on another account in a way our team must look at? Someone
+ * may have their own account and be invited at another address: for an
+ * invitation, the same person (name and date of birth match) passes on their
+ * own; anything else waits for our team (client 12-27).
+ */
+async function documentTaken(userId: string, docHash: string, purpose: string, me: { fullName: string | null; dateOfBirth: string | null }): Promise<boolean> {
+  const others = await documentOnOtherAccounts(userId, docHash);
+  const allMe = others.every((o) => samePerson(me, { fullName: o.full_name, dateOfBirth: o.date_of_birth }));
+  return others.length > 0 && !(purpose === "contact_invite" && allMe);
 }
 
 /**
@@ -211,6 +316,8 @@ export async function applyDecision(row: IdentityRow, decision: any): Promise<Id
   if (status === "approved" && row.workflow === "biometric" && !s.faceResultsApproved) {
     status = "in_review"; reviewReason = "face_results_incomplete";
   }
+  // Matched to an ID that no longer exists: they scan their ID next time.
+  if (status === "approved" && !(await adoptClaimScan(row))) status = "declined";
   if (status === "approved" && row.workflow === "kyc") {
     const prior = await kycOnFile(row.user_id, row.id);
     if (prior) {
@@ -218,16 +325,8 @@ export async function applyDecision(row: IdentityRow, decision: any): Promise<Id
       if (!sameDob || !namesMatch(prior.full_name, s.fullName)) { status = "in_review"; reviewReason = "differs_from_id_on_file"; }
     }
   }
-  if (status === "approved" && docHash) {
-    // Someone may have their own account and be invited at another address.
-    // For an invitation, the same person (name and date of birth match) passes
-    // on their own; anything else still waits for our team (client 12-27).
-    const others = await documentOnOtherAccounts(row.user_id, docHash);
-    const me = { fullName: s.fullName, dateOfBirth: s.dateOfBirth };
-    const allMe = others.every((o) => samePerson(me, { fullName: o.full_name, dateOfBirth: o.date_of_birth }));
-    if (others.length && !(row.purpose === "contact_invite" && allMe)) {
-      status = "in_review"; reviewReason = "document_used_by_another";
-    }
+  if (status === "approved" && docHash && await documentTaken(row.user_id, docHash, row.purpose, { fullName: s.fullName, dateOfBirth: s.dateOfBirth })) {
+    status = "in_review"; reviewReason = "document_used_by_another";
   }
 
   const now = new Date().toISOString();

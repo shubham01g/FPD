@@ -38,7 +38,7 @@ import {
 import { claimLinkExpiry, newClaimToken, nextClaimRef, openClaimFor } from "../lib/legacyClaims.ts";
 import { EMAIL_CONFIGURED, MAILBOX, claimStartedOwnerEmail, claimStartedTeamEmail, sendEmail } from "../lib/email.ts";
 import { defaultOrigin } from "../lib/origins.ts";
-import { approveIfSamePerson, kycOnFile, settledCheck, verifiedForInvite } from "../lib/identity.ts";
+import { approveIfSamePerson, referenceFor, settledCheck, verifiedForInvite } from "../lib/identity.ts";
 import { formatRow, ownerColumn, sectionsFor, type PortalRow } from "../lib/accessSections.ts";
 import { stripe, stripeMode } from "../lib/stripe.ts";
 import { billingPaused, returnOrigin } from "../lib/billingConfig.ts";
@@ -260,7 +260,7 @@ access.get("/invite/:token", async (c) => {
     // They passed a check since this invitation was sent: nothing left to verify.
     idOnFile: await verifiedForInvite(user.id, row.invite_sent_at),
     // Their ID was scanned before, so the check is only a selfie (client 12-31).
-    faceOnly: !!(await kycOnFile(user.id)),
+    faceOnly: !!(await referenceFor(user, "contact_invite")),
     identityDueAt: row.verification_status === "pending" ? row.identity_due_at : null,
   });
 });
