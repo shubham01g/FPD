@@ -3384,6 +3384,7 @@
  "ID": "Giấy tờ",
  "ID + face": "Giấy tờ + khuôn mặt",
  "ID + face checks through Didit: new members after choosing a plan, Legacy and Guardian Contacts after accepting an invitation, voluntary checks from Settings, and the check before an Emergency Recovery window opens. Images stay at Didit; only the result is kept here.": "Xác minh giấy tờ + khuôn mặt qua Didit: hội viên mới sau khi chọn gói, người liên hệ thừa kế và giám hộ sau khi chấp nhận lời mời, xác minh tự nguyện từ Cài đặt, và lần xác minh trước khi mở Khôi phục khẩn cấp. Hình ảnh được giữ tại Didit; ở đây chỉ lưu kết quả.",
+ "The ID this selfie was matched to has been deleted. Decline this check, and the person can scan their ID again.": "Giấy tờ dùng để đối chiếu với ảnh selfie này đã bị xóa. Hãy từ chối lần xác minh này, và người đó có thể quét lại giấy tờ.",
  "ID + face workflow": "Quy trình giấy tờ + khuôn mặt",
  "ID / Document Number": "Số giấy tờ",
  "ID CHECK": "XÁC MINH DANH TÍNH",

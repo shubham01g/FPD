@@ -20,6 +20,7 @@ import { diditReady, identitySwitches } from "../lib/identitySettings.ts";
 import type { AdminUser } from "../middleware/adminAuth.ts";
 import { DELETE_WARNING_TEXT, deleteWarnings } from "../lib/didit.ts";
 import {
+  adoptClaimScan,
   eraseDiditSession,
   type IdentityRow,
   kycOnFile,
@@ -215,6 +216,10 @@ adminIdentity.post("/:id/override", async (c) => {
   if (!row) return c.json({ error: "Check not found." }, 404);
   const before = row as IdentityRow;
   const now = new Date().toISOString();
+  // A selfie matched to an ID scanned inside a claim: that ID comes with it.
+  if (decision === "approved" && !(await adoptClaimScan(before))) {
+    return c.json({ error: "The ID this selfie was matched to has been deleted. Decline this check, and the person can scan their ID again." }, 409);
+  }
 
   const { data: updated, error } = await db.from("identity_verifications").update({
     status: decision, override_by: admin.id, override_note: note, override_at: now, decided_at: now, updated_at: now,
