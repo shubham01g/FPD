@@ -228,7 +228,7 @@ export async function decryptAccessToken(stored: string): Promise<string> {
 
 // ── Mapping Plaid accounts to Financial Records rows (pure) ─────────────
 
-export type RecordSection = "personal" | "portfolios" | "retirement" | "debts";
+export type RecordSection = "personal" | "portfolios" | "retirement" | "debts" | "business";
 
 const RETIREMENT_SUBTYPES = new Set([
   "401a", "401k", "403b", "457b", "ira", "roth", "roth 401k", "pension", "retirement",
@@ -297,9 +297,13 @@ export interface FinancialRecordRow {
 
 /** The managed fields of a financial_records row for one Plaid account. The
  *  details keys match the hand-entry form of the row's tab, so linked and
- *  typed-in records look the same everywhere they are shown. */
-export function toFinancialRecordRow(account: PlaidAccount, institutionName: string | null, asOf: Date): FinancialRecordRow {
-  const section = mapAccountToSection(account.type, account.subtype);
+ *  typed-in records look the same everywhere they are shown.
+ *
+ *  `business`: the bank was connected from the Business tab, so every account
+ *  goes there whatever its type. (Plaid's own personal/business label,
+ *  holder_category, is a beta we don't have and is often empty.) */
+export function toFinancialRecordRow(account: PlaidAccount, institutionName: string | null, asOf: Date, business = false): FinancialRecordRow {
+  const section = business ? "business" : mapAccountToSection(account.type, account.subtype);
   const label = subtypeLabel(account.type, account.subtype);
   const currency = account.balances.iso_currency_code ?? account.balances.unofficial_currency_code ?? "USD";
   const balance = formatMoney(account.balances.current ?? account.balances.available ?? null, currency);
@@ -330,6 +334,9 @@ export function toFinancialRecordRow(account: PlaidAccount, institutionName: str
       break;
     case "debts":
       details = { accountName: name, type: label, lender: bank, accountNum: mask, balance };
+      break;
+    case "business": // "type" is the entity type (LLC…) on this tab, the member's own
+      details = { accountName: name, accountType: label, bank, accountNum: mask, balance };
       break;
   }
   details.plaid = plaidBlock;

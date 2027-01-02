@@ -36,6 +36,11 @@ export interface PlaidItemRow {
   created_at: string;
 }
 
+/** True when a connection's saved accounts are all on the Business tab. */
+export function isBusinessConnection(rows: { section: unknown }[]): boolean {
+  return rows.length > 0 && rows.every((r) => r.section === "business");
+}
+
 /** Keys of `details` the member owns on a linked row (a rename survives a re-sync). */
 const MEMBER_OWNED_ON_SYNC = new Set(["accountName"]);
 
@@ -47,25 +52,30 @@ const MEMBER_OWNED_ON_SYNC = new Set(["accountName"]);
  * - An account seen for the first time gets a new row.
  * - An account the member deleted earlier (in known_account_ids, no row)
  *   is NOT re-created.
+ * - `business` files new accounts under Business. Left out (a reconnect), they
+ *   follow the connection's other accounts.
  */
-export async function syncAccounts(item: PlaidItemRow, accounts: PlaidAccount[], institutionName: string | null, asOf = new Date()) {
+export async function syncAccounts(item: PlaidItemRow, accounts: PlaidAccount[], institutionName: string | null, opts: { business?: boolean; asOf?: Date } = {}) {
+  const asOf = opts.asOf ?? new Date();
   const db = adminClient();
   const ids = accounts.map((a) => a.account_id);
   if (ids.length === 0) return { added: 0, updated: 0 };
 
   const { data: existing, error } = await db
     .from("financial_records")
-    .select("id, plaid_account_id, details")
+    .select("id, section, plaid_account_id, details")
     .eq("user_id", item.user_id)
     .in("plaid_account_id", ids);
   if (error) throw new Error(`financial_records read: ${error.message}`);
   const byAccount = new Map((existing ?? []).map((r) => [String(r.plaid_account_id), r]));
   const known = new Set(item.known_account_ids ?? []);
+  const business = opts.business ?? isBusinessConnection(existing ?? []);
 
   let added = 0, updated = 0;
   for (const account of accounts) {
-    const row = toFinancialRecordRow(account, institutionName, asOf);
     const current = byAccount.get(account.account_id);
+    // A row keeps the tab it is on, so it is refreshed with that tab's fields.
+    const row = toFinancialRecordRow(account, institutionName, asOf, current ? current.section === "business" : business);
     if (current) {
       const prev = (current.details ?? {}) as Record<string, unknown>;
       const merged: Record<string, unknown> = { ...prev };

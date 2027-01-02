@@ -11,6 +11,7 @@ import {
   subtypeLabel,
   toFinancialRecordRow,
 } from "./plaid.ts";
+import { isBusinessConnection } from "./plaidItems.ts";
 import { PLAID_CONSENT_VERSION, plaidConsent, plaidConsentText } from "./plaidConsent.ts";
 import { verifyPlaidWebhook } from "./plaidWebhookVerify.ts";
 import { memberBlockReason } from "../routes/plaid.ts";
@@ -89,6 +90,25 @@ Deno.test("each tab gets its own form keys", () => {
   eq([ret.type, ret.institution, ret.balance], ["401(k)", "Fidelity", "$110.00"], "retirement keys");
   const debt = toFinancialRecordRow(acct({ type: "credit", subtype: "credit card", balances: { current: 410, limit: 2000, iso_currency_code: "USD" } }), "Chase", asOf).details as Record<string, any>;
   eq([debt.type, debt.lender, debt.balance, debt.plaid.limit], ["Credit card", "Chase", "$410.00", 2000], "debts keys");
+});
+
+Deno.test("a bank connected from the Business tab files every account there", () => {
+  const asOf = new Date();
+  for (const over of [{}, { type: "credit", subtype: "credit card" }, { type: "investment", subtype: "401k" }]) {
+    const row = toFinancialRecordRow(acct(over), "Chase", asOf, true);
+    const d = row.details as Record<string, any>;
+    eq(row.section, "business", "section");
+    eq([d.bank, d.accountNum, d.balance], ["Chase", "••0000", "$110.00"], "business keys");
+    ok(!("type" in d) && !("businessName" in d), "entity type and business name stay the member's own");
+  }
+  const d = balanceUpdate(acct({ balances: { current: 9 } }), "business", { businessName: "Acme LLC", type: "LLC" }, asOf).details as Record<string, any>;
+  eq([d.balance, d.businessName, d.type], ["$9.00", "Acme LLC", "LLC"], "refresh keeps the business details");
+});
+
+Deno.test("new accounts on a reconnect follow the connection", () => {
+  eq(isBusinessConnection([{ section: "business" }, { section: "business" }]), true, "all business");
+  eq(isBusinessConnection([{ section: "business" }, { section: "personal" }]), false, "mixed");
+  eq(isBusinessConnection([]), false, "nothing saved");
 });
 
 Deno.test("refresh changes only balance figures", () => {

@@ -14,7 +14,7 @@ export function PlaidOAuthReturn({ onFinished }: { onFinished: (to: string) => v
   const back = pending?.returnTo ?? "/dashboard?page=financial-records";
 
   usePlaidFlow({
-    resume: pending ? { linkToken: pending.linkToken, itemId: pending.itemId, receivedRedirectUri: window.location.href } : undefined,
+    resume: pending ? { linkToken: pending.linkToken, itemId: pending.itemId, business: pending.business ?? false, receivedRedirectUri: window.location.href } : undefined,
     onDone: (r) => {
       toast.success(r.kind === "linked"
         ? `${r.institution ?? "Your bank"} connected: ${r.added} account${r.added === 1 ? "" : "s"} added.`
