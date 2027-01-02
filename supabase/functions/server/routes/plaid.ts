@@ -3,7 +3,8 @@
 //   GET    /status               flag, consent, the member's connections (never tokens)
 //   POST   /consent { version }  records acceptance of the current wording
 //   POST   /link-token { itemId? }            a Plaid Link token (update mode with itemId)
-//   POST   /exchange { public_token, allowDuplicate? }  saves the connection, imports accounts
+//   POST   /exchange { public_token, allowDuplicate?, business? }  saves the connection,
+//                                imports accounts (business: all onto the Business tab)
 //   POST   /items/:id/refresh    live balances (billed per call; once per 24 h)
 //   POST   /items/:id/repaired   after update mode: re-sync accounts, back to active
 //   DELETE /items/:id?deleteRecords=1        disconnect; rows kept unless deleteRecords
@@ -226,8 +227,9 @@ plaidRoute.post("/exchange", async (c) => {
   const blocked = await gate(c, user);
   if (blocked) return blocked;
   const body = await c.req.json().catch(() => ({})) as {
-    public_token?: unknown; institution?: { institution_id?: unknown; name?: unknown }; allowDuplicate?: unknown;
+    public_token?: unknown; institution?: { institution_id?: unknown; name?: unknown }; allowDuplicate?: unknown; business?: unknown;
   };
+  const business = body.business === true;
   if (typeof body.public_token !== "string" || !body.public_token.startsWith("public-")) {
     return c.json({ error: "Missing bank sign-in" }, 400);
   }
@@ -246,7 +248,9 @@ plaidRoute.post("/exchange", async (c) => {
         .eq("user_id", user.id).eq("institution_id", claimedInstitution).neq("status", "removed").limit(1).maybeSingle();
       if (dup) {
         return c.json({
-          error: `You already connected ${dup.institution_name ?? "this bank"}. Connect it again only if this is a different login.`,
+          error: business
+            ? `You already connected ${dup.institution_name ?? "this bank"}. Connect it again only for business accounts you haven't added yet.`
+            : `You already connected ${dup.institution_name ?? "this bank"}. Connect it again only if this is a different login.`,
           code: "duplicate_institution",
         }, 409);
       }
@@ -273,8 +277,8 @@ plaidRoute.post("/exchange", async (c) => {
     if (error || !inserted) throw new Error(`plaid_items insert: ${error?.message}`);
     unsavedToken = null;
 
-    const result = await syncAccounts(inserted as PlaidItemRow, identity.accounts, institutionName);
-    await audit(user, "plaid.link", inserted.id, { institution: institutionName, accounts: identity.accounts.length, env: plaidEnv() });
+    const result = await syncAccounts(inserted as PlaidItemRow, identity.accounts, institutionName, { business });
+    await audit(user, "plaid.link", inserted.id, { institution: institutionName, accounts: identity.accounts.length, business, env: plaidEnv() });
     return c.json({ item: publicItem(inserted as PlaidItemRow, result.added + result.updated), ...result });
   } catch (err) {
     // Nothing here points at the connection, so nobody could ever disconnect

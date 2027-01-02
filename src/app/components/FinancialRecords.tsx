@@ -41,8 +41,8 @@ const tabConfig = [
   { id: "portfolios" as Tab, label: "Investments", icon: <TrendingUp size={14} /> },
   { id: "retirement" as Tab, label: "Retirement", icon: <DollarSign size={14} /> },
   { id: "debts" as Tab, label: "Debts & Loans", icon: <CreditCard size={14} /> },
-  { id: "taxes" as Tab, label: "Tax Records", icon: <Receipt size={14} /> },
   { id: "business" as Tab, label: "Business", icon: <Briefcase size={14} /> },
+  { id: "taxes" as Tab, label: "Tax Records", icon: <Receipt size={14} /> },
 ];
 
 /* Whisper-fine matte grain (data-URI so nothing loads over the network). */
@@ -112,6 +112,8 @@ const FIN_CSS = `
 /* record cards */
 .fpd-fin .rlist{display:flex;flex-direction:column;gap:14px;}
 .fpd-fin .rtop{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:16px;}
+/* Phones: the balance and buttons drop below a long account name instead of running off the card. */
+@media (max-width:640px){.fpd-fin .rtop{flex-wrap:wrap;} .fpd-fin .rtop > div{min-width:0;} .fpd-fin .rtag{white-space:normal;}}
 .fpd-fin .rico{width:44px;height:44px;border-radius:16px;flex-shrink:0;display:flex;align-items:center;justify-content:center;background:rgba(91,110,225,0.10);border:1px solid rgba(91,110,225,0.24);color:#FFFFFF;}
 .fpd-fin .rtitle{font-family:var(--font-display);font-size:20px;color:${TEXT};font-weight:600;margin-bottom:3px;letter-spacing:-0.01em;display:flex;align-items:center;gap:9px;}
 .fpd-fin .rsub{color:${MUTED};font-size:15.5px;}
@@ -354,7 +356,7 @@ export function FinancialRecords({ insuranceOnly = false, onNavigate }: { insura
     const row = {
       section,
       // title is NOT NULL; each tab has a different "primary" field.
-      title: String((section === "debts" ? record.accountName || record.type : record.type || record.accountName) || record.institution || record.year || record.businessName || "Untitled"),
+      title: String((section === "business" ? record.businessName || record.accountName || record.type : section === "debts" ? record.accountName || record.type : record.type || record.accountName) || record.institution || record.year || record.businessName || "Untitled"),
       institution: record.carrier || record.bank || record.institution || record.lender || null,
       account_type: record.accountType || record.type || null,
       account_number_masked: record.accountNum || null,
@@ -411,7 +413,7 @@ export function FinancialRecords({ insuranceOnly = false, onNavigate }: { insura
   const retirementFields: FieldDef[] = [{ label: "Account Type", key: "type", placeholder: "e.g. 401(k), IRA, Pension" }, { label: "Employer (if 401k)", key: "employer", placeholder: "Optional" }, { label: "Institution", key: "institution" }, { label: "Account Number (last 4)", key: "accountNum", placeholder: "XXXX-1234" }, { label: "Balance", key: "balance", placeholder: "e.g. $120,000" }, { label: "Contributions", key: "contributions", placeholder: "e.g. $500/month" }, { label: "Vesting", key: "vested", placeholder: "e.g. 100%" }, { label: "Beneficiary", key: "beneficiary" }, ...contactFields];
   const debtFields: FieldDef[] = [{ label: "Account Name", key: "accountName", placeholder: "e.g. Chase Sapphire, Home mortgage" }, { label: "Type", key: "type", placeholder: "Credit card, Mortgage, Auto loan, Student loan, Personal loan, Line of credit" }, { label: "Lender", key: "lender", placeholder: "e.g. Chase, Wells Fargo" }, { label: "Account Number (last 4)", key: "accountNum", placeholder: "XXXX-1234" }, { label: "Balance Owed", key: "balance", placeholder: "e.g. $4,200" }, { label: "Monthly Payment", key: "monthlyPayment", placeholder: "e.g. $350/month" }, { label: "Interest Rate", key: "interestRate", placeholder: "e.g. 6.5%" }, { label: "Payment Due Day", key: "dueDay", placeholder: "e.g. 15th of the month" }, { label: "Co-signer / Joint Holder", key: "cosigner", placeholder: "Optional" }, { label: "Notes", key: "notes", placeholder: "e.g. autopay from checking, payoff instructions" }, ...contactFields];
   const taxFields: FieldDef[] = [{ label: "Tax Year", key: "year", placeholder: "e.g. 2026" }, { label: "Filed Date", key: "filedDate", placeholder: "e.g. Apr 15, 2027" }, { label: "Filed With", key: "filedWith", placeholder: "e.g. TurboTax, H&R Block" }, { label: "Result", key: "refund", placeholder: "e.g. $1,200 refund or $800 owed" }, { label: "Accountant", key: "accountant", placeholder: "Name or Self-prepared" }, { label: "Accountant Phone", key: "accountantPhone", type: "tel" }, { label: "Document Location", key: "documents", placeholder: "e.g. 2026_1040.pdf in Legacy Vault" }, ...contactFields];
-  const businessFields: FieldDef[] = [{ label: "Business Name", key: "businessName" }, { label: "Entity Type", key: "type", placeholder: "e.g. LLC, S-Corp, Sole Proprietor" }, { label: "EIN", key: "ein", placeholder: "XX-XXXXXXX" }, { label: "Bank", key: "bank" }, { label: "Account Number (last 4)", key: "accountNum", placeholder: "XXXX-1234" }, { label: "Annual Revenue", key: "revenue", placeholder: "e.g. ~$60,000/year" }, { label: "Accountant", key: "accountant" }, { label: "Accountant Phone", key: "accountantPhone", type: "tel" }, { label: "Notes / Transfer Instructions", key: "notes" }, ...contactFields];
+  const businessFields: FieldDef[] = [{ label: "Business Name", key: "businessName" }, { label: "Entity Type", key: "type", placeholder: "e.g. LLC, S-Corp, Sole Proprietor" }, { label: "EIN", key: "ein", placeholder: "XX-XXXXXXX" }, { label: "Account Name", key: "accountName", placeholder: "e.g. Primary Checking" }, { label: "Bank", key: "bank" }, { label: "Account Type", key: "accountType", placeholder: "e.g. Checking, Savings" }, { label: "Account Number (last 4)", key: "accountNum", placeholder: "XXXX-1234" }, { label: "Balance", key: "balance", placeholder: "e.g. $8,000" }, { label: "Annual Revenue", key: "revenue", placeholder: "e.g. ~$60,000/year" }, { label: "Accountant", key: "accountant" }, { label: "Accountant Phone", key: "accountantPhone", type: "tel" }, { label: "Notes / Transfer Instructions", key: "notes" }, ...contactFields];
 
   /* Builds the AddModal's `initial` field values from the record being edited (undefined in add mode). */
   function editInitial(t: Tab, fields: { key: string }[]): Record<string, string> | undefined {
@@ -509,8 +511,8 @@ export function FinancialRecords({ insuranceOnly = false, onNavigate }: { insura
 
         <div ref={contentRef}>
         {/* Optional: fill these tabs from the bank through Plaid (hidden unless switched on). */}
-        {!insuranceOnly && (["personal", "portfolios", "retirement", "debts"] as Tab[]).includes(tab) && (
-          <div style={{ marginBottom: 16 }}><PlaidConnectPanel onChanged={() => void reload()} /></div>
+        {!insuranceOnly && (["personal", "portfolios", "retirement", "debts", "business"] as Tab[]).includes(tab) && (
+          <div style={{ marginBottom: 16 }}><PlaidConnectPanel business={tab === "business"} onChanged={() => void reload()} /></div>
         )}
         {/* ── Insurance ── */}
         {tab === "insurance" && (
@@ -755,22 +757,28 @@ export function FinancialRecords({ insuranceOnly = false, onNavigate }: { insura
                     <div style={{ display: "flex", alignItems: "flex-start", gap: 14 }}>
                       <div className="rico"><Briefcase size={20} /></div>
                       <div>
-                        <div className="rtitle">{b.businessName}</div>
-                        <div className="rsub">{b.type} · EIN: {b.ein}</div>
+                        <div className="rtitle">{b.businessName || b.accountName}</div>
+                        {(b.type || b.ein) && <div className="rsub">{b.type}{b.type && b.ein ? " · " : ""}{b.ein && <>EIN: {b.ein}</>}</div>}
+                        <LinkedBadge r={b} />
                       </div>
                     </div>
-                    <button className="redit" onClick={() => openEdit("business", b)}><Edit2 size={14} /></button>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      {b.balance && <div className="bigval">{b.balance}</div>}
+                      <button className="redit" onClick={() => openEdit("business", b)}><Edit2 size={14} /></button>
                       <button className="redit" aria-label="Delete" onClick={() => askDelete(b)}><Trash2 size={14} /></button>
+                    </div>
                   </div>
                   <div className="rgrid">
+                    {b.businessName && b.accountName && <div className="tile"><div className="tk">Account Name</div><div className="tv">{b.accountName}</div></div>}
                     <div className="tile"><div className="tk">Bank</div><div className="tv">{b.bank}</div></div>
+                    {b.accountType && <div className="tile"><div className="tk">Account Type</div><div className="tv">{b.accountType}</div></div>}
                     <div className="tile"><div className="tk">Account Number</div><div className="tv">{b.accountNum}</div></div>
                     <div className="tile"><div className="tk">Annual Revenue</div><div className="tv">{b.revenue}</div></div>
                     <div className="tile"><div className="tk">Accountant</div><div className="tv">{b.accountant}</div></div>
                     <div className="tile"><div className="tk">Accountant Phone</div><div className="tv">{b.accountantPhone && <a href={`tel:${b.accountantPhone}`} style={{ color: "inherit" }}>{b.accountantPhone}</a>}</div></div>
                   </div>
                   <ContactTiles r={b} />
-                  <div className="notewarn"><b>Succession Note:</b> {b.notes}</div>
+                  {b.notes && <div className="notewarn"><b>Succession Note:</b> {b.notes}</div>}
                   {(b as any).attachedDoc && <button type="button" className="docpill" style={{ cursor: "pointer", border: "none" }} onClick={() => void openStoredFile((b as any).attachedDoc, attachmentDisplayName((b as any).attachedDoc))}><FileText size={12} /> {attachmentDisplayName((b as any).attachedDoc)}</button>}
                 </div>
               ))}
@@ -875,10 +883,10 @@ export function FinancialRecords({ insuranceOnly = false, onNavigate }: { insura
           const orig = isEdit ? (editingItem!.original as Record<string, any>) : undefined;
           return (
             <AddModal title={isEdit ? "Edit Business" : "Add Business"} submitLabel={isEdit ? "Save Changes" : undefined}
-              fields={businessFields} initial={editInitial("business", businessFields)} initialDoc={(orig as any)?.attachedDoc ?? null} onClose={closeModal}
+              fields={businessFields} locked={isLinked(orig) ? PLAID_LOCKED : undefined} initial={editInitial("business", businessFields)} initialDoc={(orig as any)?.attachedDoc ?? null} onClose={closeModal}
               onAdd={async (f, doc) => {
-                const record = { id: orig?.id ?? Date.now(), businessName: f.businessName || "", type: f.type || "", ein: f.ein || "", bank: f.bank || "", accountNum: f.accountNum || "", revenue: f.revenue || "", accountant: f.accountant || "", accountantPhone: f.accountantPhone || "", notes: f.notes || "", ...pickContact(f), attachedDoc: doc };
-                const ok = await persist("business", orig, record, isEdit ? `${record.businessName} updated` : `${record.businessName || "Business"} added${doc ? ` with document "${attachmentDisplayName(doc)}"` : ""}`);
+                const record = { id: orig?.id ?? Date.now(), businessName: f.businessName || "", type: f.type || "", ein: f.ein || "", accountName: f.accountName || "", bank: f.bank || "", accountType: f.accountType || "", accountNum: f.accountNum || "", balance: f.balance || "", revenue: f.revenue || "", accountant: f.accountant || "", accountantPhone: f.accountantPhone || "", notes: f.notes || "", ...pickContact(f), attachedDoc: doc };
+                const ok = await persist("business", orig, record, isEdit ? `${record.businessName || record.accountName || "Business"} updated` : `${record.businessName || record.accountName || "Business"} added${doc ? ` with document "${attachmentDisplayName(doc)}"` : ""}`);
                 if (ok) closeModal();
                 return ok;
               }} />

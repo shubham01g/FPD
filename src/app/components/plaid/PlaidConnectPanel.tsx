@@ -4,6 +4,9 @@
    plaidConnect flag plus Plaid's secrets, routes/plaid.ts). Members who
    don't want it keep adding accounts by hand below, exactly as before.
 
+   On the Business tab (`business`) a newly connected bank's accounts are all
+   filed there; on the other tabs the server sorts them by account type.
+
    Renders inside .fpd-fin, so it reuses that page's card, button and modal
    classes; the few extra rules are under .fpd-plaid. */
 import React, { useCallback, useEffect, useState } from "react";
@@ -46,7 +49,7 @@ function StatusPill({ item }: { item: PlaidItem }) {
   return <span className="pc-pill pc-ok"><CheckCircle size={12}/> Connected</span>;
 }
 
-export function PlaidConnectPanel({ onChanged }: { onChanged: () => void }) {
+export function PlaidConnectPanel({ onChanged, business = false }: { onChanged: () => void; business?: boolean }) {
   const [status, setStatus] = useState<PlaidStatus | null>(null);
   const [showConsent, setShowConsent] = useState(false);
   const [disconnecting, setDisconnecting] = useState<PlaidItem | null>(null);
@@ -75,7 +78,7 @@ export function PlaidConnectPanel({ onChanged }: { onChanged: () => void }) {
 
   async function connect() {
     if (status?.enabled && !status.consented) { setShowConsent(true); return; }
-    await flow.start();
+    await flow.start(undefined, business);
   }
 
   async function refresh(item: PlaidItem) {
@@ -97,12 +100,13 @@ export function PlaidConnectPanel({ onChanged }: { onChanged: () => void }) {
       <style dangerouslySetInnerHTML={{ __html: CSS }}/>
       <div className="pc-head">
         <div>
-          <div className="pc-title"><Landmark size={20}/> Connect your bank <span style={{ color: "#A3ADC9", fontWeight: 500, fontSize: 15 }}>(optional)</span>
+          <div className="pc-title"><Landmark size={20}/> {business ? "Connect your business bank" : "Connect your bank"} <span style={{ color: "#A3ADC9", fontWeight: 500, fontSize: 15 }}>(optional)</span>
             {status.env === "sandbox" && <span className="pc-test">TEST MODE</span>}
           </div>
           <div className="pc-sub">
-            Save time: connect securely through Plaid and your accounts, balances and debts are filled in for you.
-            Prefer not to? Keep adding accounts by hand below. Nothing else changes.
+            {business
+              ? "Save time: connect securely through Plaid and your business accounts are added to this tab for you. At the bank's window, choose only your business accounts. Prefer not to? Keep adding them by hand below."
+              : "Save time: connect securely through Plaid and your accounts, balances and debts are filled in for you. Prefer not to? Keep adding accounts by hand below. Nothing else changes."}
           </div>
         </div>
         <button className="btn-primary" onClick={() => void connect()} disabled={flow.busy}>
@@ -142,7 +146,7 @@ export function PlaidConnectPanel({ onChanged }: { onChanged: () => void }) {
         <ConsentModal consent={status.consent} onClose={() => setShowConsent(false)} onAccepted={async () => {
           setShowConsent(false);
           await load();
-          await flow.start();
+          await flow.start(undefined, business);
         }}/>
       )}
 

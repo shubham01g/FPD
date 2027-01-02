@@ -60,10 +60,10 @@ export const plaidApi = {
   consent: (version: string) => call<{ consented: true }>("/consent", { method: "POST", body: JSON.stringify({ version }) }),
   linkToken: (itemId?: string) =>
     call<{ linkToken: string; expiration: string }>("/link-token", { method: "POST", body: JSON.stringify(itemId ? { itemId } : {}) }),
-  exchange: (publicToken: string, institution: { institution_id?: string | null; name?: string | null } | null, allowDuplicate = false) =>
+  exchange: (publicToken: string, institution: { institution_id?: string | null; name?: string | null } | null, opts: { allowDuplicate?: boolean; business?: boolean } = {}) =>
     call<{ item: PlaidItem; added: number; updated: number }>("/exchange", {
       method: "POST",
-      body: JSON.stringify({ public_token: publicToken, institution, allowDuplicate }),
+      body: JSON.stringify({ public_token: publicToken, institution, ...opts }),
     }),
   refresh: (itemId: string) => call<{ updated: number; refreshedAt: string }>(`/items/${encodeURIComponent(itemId)}/refresh`, { method: "POST" }),
   repaired: (itemId: string) => call<{ added: number; updated: number }>(`/items/${encodeURIComponent(itemId)}/repaired`, { method: "POST" }),
@@ -77,7 +77,7 @@ export const plaidApi = {
    nothing without the member's session). */
 const OAUTH_KEY = "fpd.plaid.oauth";
 
-export interface PendingOAuth { linkToken: string; itemId: string | null; returnTo: string; savedAt: number }
+export interface PendingOAuth { linkToken: string; itemId: string | null; business?: boolean; returnTo: string; savedAt: number }
 
 export function savePendingOAuth(p: Omit<PendingOAuth, "savedAt">) {
   try { localStorage.setItem(OAUTH_KEY, JSON.stringify({ ...p, savedAt: Date.now() })); } catch { /* storage blocked */ }
